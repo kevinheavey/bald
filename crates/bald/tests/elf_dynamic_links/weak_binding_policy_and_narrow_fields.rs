@@ -187,3 +187,64 @@ fn riscv_preemptible_ifunc_label_fields_are_refused_in_both_modes() {
         }
     }
 }
+
+#[test]
+fn imported_calls_leave_weak_addresses_and_local_displacements_alone() {
+    let t = TestDir::new();
+    let lld = lld_driver(&t);
+    let reference = reference_lld_path(Flavor::LdLld);
+    let provider = clang_object(
+        &t.path("provider.s"),
+        ".text
+        .globl start_value, finish_value
+        .type start_value,@function
+        .type finish_value,@function
+        start_value: mov $35,%eax
+        ret
+        finish_value: lea 2(%rdi),%eax
+        ret
+        ",
+        &[],
+    );
+    let library = t.path("provider.so");
+    let result = link(&reference, &library, &[&provider], &["-shared"]);
+    assert!(result.status.success(), "{result:?}");
+    let object = clang_object(
+        &t.path("caller.s"),
+        ".text
+        .weak finish_value, absent
+        .globl _start
+        _start:
+        call start_value@PLT
+        add extra(%rip),%eax
+        mov %eax,%edi
+        call finish_value@PLT
+        mov %eax,%edi
+        cmpq $0, address(%rip)
+        je 1f
+        mov $1,%edi
+        1: mov $60,%eax
+        syscall
+        .data
+        extra: .long 5
+        address: .quad absent
+        ",
+        &[],
+    );
+    for driver in [reference.as_path(), lld.as_path(), bald_bfd_executable().as_path()] {
+        for binding in ["now", "lazy"] {
+            let image = t.path("image");
+            let flags = ["-pie", "-z", binding, "--dynamic-linker=/lib64/ld-linux-x86-64.so.2"];
+            let result = link(driver, &image, &[&object, &library], &flags);
+            assert!(result.status.success(), "{driver:?}/{binding}: {result:?}");
+            let relocs = readelf_stdout(&["-rW"], &image);
+            for name in ["start_value", "finish_value"] {
+                assert!(relocs.lines().any(|line| line.contains("JUMP_SLOT") && line.contains(name)), "{relocs}");
+            }
+            if Path::new("/lib64/ld-linux-x86-64.so.2").exists() {
+                let status = Command::new(&image).status().unwrap();
+                assert_eq!(status.code(), Some(42), "{driver:?}/{binding}");
+            }
+        }
+    }
+}

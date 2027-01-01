@@ -5,7 +5,7 @@ mod row;
 mod scalar;
 
 use anyhow::Result;
-use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR};
+use bald_elf_types::{R_X86_64_PLT32, SHF_ALLOC, SHF_EXECINSTR};
 use bald_input_types::{ObjectFile, SymbolId, SymbolValue, symbol_flags};
 use bald_layout_placement::SectionDels;
 use bald_layout_types::X86JumpFlip;
@@ -105,14 +105,24 @@ fn apply_part<'link, const MERGE_FIRST: bool, const LLD: bool, const INSPECT: bo
         let file = job.section.file().index();
         let values = layout.values[file];
         let flags = &layout.symbol_flags[file][..values.len()];
-        let routed = find_routes(layout, obj.sections[job.section.section().index()].sh_flags).is_some();
+        let section_flags = obj.sections[job.section.section().index()].sh_flags;
+        let routed = find_routes(layout, section_flags).is_some();
+        let weak_calls = layout.dynamic.is_some() && section_flags & SHF_EXECINSTR != 0;
         while first < end {
             let rela = relas.at(first);
             let symbol = rela.sym() as usize;
-            if symbol >= flags.len() || flags[symbol] & SPECIAL != 0 {
+            if symbol >= flags.len() || flags[symbol] & (SPECIAL & !symbol_flags::UNBOUND_IMPORT) != 0 {
                 break;
             }
-            let value = values[symbol].resolved_value() as i64;
+            let mut value = values[symbol].resolved_value() as i64;
+            // An imported function can have a PLT entry and no address.
+            // Only a call may use that entry. Leave a missing entry and
+            // any routed branch to the general loop.
+            if value == 0 && weak_calls && rela.rtype() == R_X86_64_PLT32 && !routed {
+                let id = SymbolId::from_u32(rela.sym());
+                value = bald_output_apply_routing::weak_call_plt(obj, resolution, layout, job, id, rela.rtype())
+                    .unwrap_or(0);
+            }
             if value == 0 || !scalar::handles(rela.rtype(), value, routed) {
                 break;
             }
