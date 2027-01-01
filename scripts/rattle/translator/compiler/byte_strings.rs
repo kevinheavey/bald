@@ -1438,6 +1438,63 @@ struct Delegation<'tcx> {
     tcx: TyCtxt<'tcx>,
     ck: &'tcx ty::TypeckResults<'tcx>,
     targets: Vec<String>,
+    debug: bool,
+}
+
+impl<'tcx> Delegation<'tcx> {
+    // Only specialize a standard character escape used directly in
+    // write! on the formatter. The EscapeDebug iterator itself must
+    // never escape this expression, even under an imported alias.
+    fn scalar_write(&self, e: &'tcx hir::Expr<'tcx>, d: DefId) -> Option<()> {
+        let tcx = self.tcx;
+        let core = tcx.get_diagnostic_item(rustc_span::sym::From)?.krate;
+        if d.krate != core
+            || tcx.item_name(d).as_str() != "escape_debug"
+            || tcx.type_of(tcx.inherent_impl_of_assoc(d)?).instantiate_identity().skip_norm_wip() != tcx.types.char
+        {
+            return None;
+        }
+        let ExprKind::MethodCall(_, arg, [], _) = e.kind else { return None };
+        let local = |v: &hir::Expr<'_>| {
+            !v.span.from_expansion()
+                && matches!(v.kind, ExprKind::Path(hir::QPath::Resolved(None,p)) if matches!(p.res,Res::Local(_)))
+        };
+        let call = tcx.hir_parent_iter(e.hir_id).find_map(|(_, node)| {
+            let hir::Node::Expr(expr) = node else { return None };
+            matches!(expr.kind, ExprKind::MethodCall(..)).then_some(expr)
+        })?;
+        let ExprKind::MethodCall(_, writer, [_], _) = call.kind else { return None };
+        let method = self.ck.type_dependent_def_id(call.hir_id)?;
+        let exp = call.span.ctxt().outer_expn_data();
+        let mac = exp.macro_def_id?;
+        let span = exp.call_site;
+        let ty::Ref(_, dest, hir::Mutability::Mut) = *self.ck.expr_ty(writer).kind() else { return None };
+        if !e.span.from_expansion()
+            && !span.from_expansion()
+            && span.contains(e.span)
+            && local(arg)
+            && local(writer)
+            && self.ck.expr_ty(arg) == tcx.types.char
+            && self.ck.expr_ty_adjusted(arg) == tcx.types.char
+            && self.ck.expr_ty(writer) == self.ck.expr_ty_adjusted(writer)
+            && mac.krate == core
+            && tcx.item_name(mac).as_str() == "write"
+            && method.krate == core
+            && tcx.item_name(method).as_str() == "write_fmt"
+            && tcx.inherent_impl_of_assoc(method).is_some()
+            && matches!(dest.kind(),ty::Adt(a,_) if a.did().krate == core && path(tcx,a.did())=="core::fmt::Formatter")
+        {
+            let (major, minor, patch) = char::UNICODE_VERSION;
+            println!(
+                "debug_scalar\t{major}.{minor}.{patch}\t{}\t{}\t{}\t{}",
+                location(tcx, span),
+                location(tcx, span.shrink_to_hi()),
+                location(tcx, e.span),
+                location(tcx, e.span.shrink_to_hi())
+            );
+        }
+        Some(())
+    }
 }
 impl<'tcx> intravisit::Visitor<'tcx> for Delegation<'tcx> {
     fn visit_expr(&mut self, e: &'tcx hir::Expr<'tcx>) {
@@ -1451,6 +1508,9 @@ impl<'tcx> intravisit::Visitor<'tcx> for Delegation<'tcx> {
         };
         if let Some(d) = target {
             let tcx = self.tcx;
+            if self.debug {
+                self.scalar_write(e, d);
+            }
             let mut name = path(tcx, d);
             if let ExprKind::Call(_, args) = e.kind
                 && matches!(name.as_str(), "core::cmp::PartialEq::eq" | "core::cmp::PartialOrd::partial_cmp")
@@ -1810,15 +1870,16 @@ fn default_assignment(tcx: TyCtxt<'_>, tr: DefId) -> Option<()> {
 
 fn delegation(tcx: TyCtxt<'_>, imp: DefId) -> String {
     let mut members = Vec::new();
+    let tr = tcx.impl_trait_ref(imp).skip_binder().def_id;
+    let debug = path(tcx, tr) == "core::fmt::Debug";
     for item in tcx.associated_items(imp).in_definition_order() {
         let owner = item.def_id.expect_local();
         if tcx.def_kind(owner) == DefKind::AssocFn {
-            let mut calls = Delegation { tcx, ck: tcx.typeck(owner), targets: vec![] };
+            let mut calls = Delegation { tcx, ck: tcx.typeck(owner), targets: vec![], debug };
             intravisit::Visitor::visit_body(&mut calls, tcx.hir_body_owned_by(owner));
             members.push(calls.targets.join(","));
         }
     }
-    let tr = tcx.impl_trait_ref(imp).skip_binder().def_id;
     if path(tcx, tr) == "alloc::borrow::ToOwned" && default_assignment(tcx, tr).is_some() {
         members.push("*target=self.to_owned()".into());
     }

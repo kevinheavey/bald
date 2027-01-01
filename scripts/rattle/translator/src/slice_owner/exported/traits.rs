@@ -90,6 +90,9 @@ pub(super) fn convert(
     let self_view = types.nominal(&item.self_ty);
     let target = single_arg(path);
     let target_view = target.is_some_and(|ty| types.nominal(ty));
+    if tr == "core::fmt::Debug" {
+        super::escapes::project(text, item, sites, &mut types.edits)?;
+    }
     if self_view {
         super::companions::record(item, tr, target_view, rules)?;
     }

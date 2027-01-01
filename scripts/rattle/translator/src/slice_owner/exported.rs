@@ -12,6 +12,7 @@ use syn::{spanned::Spanned, visit::Visit};
 mod companions;
 mod comparisons;
 mod consumer;
+mod escapes;
 mod imports;
 mod macros;
 pub(crate) mod overlay;
@@ -29,6 +30,7 @@ struct File {
     macros: BTreeMap<usize, Vec<Expansion>>,
     targets: BTreeMap<usize, String>,
     copies: BTreeMap<usize, vector::SliceCopy>,
+    escapes: BTreeMap<(usize, usize), (usize, usize)>,
     referents: BTreeMap<usize, String>,
     indices: BTreeMap<(usize, usize), String>,
     cows: BTreeSet<(usize, usize)>,
@@ -115,6 +117,21 @@ fn inventory(src: &Path, rows: &str) -> Result<(Evidence, Inventory)> {
                 );
             }
             ["cow_op", "required", _, _] => inv.vector.cow = true,
+            ["debug_scalar", version, start, end, arg, finish] => {
+                let (file, start) = at(src, start)?;
+                let (a, end) = at(src, end)?;
+                let (b, arg) = at(src, arg)?;
+                let (c, finish) = at(src, finish)?;
+                ensure!(*version == escapes::version(), "different Rust Unicode version");
+                ensure!(
+                    a == file && b == file && c == file && start < arg && arg < finish && finish < end,
+                    "invalid scalar debug write"
+                );
+                ensure!(
+                    inv.files.entry(file).or_default().escapes.insert((start, end), (arg, finish)).is_none(),
+                    "ambiguous scalar debug write"
+                );
+            }
             ["cow_materialization", method, arms] => {
                 ensure!(
                     inv.vector.materializations.insert(method.to_string(), arms.to_string()).is_none(),
@@ -324,7 +341,10 @@ fn rewrite(src: &Path, ev: &Evidence, inv: &Inventory) -> Result<Value> {
     let mut owner_comparisons = BTreeSet::new();
     for (file, sites) in &inv.files {
         if file == decl {
-            ensure!(sites.copies.is_empty(), "byte copy in the view declaration module");
+            ensure!(
+                sites.copies.is_empty() && sites.escapes.is_empty(),
+                "byte operation in the view declaration module"
+            );
             continue;
         }
         let text = fs::read_to_string(file)?;
@@ -390,6 +410,7 @@ fn rewrite(src: &Path, ev: &Evidence, inv: &Inventory) -> Result<Value> {
         files.push(json!({"file":file.strip_prefix(src)?,"input":digest_bytes(text.as_bytes()),"output":digest_bytes(new.as_bytes())}));
     }
     traits::support(&family, &rules, &mut translated, &mut support)?;
+    let debug_scalars = escapes::emit(&mut support, inv.files.values().map(|f| f.escapes.len()).sum())?;
     if slice_copies != 0 {
         support.push_str("\nextern crate alloc as __bald_byte_alloc;\n");
     }
@@ -404,6 +425,7 @@ fn rewrite(src: &Path, ev: &Evidence, inv: &Inventory) -> Result<Value> {
         "shared_input":input,"owner_comparisons":owner_comparisons,"exact_slice_copies":slice_copies,
         "vector_owner":inv.vector.name, "owner_traits":inv.vector.traits, "cow":inv.vector.cow, "layouts":ev.sites.layouts,
         "cow_materialization":inv.vector.materializations,
+        "debug_scalars":debug_scalars,
         "query_key":keys.query_key, "ordered_key":keys.ordered_key,"boxed_bytes":keys.boxed_bytes,
         "declaration":digest_bytes(translated.as_bytes()),"exports":digest_bytes(support.as_bytes())}))
 }
@@ -416,13 +438,17 @@ pub(super) fn apply(src: &Path, id: &str, p: &Package, r: &Resolver<'_>, name: &
     ensure!(inv.path == test_inv.path && inv.vector == test_inv.vector, "byte owner varies under cfg(test)");
     ensure!(
         inv.files.iter().all(|(file, sites)| test_inv.files.contains_key(file)
-            || sites.targets.is_empty() && sites.macros.is_empty() && sites.copies.is_empty()),
+            || sites.targets.is_empty()
+                && sites.macros.is_empty()
+                && sites.copies.is_empty()
+                && sites.escapes.is_empty()),
         "byte trait impls vary under cfg(test)"
     );
     let mut merged = inv;
     for (file, other) in test_inv.files {
         let entry = merged.files.entry(file).or_default();
         ensure!(entry.copies == other.copies, "byte owner copies vary under cfg(test)");
+        ensure!(entry.escapes == other.escapes, "scalar debug writes vary under cfg(test)");
         ensure!(
             entry.impls == other.impls && entry.macros == other.macros && entry.targets == other.targets,
             "byte trait impls vary under cfg(test)"

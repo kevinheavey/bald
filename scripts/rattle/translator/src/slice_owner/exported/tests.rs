@@ -20,6 +20,10 @@ fn locked_exported_views() -> Result<()> {
     // Alter only the compiler observations. A changed dispatch must
     // disable exactly the affected kind of key, with no source changes.
     let observed = r.byte_strings(&id, p, &src, false, "::bstr::BStr")?;
+    assert_eq!(observed.matches("debug_scalar\t").count(), 2);
+    let mismatched = observed.replacen("debug_scalar\t", "debug_scalar\t0.", 1);
+    let Err(error) = inventory(&src, &mismatched) else { bail!("accepted different Rust Unicode version") };
+    assert_eq!(error.to_string(), "different Rust Unicode version");
     for (arm, changed) in [("Borrowed:replace(to_owned)", "Borrowed:replace(clone)"), ("Owned:move", "Owned:clone")] {
         let altered = observed.replacen(arm, changed, 1);
         let Err(error) = inventory(&src, &altered) else { bail!("accepted changed Cow dispatch") };
@@ -40,6 +44,8 @@ fn locked_exported_views() -> Result<()> {
     let details = &edit["details"];
     assert_eq!(details["comparisons"], 43);
     assert_eq!(details["exact_slice_copies"], 3);
+    assert_eq!(details["debug_scalars"]["sites"], 2);
+    assert_eq!(details["debug_scalars"]["unicode"], escapes::version());
     assert_eq!(details["cow_materialization"].as_object().unwrap().len(), 2);
     let copies = fs::read_to_string(src.join("impls.rs"))?;
     for input in ["s", "s.as_bytes()", "s.bytes"] {
