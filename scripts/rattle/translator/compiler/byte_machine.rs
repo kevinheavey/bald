@@ -22,6 +22,55 @@ struct Scan<'tcx> {
     sites: Sites,
 }
 
+// cmp::{min,max} and Ord::{min,max} pick the same usize (and use
+// the same tie rule). The primitive methods have the stronger numeric
+// contracts in the dialect. Observe unadjusted operands, the result and
+// the defining item before and after the change, also in nested bodies.
+fn extremum<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    ck: &TypeckResults<'tcx>,
+    e: &'tcx hir::Expr<'tcx>,
+) -> Option<(&'static str, &'static str, rustc_span::Span)> {
+    if e.span.from_expansion() {
+        return None;
+    }
+    let word = |a: &hir::Expr<'_>| ck.expr_ty(a) == tcx.types.usize && ck.expr_adjustments(a).is_empty();
+    let core = tcx.get_diagnostic_item(sym::From)?.krate;
+    // def_path_str can prefer a std re-export when std is linked.
+    let in_cmp = |item: DefId| {
+        let module = tcx.parent(item);
+        item.krate == core
+            && !module.is_crate_root()
+            && tcx.parent(module).is_crate_root()
+            && tcx.def_kind(module) == DefKind::Mod
+            && tcx.item_name(module).as_str() == "cmp"
+    };
+    let (d, mode, at) = match e.kind {
+        ExprKind::Call(f, [a, b]) if word(a) && word(b) && word(e) => {
+            let ty::FnDef(d, _) = *ck.expr_ty(f).kind() else { return None };
+            if tcx.def_kind(d) != DefKind::Fn || !in_cmp(d) {
+                return None;
+            }
+            (d, "free", f.span)
+        }
+        ExprKind::MethodCall(segment, a, [b], _) if word(a) && word(b) && word(e) => {
+            let d = ck.type_dependent_def_id(e.hir_id)?;
+            let tr = tcx.trait_of_assoc(d)?;
+            if !in_cmp(tr) || tcx.item_name(tr).as_str() != "Ord" {
+                return None;
+            }
+            (d, "member", segment.ident.span)
+        }
+        _ => return None,
+    };
+    let name = match tcx.item_name(d).as_str() {
+        "min" => "min",
+        "max" => "max",
+        _ => return None,
+    };
+    (!at.from_expansion()).then_some((name, mode, at))
+}
+
 impl<'tcx> Scan<'tcx> {
     fn in_body(tcx: TyCtxt<'tcx>, owner: LocalDefId) -> Sites {
         let mut v = Self { tcx, owner, ck: tcx.typeck(owner), sites: Sites::default() };
@@ -29,55 +78,24 @@ impl<'tcx> Scan<'tcx> {
         v.sites
     }
 
-    // Rust's free maximum and Ord::max both select the larger usize,
-    // taking the second operand on a tie. The Rust dialect's primitive
-    // method carries the numeric contract that its loose free form lacks.
-    // Observe the selected operation on both sides of that change.
     fn width(&mut self, e: &'tcx hir::Expr<'tcx>) -> Option<()> {
         if e.span.from_expansion() {
             return None;
         }
         let Self { tcx, ck, sites, .. } = self;
-        let word = |a: &hir::Expr<'_>| ck.expr_ty(a) == tcx.types.usize && ck.expr_adjustments(a).is_empty();
-        let core = tcx.get_diagnostic_item(sym::From)?.krate;
-        // def_path_str can prefer a std re-export when std is linked.
-        let in_cmp = |item: DefId| {
-            let module = tcx.parent(item);
-            item.krate == core
-                && !module.is_crate_root()
-                && tcx.parent(module).is_crate_root()
-                && tcx.def_kind(module) == DefKind::Mod
-                && tcx.item_name(module).as_str() == "cmp"
-        };
-        let (mode, at) = match e.kind {
-            ExprKind::MethodCall(segment, _, [], _) if segment.ident.name.as_str() == "as_ref" => {
-                let method = ck.type_dependent_def_id(e.hir_id)?;
-                if tcx.is_diagnostic_item(sym::AsRef, tcx.trait_of_assoc(method)?)
-                    && matches!(*ck.expr_ty(e).kind(), ty::Ref(_, t, hir::Mutability::Not)
-                        if t == ty::Ty::new_slice(*tcx, tcx.types.u8))
-                {
-                    sites.views.push(location(*tcx, segment.ident.span));
-                }
-                return None;
+        if let ExprKind::MethodCall(segment, _, [], _) = e.kind
+            && segment.ident.name.as_str() == "as_ref"
+        {
+            let method = ck.type_dependent_def_id(e.hir_id)?;
+            if tcx.is_diagnostic_item(sym::AsRef, tcx.trait_of_assoc(method)?)
+                && matches!(*ck.expr_ty(e).kind(), ty::Ref(_, t, hir::Mutability::Not)
+                    if t == ty::Ty::new_slice(*tcx, tcx.types.u8))
+            {
+                sites.views.push(location(*tcx, segment.ident.span));
             }
-            ExprKind::Call(f, [a, b]) if word(a) && word(b) && word(e) => {
-                let ty::FnDef(d, _) = *ck.expr_ty(f).kind() else { return None };
-                if tcx.def_kind(d) != DefKind::Fn || !in_cmp(d) || tcx.item_name(d).as_str() != "max" {
-                    return None;
-                }
-                ("free", f.span)
-            }
-            ExprKind::MethodCall(segment, a, [b], _) if word(a) && word(b) && word(e) => {
-                let d = ck.type_dependent_def_id(e.hir_id)?;
-                let tr = tcx.trait_of_assoc(d)?;
-                if !in_cmp(tr) || tcx.item_name(d).as_str() != "max" || tcx.item_name(tr).as_str() != "Ord" {
-                    return None;
-                }
-                ("member", segment.ident.span)
-            }
-            _ => return None,
-        };
-        if !at.from_expansion() {
+            return None;
+        }
+        if let Some(("max", mode, at)) = extremum(*tcx, ck, e) {
             sites.maxima.push((mode, location(*tcx, at)));
         }
         Some(())
@@ -537,8 +555,12 @@ fn validator<'tcx>(
     ck: &TypeckResults<'tcx>,
     e: &'tcx hir::Expr<'tcx>,
 ) -> Option<()> {
-    let ExprKind::Call(f, _) = e.kind else { return None };
-    if e.span.from_expansion() || f.span.from_expansion() || tcx.def_kind(owner) != DefKind::Fn {
+    let f = match e.kind {
+        ExprKind::Call(f, _) if !f.span.from_expansion() => Some(f),
+        ExprKind::MethodCall(seg, _, [_], _) if matches!(seg.ident.name.as_str(), "min" | "max") => None,
+        _ => return None,
+    };
+    if e.span.from_expansion() || tcx.def_kind(owner) != DefKind::Fn {
         return None;
     }
     let parent = tcx.parent(owner.to_def_id());
@@ -558,26 +580,23 @@ fn validator<'tcx>(
     if !err.did().is_local() || !err.is_struct() {
         return None;
     }
-    let ty::FnDef(d, _) = *ck.expr_ty(f).kind() else { return None };
-    if tcx.def_kind(d) != DefKind::Fn {
-        return None;
-    }
-    let target = if d.is_local() { location(tcx, tcx.def_ident_span(d)?) } else { "-".to_owned() };
-    // def_path_str prefers the publicly reexported std::cmp name in
-    // some crates. Compare the defining core item in both modes.
-    let path = if d.is_local() {
-        tcx.def_path_str(d)
-    } else if d.krate == tcx.get_diagnostic_item(sym::From)?.krate {
-        format!("core{}", tcx.def_path(d).to_string_no_crate_verbose())
+    let (target, path, at) = if let Some((name, mode, at)) = extremum(tcx, ck, e) {
+        let scope = if mode == "member" { "Ord::" } else { "" };
+        ("-".to_owned(), format!("core::cmp::{scope}{name}::<usize>"), at)
     } else {
-        return None;
+        let f = f?;
+        let ty::FnDef(d, _) = *ck.expr_ty(f).kind() else { return None };
+        if !d.is_local() || tcx.def_kind(d) != DefKind::Fn {
+            return None;
+        }
+        (location(tcx, tcx.def_ident_span(d)?), tcx.def_path_str(d), f.span)
     };
     println!(
         "byte_validator\t{}\t{}\t{}\t{}\t{target}\t{path}",
         location(tcx, tcx.def_ident_span(parent)?),
         location(tcx, tcx.def_ident_span(owner)?),
         location(tcx, tcx.def_ident_span(err.did())?),
-        location(tcx, f.span)
+        location(tcx, at)
     );
     Some(())
 }

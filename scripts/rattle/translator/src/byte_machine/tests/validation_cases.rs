@@ -72,16 +72,21 @@ fn selected_validator() -> Result<()> {
         fs::write(&path, text.replace(from, to))?;
         ensure!(check()?.language.is_none(), "gave contracts to modified recovery or skip");
     }
-    let shadow = "mod limits { pub use core::cmp::max; pub fn min(a:usize,_:usize)->usize{a} }";
-    fs::write(
-        &path,
-        format!(
-            "{shadow}\n{}",
-            text.replace("cmp::min(slice.len(),", "limits::min(slice.len(),")
-                .replace("cmp::max(1, i - valid_up_to)", "limits::max(1, i - valid_up_to)")
-        ),
-    )?;
-    assert!(check().err().context("accepted a shadow comparator")?.to_string().contains("wrong validator target"));
+    for shadow in [
+        "pub use core::cmp::max; pub fn min(a:usize,_:usize)->usize{a}",
+        "pub use core::cmp::min; pub fn max(a:usize,_:usize)->usize{a}",
+        "pub use core::cmp::{min, min as max};",
+    ] {
+        fs::write(
+            &path,
+            format!(
+                "mod limits {{ {shadow} }}\n{}",
+                text.replace("cmp::min(slice.len(),", "limits::min(slice.len(),")
+                    .replace("cmp::max(1, i - valid_up_to)", "limits::max(1, i - valid_up_to)")
+            ),
+        )?;
+        assert!(check().err().context("accepted a shadow comparator")?.to_string().contains("wrong validator target"));
+    }
     Ok(())
 }
 

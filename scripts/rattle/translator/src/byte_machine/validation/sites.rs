@@ -126,7 +126,7 @@ impl Stage<'_> {
                 let (target, path) = if name == names["boundary"] {
                     (at(self.file, &boundary.sig.ident), format!("{scope}{name}"))
                 } else if matches!(name.as_str(), "min" | "max") {
-                    ("-".to_owned(), format!("core::cmp::{name}"))
+                    ("-".to_owned(), format!("core::cmp::{name}::<usize>"))
                 } else {
                     let local = nested.get(&name).context("nonlocal validator call")?;
                     (at(self.file, &local.sig.ident), format!("{scope}{}::{name}", names["validator"]))
