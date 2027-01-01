@@ -79,6 +79,26 @@ application translates. The separate validator probe passed six of 47
 libraries. Its full root remains blocked by object, lazy_static,
 cpufeatures, const_oid, typenum and iced_x86.
 
+### Where to resume
+
+The last checked DEFLATE boundary joins payload dispatch, indexed
+history and the optimized Adler update for one call. See
+[the live-window results](rattle-compression-checks.md) and
+[the block-transfer results](rattle-compression-zstd.md). The release
+client tests complete streams. A proof connecting dynamic header
+suspension, the table builder, repeated payload calls and the final
+trailer is still open. For ruzstd, the next step is to join the checked
+frame and block readers to the frame decoder's input gate. Check short
+headers, partial final checksums, and the bytes charged on block errors
+separately from the count of completed blocks.
+
+The final pass stopped the long reruns of deliberate faults in the
+table, restart, native Zstd and ruzstd clients. Earlier results below
+refer to their named builds. For current combined coverage, run the
+clients one at a time with the commands below. Start with
+`inflate_stream.py`, `ruzstd_block.py` and `ruzstd_frames.py`. Keep the
+compiler verdicts and Rust comparisons separate when reporting them.
+
 ### Requirements for the SIMD session
 
 Preserve runtime selection including the relaxed cache and the
@@ -126,6 +146,7 @@ python3 -B audit/zlib_tests.py "$codec"
 python3 -B audit/adler_assembly.py "$codec" --gdb gdb --bench
 python3 -B audit/inflate_continue.py "$codec" --gdb gdb
 python3 -B audit/inflate_resume.py "$codec" --gdb gdb
+python3 -B audit/inflate_stream.py "$codec" --gdb gdb
 python3 -B audit/inflate_rates.py "$codec" --gdb gdb
 ./run probe ruzstd@0.8.3 --release
 ruz=$(readlink -f target/selection)
@@ -169,9 +190,9 @@ Git.
 ### Repository checks
 
 Run `python3 -B -m unittest discover -s audit` here and
-`scripts/check-before-commit.sh` at the repository root. The 448 audit
-tests through `cc3921324b` and the repository checks including Clippy
-passed. The larger translator command
+`scripts/check-before-commit.sh` at the repository root. The 476 audit
+tests including the live-window client and the repository checks
+including Clippy passed. The larger translator command
 `cargo test --locked -- --test-threads=1` had 646 passes, one failure
 and 183 ignored in its main test binary. The failure in
 `slice_index::tests::generic_accessors_must_not_move_observed_locations`

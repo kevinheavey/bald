@@ -412,6 +412,40 @@ then restore them and re-run verification.
   width and root handling, partial operands, retained registers,
   transitions and error reporting.
 
+* [Live DEFLATE streams](../scripts/rattle/translator/audit/inflate_stream.py)
+  keep one Rust decoder state per session. Calls rebind slices and
+  prime the new bit reader with the previous unread bits. The Rust
+  controls and the raw translation use the original dispatch and
+  window extension with Adler enabled. The driver compares the
+  entire physical ring, its indices, the running sum, returned
+  status, input cursor, logical output and spare bytes after each
+  call. The independent model uses Python's Adler as an oracle.
+  A byte-at-a-time recurrence also checks the zero-room, error and
+  packed-loop test cases.
+
+  The [total roll function](../scripts/rattle/translator/audit/inflate_stream/Roll.rt)
+  proves the resumed effect against the old ring and updates the ring
+  and Adler with exactly the initialized writer prefix, once. That
+  includes bytes already present on entry and any bytes produced
+  before an error. The caller supplies a live, padded window, usable
+  tables and valid starting registers. It owns the decision to extend
+  the window. The theorem covers one such call inside a block. The
+  outer flush policy, trailer validation and equivalence across a
+  whole sequence of calls remain runtime comparisons.
+
+  Both Rust binaries, raw Rattle and the strict guest matched twice
+  on 4,416 sessions and 12,770 calls. They included 520 bad returns,
+  3,957 full window replacements, 80 circular writes across the end
+  and 4,252,144 bytes fed to Adler. GDB observed optimized updates of
+  63, 5,535, 5,567 and 11,135 bytes on both guests. The checked
+  assembly processed 1, 172, 173 and then 173 + 173 + 1 stripes.
+  The strict guest digest was
+  `8134a81a68d2d568823f07804ade82ab09c58fd00f853cd25c1855691cbb42ed`.
+  All three upstream table tests passed twice. Seven targeted changes
+  failed the individual roll proof, including a skipped checksum,
+  double update, altered window indices and lost status. The full
+  paired mutation suite remains to be rerun.
+
 ## Independent pieces, concatenated members and output policy
 
 * `audit/miniz_strict.py`, `c175e0904f`. Both the selected miniz_oxide

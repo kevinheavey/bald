@@ -1,0 +1,46 @@
+use inflate_window::Window;
+
+// A call starts at Len or with one pending operation. Fold the
+// initialized output exactly once, including a prefix already in the
+// same writer. This is also done on a data error with a live window.
+#[total]
+fn roll(
+    r: &mut BitReader, len: &[Code], lw: u8, dist: &[Code], dw: u8,
+    w: &mut Writer, window: &mut Window, checksum: &mut u32, seed: Status,
+) -> Status
+    requires {
+        let l : specs.Table = λ k. let c = get_or len.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let d : specs.Table = λ k. let c = get_or dist.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let a = r.old in let o = window.old in
+        specs.Usable false l (length len.now) lw × specs.Usable true d (length dist.now) dw
+        × specs.Clean a.bytes.now a.ptr a.end a.bits_used a.bit_buffer
+        × specs.WindowReady o.buf o.size o.have o.next × 0 < o.size
+        × w.old.filled ≤ length w.old.buf
+        × ((seed.mode ≡ 0 × specs.FromLen l lw a) ⊎ specs.Deferred d dw a seed)
+    }
+    ensures bounds {
+        specs.Advances r.old r.new
+        × length w.new.buf ≡ length w.old.buf × w.old.filled ≤ w.new.filled
+        × w.new.filled ≤ length w.new.buf
+    }
+    ensures effect {
+        let l : specs.Table = λ k. let c = get_or len.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let d : specs.Table = λ k. let c = get_or dist.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let o = window.old in
+        specs.Resumed l lw d dw o.buf o.size o.next o.have r.old w.old seed r.new w.new result
+    }
+    ensures history {
+        let o = window.old in let n = window.new in let xs = take w.new.filled w.new.buf in
+        n.size ≡ o.size × specs.WindowReady n.buf n.size n.have n.next
+        × specs.Moved n.size o.have o.next w.new.filled n.have n.next
+        × specs.Spare o.buf n.buf n.have
+        × specs.Retained o.buf n.buf xs n.size o.next n.next n.have
+    }
+    ensures adler { checksum.new ≡ specs.digest checksum.old (take w.new.filled w.new.buf) }
+{
+    let status = resume(
+        r, len, lw, dist, dw, w, &window.buf, window.size, window.next, window.have, seed,
+    );
+    window.extend(w.filled(), true, checksum);
+    status
+}

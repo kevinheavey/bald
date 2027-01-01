@@ -1,0 +1,73 @@
+    while !src.is_empty() {
+        assert_eq!(payload_word(&mut src), 1);
+        let mut jobs = Vec::new();
+        let mut blocks = Vec::new();
+        loop {
+            let job = next_job(&mut src);
+            blocks.push(vec![0x9d; 2 + job.prefix.len() + job.room]);
+            jobs.push(job);
+            if src.is_empty() {
+                break;
+            }
+            let mut next = src;
+            if payload_word(&mut next) == 1 {
+                break;
+            }
+            assert_eq!(payload_word(&mut src), 0);
+        }
+        let first = &jobs[0];
+        assert!(first.initial < 8 && first.size != 0);
+        let mut area = first.window.to_vec();
+        let mut s = State::new(&[], Writer::new(&mut []));
+        install(&mut s, l, d);
+        s.mode = Mode::Len;
+        s.flush = InflateFlush::Block;
+        s.window = window::payload_window(&mut area, first.size, first.next, first.have);
+        s.checksum = 1;
+        let mut answers = Vec::new();
+        for (j, bytes) in blocks.iter_mut().enumerate() {
+            let job = &jobs[j];
+            let end = bytes.len() - 1;
+            s.writer = Writer::new(&mut bytes[1..end]);
+            s.writer.extend(job.prefix);
+            // Rebind only the input and output slices. The mode,
+            // pending match, tables and initialized window stay live.
+            let (bits, hold) = if j == 0 {
+                (job.initial, job.hold)
+            } else {
+                assert!(!matches!(s.mode, Mode::Bad | Mode::Type));
+                assert!(job.prefix.is_empty());
+                (s.bit_reader.bits_in_buffer(), s.bit_reader.hold())
+            };
+            assert_eq!(bits, job.initial);
+            assert_eq!(hold, job.hold);
+            assert_eq!(s.window.next(), job.next);
+            assert_eq!(s.window.have(), job.have);
+            assert_eq!(s.window.size(), job.size);
+            assert_eq!(s.window.physical(), job.window);
+            s.bit_reader = BitReader::new(job.input);
+            s.bit_reader.prime(bits, hold);
+            s.in_available = job.input.len();
+            s.out_available = s.writer.capacity();
+            let mut answer = Vec::new();
+DISPATCH
+            record_job(&mut answer, job, &s.bit_reader, &t);
+            let bytes = s.writer.filled();
+            s.window.extend(bytes, 0, true, &mut s.checksum, &mut s.crc_fold);
+            answer.extend_from_slice(&s.checksum.to_le_bytes());
+            answer.extend_from_slice(&(s.window.next() as u32).to_le_bytes());
+            answer.extend_from_slice(&(s.window.have() as u32).to_le_bytes());
+            answer.extend_from_slice(s.window.physical());
+            answers.push((answer, bytes.len()));
+        }
+        // Include the padding and any writes past the logical output.
+        for (j, bytes) in blocks.iter().enumerate() {
+            let (answer, filled) = &answers[j];
+            let end = bytes.len() - 1;
+            assert_eq!(bytes[0], 0x9d);
+            assert_eq!(bytes[end], 0x9d);
+            out.extend_from_slice(answer);
+            record_writer(out, &jobs[j], *filled, &bytes[1..end]);
+        }
+    }
+}

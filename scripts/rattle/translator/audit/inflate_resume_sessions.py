@@ -1,7 +1,8 @@
 """Chunked payloads. Predict each new invocation from the previous result."""
 from collections import Counter
 from dataclasses import dataclass, replace
-from struct import pack, unpack
+from struct import calcsize, pack, unpack
+from zlib import adler32
 
 from deflate_wire import DIST, FIXED
 import inflate_payload_cases as raw
@@ -138,7 +139,7 @@ def dispatch(job, l, d, lw, dw, old, stats):
             return stop(end, error)
 
 
-def group(l, d, sessions):
+def group(l, d, sessions, *, live_window=False):
     if bool(l) != bool(d):
         raise ValueError("both trees must be present")
     a, b = (l, d) if l else (FIXED, DIST)
@@ -147,6 +148,7 @@ def group(l, d, sessions):
     for session in sessions:
         stats["sessions"] += 1
         state = Registers()
+        checksum = 1
         sent = taken = 0
         base = session.original
         bits, hold = base.initial, base.hold
@@ -164,11 +166,20 @@ def group(l, d, sessions):
             req.extend(pack("<I", j == 0))
             req.extend(job.for_dispatch(resumed=j != 0))
             got, state, n, bits, hold, produced = dispatch(job, a, b, lw, dw, state, stats)
-            reply.extend(got)
             stats["calls"] += 1
             stats["unread"] += len(job.data) - n
             taken += n
             history = extend_history(history, session.window, produced)
+            if live_window:
+                checksum = adler32(produced, checksum)
+                pos, have, window = replace(job, history=history).window()
+                boundary = calcsize("<BBB6IBQ")
+                reply.extend(got[:boundary] + pack("<III", checksum, pos, have) + window)
+                got = got[boundary:]
+                stats["adler_bytes"] += len(produced)
+                stats["reset_window"] += int(len(produced) >= session.window)
+                stats["wrap_window"] += int(len(produced) < session.window and pos < job.window()[0])
+            reply.extend(got)
             prefix = b""
     return raw.blob(bytes(l)) + raw.blob(bytes(d)) + raw.blob(req), bytes(reply), stats
 

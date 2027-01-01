@@ -587,9 +587,11 @@ Use the selected zlib-rs reach or probe directory.
 python3 -B audit/test_inflate_payload.py
 python3 -B audit/test_inflate_continue.py
 python3 -B audit/test_inflate_resume.py
+python3 -B audit/test_inflate_stream.py
 python3 -B audit/inflate_payload.py "$codec" --gdb gdb
 python3 -B audit/inflate_continue.py "$codec" --gdb gdb
 python3 -B audit/inflate_resume.py "$codec" --gdb gdb
+python3 -B audit/inflate_stream.py "$codec" --gdb gdb
 python3 -B audit/inflate_rates.py "$codec" --gdb gdb
 ```
 
@@ -598,6 +600,8 @@ The [payload audit](audit/inflate_payload.py) compares the actual fast helper an
 The [checked walk](audit/inflate_continue/Continue.rt) starts in Len with clear pending fields and fewer than eight clean buffered bits. It requires validated two-level tables and a valid indexed history. Its [trace](audit/inflate_continue/Spec.antt.in) joins the fast loop to consecutive slow symbols, exact partial match copies and failures. It covers one dispatch. The raw release code, native calls and equivalence to pointer-based reads remain outside that proof.
 
 The [restart audit](audit/inflate_resume.py) uses the actual `State::dispatch` with block flush. Its [checked step](audit/inflate_resume/Resume.rt) resumes at each incomplete operand, a literal, a match or Len. The [client](audit/inflate_resume_source.py) carries prior status, rebinds the input and supplies the indexed history for each call. The [table proof](audit/inflate_connect/Proof.antt.in) establishes the reader's precondition for dynamic tables built successfully by `inflate_table`. The fixed tables and the validity of a resumed state are checked at entry. The per-call theorem covers the indexed step. Equivalence over a whole session is tested.
+
+The [live-window audit](audit/inflate_stream.py) keeps the original window, checksum and pending decoder operation across changes of input and output slices. The [checked call](audit/inflate_stream/Roll.rt) composes dispatch, circular history updates and the packed Adler calculation on the full initialized prefix of the current writer. The driver compares the physical window including padding and the running checksum after every call, including data errors. It starts inside a block with the tables selected. Header and trailer handling in the outer API are tested separately.
 
 ### Inflate history and suspended matches
 

@@ -62,13 +62,13 @@ def machine(program):
     payload.fast_code(steps)
 
 
-def trace(gdb, work, programs):
+def trace(gdb, work, programs, *, group=cases.group):
     thresholds = [0, 1, 0, 1, 0, 1, 1, 2, 0, 1, 1, 2] * 16
     for l, d, sessions, order in [
             ((), (), cases.probes(), [0, 1] * 2),
             (cases.DEEP_LIT, cases.DEEP_DIST, cases.wide_prefixes(), [0, 1] * 2 + [1] * 5),
             (cases.DEEP_LIT, cases.DEEP_DIST, cases.refills(), thresholds)]:
-        request, reply, stats = cases.group(l, d, sessions)
+        request, reply, stats = group(l, d, sessions)
         if (stats["rounds"] != order.count(1) or stats["refill"] != order.count(2)
                 or stats["fast"] != order.count(0) + sum(stats[f"bits_{i}"] for i in range(10, 15))):
             raise ValueError(("review deferred probes", stats))

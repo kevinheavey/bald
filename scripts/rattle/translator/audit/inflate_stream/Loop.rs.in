@@ -1,0 +1,48 @@
+    let mut window = Window { buf: Vec::new(), size: 0, next: 0, have: 0 };
+    let mut checksum = 1u32;
+    let mut state = Status::default();
+    let mut bits = 0u8;
+    let mut hold = 0u64;
+    while !src.is_empty() {
+        let first = payload_word(&mut src);
+        let job = next_job(&mut src);
+        if first == 1 {
+            assert!(job.initial < 8);
+            window = Window { buf: job.window.to_vec(), size: job.size, next: job.next, have: job.have };
+            state = Status::default();
+            checksum = 1;
+            bits = job.initial;
+            hold = job.hold;
+        } else {
+            assert_eq!(first, 0);
+            assert_eq!(state.rc, 1);
+            assert!(state.mode != 1 && job.prefix.is_empty());
+            assert_eq!(bits, job.initial);
+            assert_eq!(hold, job.hold);
+            assert_eq!(window.next, job.next);
+            assert_eq!(window.have, job.have);
+            assert_eq!(window.size, job.size);
+            assert_eq!(window.buf.as_slice(), job.window);
+        }
+        let mut buf = job.prefix.to_vec();
+        buf.extend_from_slice(&vec![0x9d; job.room]);
+        let mut w = Writer { buf, filled: job.prefix.len() };
+        let mut r = BitReader::new(job.input);
+        assert!(bits < 15);
+        r.prime(bits, hold);
+        assert!(window.size > 0 && window.size <= 32768 && window.size + 64 <= window.buf.len());
+        assert!(window.next < window.size && window.next <= window.have && window.have <= window.size);
+        assert!(window.have == window.size || window.next == window.have);
+        check_resume(r, len, lw, dist, dw, &state);
+        let t = roll(&mut r, len, lw, dist, dw, &mut w, &mut window, &mut checksum, state);
+        record_job(out, &job, &r, &t);
+        out.extend_from_slice(&checksum.to_le_bytes());
+        out.extend_from_slice(&(window.next as u32).to_le_bytes());
+        out.extend_from_slice(&(window.have as u32).to_le_bytes());
+        out.extend_from_slice(&window.buf);
+        record_writer(out, &job, w.filled, &w.buf);
+        state = t;
+        bits = r.bits_in_buffer();
+        hold = r.hold();
+    }
+}
