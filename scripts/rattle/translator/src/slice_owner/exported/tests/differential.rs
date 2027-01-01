@@ -284,15 +284,21 @@ fn release_graph() -> Result<Graph> {
 #[ignore = "checks the byte-string layer of all release application libraries with rustc-dev"]
 fn application_metadata() -> Result<()> {
     let graph = release_graph()?;
-    let order = graph::order(&graph);
-    eprintln!("{} eligible release libraries", order.len());
-    let r = Resolver::new(&graph)?;
     let tmp = tempfile::tempdir()?;
-    let provider = graph::root_key(&graph, "bstr@1.13.1")?;
+    let changed = check_metadata(&graph, tmp.path(), &BTreeSet::new())?;
+    ensure!(changed.len() == 18, "review release byte edits");
+    Ok(())
+}
+
+fn check_metadata(graph: &Graph, root: &Path, tests: &BTreeSet<String>) -> Result<BTreeSet<String>> {
+    let order = graph::order(graph);
+    eprintln!("{} eligible release libraries", order.len());
+    let r = Resolver::new(graph)?;
+    let provider = graph::root_key(graph, "bstr@1.13.1")?;
     let mut affected = BTreeSet::from([provider.clone()]);
     loop {
         let previous = affected.len();
-        for (name, p) in &graph {
+        for (name, p) in graph {
             if p.binaries.is_empty() && !p.deps.is_disjoint(&affected) {
                 affected.insert(name.clone());
             }
@@ -303,6 +309,7 @@ fn application_metadata() -> Result<()> {
     }
     let order = order.into_iter().filter(|n| affected.contains(n)).collect::<Vec<_>>();
     ensure!(order.len() == affected.len(), "incomplete application closure");
+    ensure!(order.len() == if tests.is_empty() { 1030 } else { 276 }, "review byte graph");
     ensure!(graph.values().filter(|p| p.deps.contains(&provider)).count() == 47, "review direct byte clients");
     let mut checked = graph.clone();
     let mut changed = BTreeSet::new();
@@ -310,12 +317,12 @@ fn application_metadata() -> Result<()> {
     let mut provider_info: Option<(String, vector::Queries)> = None;
     let mut inputs = BTreeMap::new();
     // Resolve against one unmodified release graph, then build all the
-    // new metadata in a fresh graph. This test covers only the library
-    // configuration. Full generation still checks the test configuration.
+    // new metadata in a fresh graph. Include the selected unit test
+    // configurations in the same edit plan as the normal library.
     for name in &order {
         let p = &graph[name];
         let id = ident(name);
-        let stage = crate::resources::snapshot(p, &tmp.path().join(&id))?;
+        let stage = crate::resources::snapshot(p, &root.join(&id))?;
         if *name == provider {
             let edits = provider_edits(&stage.src, &id, p, &r)?;
             let details = &edits[0]["details"];
@@ -329,9 +336,18 @@ fn application_metadata() -> Result<()> {
                 .byte_strings(&id, p, &stage.src, false, "client")
                 .with_context(|| format!("checking original {name}"))?;
             plan.add(&stage.src, &rows, family, keys).with_context(|| format!("inspecting {name}"))?;
+            let both = tests.contains(name);
+            if both {
+                let (other, scope) = crate::test_scope::TestScope::inspect(&id, p, &r, || {
+                    r.byte_strings(&id, p, &stage.src, true, "client")
+                })
+                .with_context(|| format!("original test inputs for {name}"))?;
+                ensure!(scope.missing.is_empty(), "missing original test inputs for {name}");
+                plan.add(&stage.src, &other.context("no test evidence")?, family, keys)?;
+            }
             let alias = p.deps.contains(&provider).then(|| p.extern_name(&provider));
             let prior =
-                plan.imports(family, alias.as_deref(), false, |test| r.byte_unused(&id, p, &stage.src, test, false))?;
+                plan.imports(family, alias.as_deref(), both, |test| r.byte_unused(&id, p, &stage.src, test, false))?;
             let files =
                 plan.rewrite(&stage.src, family, alias.as_deref()).with_context(|| format!("projecting {name}"))?;
             if !files.is_empty() {
@@ -343,20 +359,34 @@ fn application_metadata() -> Result<()> {
         checked.insert(name.clone(), stage);
     }
     eprintln!("{} release libraries, {} byte client edits", order.len(), changed.len());
-    let after = Resolver::new(&checked)?;
+    // Only the locked test inputs are replayed. Use the original package
+    // identity to find them, and newly compiled metadata for every import.
+    let after = Resolver::for_binding_replay(&checked, &r)?;
+    let mut tested = BTreeSet::new();
+    let mut helpers = 0;
     for (i, name) in order.iter().enumerate() {
-        let p = &checked[name];
+        let p = &graph[name];
+        let stage = &checked[name];
+        let id = ident(name);
         if let Some((prior, mut files)) = imports.remove(name) {
-            prior.clean(&p.src, &mut files, |test| after.byte_unused(&ident(name), p, &p.src, test, false))?;
+            prior.clean(&stage.src, &mut files, |test| after.byte_unused(&id, p, &stage.src, test, false))?;
         }
-        after.check_lints(&ident(name), p, &p.src, false).with_context(|| format!("checking projected {name}"))?;
-        crate::resources::verify(p)?;
+        after.check_lints(&id, p, &stage.src, false).with_context(|| format!("checking projected {name}"))?;
+        if tests.contains(name) {
+            after.check_lints(&id, p, &stage.src, true).with_context(|| format!("checking projected {name} tests"))?;
+            helpers += usize::from(r.test_evidence(p)?.is_some());
+            tested.insert(name.clone());
+            eprintln!("checked {name} in both configurations");
+        }
+        crate::resources::verify(stage)?;
         if (i + 1).is_multiple_of(100) {
             eprintln!("{} projected libraries checked", i + 1);
         }
     }
     eprintln!("checked all {} affected libraries in release mode", order.len());
-    Ok(())
+    ensure!(tested == *tests, "missing direct byte test configuration");
+    eprintln!("{} test configurations, {helpers} supplemental graphs", tested.len());
+    Ok(changed)
 }
 
 fn release_family(extra: &[&str]) -> Result<Graph> {

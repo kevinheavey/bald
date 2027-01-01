@@ -102,6 +102,25 @@ fn release_client_inputs() -> Result<()> {
     Ok(())
 }
 
+// Most direct importers have a second blocker in their Rattle graph.
+// Use their real release closures in Rust. Test configurations belong to
+// the direct importers here. Pulling in intermediate packages' own dev
+// graphs would change the selected release features (e.g. nix/mman).
+#[test]
+#[ignore = "checks both Rust configurations of every direct release byte client"]
+fn all_direct_clients() -> Result<()> {
+    let mut graph = release_graph()?;
+    let provider = graph::root_key(&graph, "bstr@1.13.1")?;
+    let direct = graph.iter().filter(|(_, p)| p.deps.contains(&provider)).map(|(n, _)| n.clone()).collect::<Vec<_>>();
+    let needed = graph::closure(&graph, &direct)?;
+    ensure!(direct.len() == 47 && needed.len() == 585, "review the direct byte graph");
+    graph.retain(|key, _| needed.contains(key));
+    let tmp = tempfile::tempdir()?;
+    let changed = check_metadata(&graph, tmp.path(), &direct.into_iter().collect())?;
+    ensure!(changed.contains("bald-version-script") && changed.contains("bald-symbol-pattern"), "missing byte clients");
+    Ok(())
+}
+
 fn execute(
     name: &str,
     package: &Package,
