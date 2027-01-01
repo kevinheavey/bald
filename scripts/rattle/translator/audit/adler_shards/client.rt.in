@@ -1,0 +1,24 @@
+SHARD_DEFINITION
+
+#[total]
+pub fn finish(sums: Option<Vec<u32>>, out: Vec<u8>, trailer: &[u8; 4]) -> Option<Vec<u8>>
+    ensures rejected { sums ≡ None → result ≡ None }
+    ensures checked {
+        (values : List ℕ) → sums ≡ Some values → specs.Shards values out →
+        result ≡ cond (eqb (specs.checksum out) (basics.bits.of_big_endian trailer.now)) (Some out) None
+    }
+{
+SHARD_DECISION
+
+#[total]
+pub fn checked(out: Vec<u8>, trailer: &[u8; 4]) -> Option<Vec<u8>>
+    ensures {
+        result ≡ cond (eqb (specs.checksum out) (basics.bits.of_big_endian trailer.now)) (Some out) None
+    }
+{
+    let mut sums = Vec::new();
+    for chunk in out.chunks(SHARD) {
+        sums.push(adler::packed::adler32_avx2_help(1, chunk));
+    }
+    finish(Some(sums), out, trailer)
+}

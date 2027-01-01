@@ -1,0 +1,17 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.combine.crate.given use checked-given
+from Rattle.combine.specs use Shards
+from Prim.Native.Nat use ℕ
+from std.List use List, ◌++◌
+from std.Path use ◌≡◌
+
+-- Any correct checksum suffix extends the prefix already produced
+-- by the packed kernel. At loop exit the suffix is empty.
+abbrev pub checked {𝓁} : checked-given {𝓁, _}
+checked = record {
+  loop-chunk = λ now.
+      let it = now.chunk-iterator in
+      (it.size ≡ 262144)
+      × ((tail : List ℕ) → Shards tail it.rest → Shards (now.sums ++ tail) now.args.out);
+}

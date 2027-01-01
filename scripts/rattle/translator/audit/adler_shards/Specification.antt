@@ -1,0 +1,14 @@
+from Prim.Native.Nat use ℕ, ◌+◌
+from std.List use List, [], ◌∷◌
+pub from Rattle.adler.specs use first, second
+from Prim.Native.Nat use ◌<◌, ◌*◌, ◌%◌
+from native.List use length, take, drop
+from std.Path use ◌≡◌
+
+abbrev pub checksum : List ℕ → ℕ
+checksum xs = second 1 0 xs % 65521 * 65536 + first 1 xs % 65521
+
+abbrev pub Shards : List ℕ → List ℕ → Type 0
+Shards [] bytes = length bytes ≡ 0
+Shards (h ∷ t) bytes = (0 < length bytes)
+    × (h ≡ checksum (take 262144 bytes)) × Shards t (drop 262144 bytes)

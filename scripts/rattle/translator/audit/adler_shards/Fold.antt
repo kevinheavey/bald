@@ -1,0 +1,80 @@
+from std.List use append-nil
+from Rattle.core.specs.Traits.Iterator use
+    Steps, Zipping, Zips, Lifted, YieldsFirst, Runs, Turn, Folds, begins, turns
+from Rattle.core.specs.Sequences.Slice.Chunks use Cutting, Cuts
+from RattleOwnership.References use RefValue
+from std.Option use none, some
+from std.Path use refl, subst, ap, sym, ◌∙◌
+from std.Logic use inl, inr
+from Rattle.combine.crate.needs use finish-returns-clause-checked-goal
+
+abbrev State : Type 0
+State = Zipping (List ℕ) (Cutting ℕ)
+
+abbrev Item : Type 0
+Item = ℕ × RefValue (List ℕ)
+
+abbrev advances {ℓ} : Steps {ℓ} State Item
+advances = Zips (Lifted YieldsFirst) (Lifted Cuts)
+
+-- The prefix accounts for exactly the bytes consumed by both
+-- iterators. Neither member of the zip can end early under Shards.
+abbrev Good : List ℕ → State → ℕ → Type 0
+Good bytes state value =
+    Shards state.left state.right.rest × (state.right.size ≡ 262144)
+    × (prefix : List ℕ) × (bytes ≡ prefix ++ state.right.rest) × (value ≡ checksum prefix)
+
+mod _ {ℓ} {F : Type 0} {operation : Turn {ℓ} F ℕ Item}
+    (valid : (f : F) (a : ℕ) (it : Item) (n : ℕ) (g : F) →
+        operation f a it n g → Combined a it.0 (length it.1.now) n)
+    (bytes : List ℕ) {source : State} (start : Good bytes source 1) {closure : F} where
+
+  partial_sum : {s : State} {f : F} {a : ℕ} →
+      Runs advances operation source closure 1 s f a → Good bytes s a
+  partial_sum begins = start
+  partial_sum (turns rest f kept x after g next runs (left, right) step) =
+      let (pieces, size, prefix, contents, checksum_of_prefix) = partial_sum runs in
+      let chunk = x.1.now in
+      let (nonempty, took, (suffix, width)) = right.lower in
+      let chosen : Shards (x.0 ∷ after.left) rest.right.rest = grind (left.lower) in
+      let part = took ∙ ap (λ n. take n rest.right.rest) size in
+      let expected : x.0 ≡ checksum chunk = chosen.1 ∙ ap checksum (sym part) in
+      let next_part = suffix ∙ ap (λ n. drop n rest.right.rest) size in
+      let remaining : Shards after.left after.right.rest = subst (Shards after.left) (sym next_part) chosen.2 in
+      let formula : Combined (checksum prefix) (checksum chunk) (length chunk) next =
+          grind (valid f kept x next g step, checksum_of_prefix, expected) in
+      let split = take-append-drop rest.right.size rest.right.rest in
+      (remaining, grind, prefix ++ chunk,
+          grind (split, append_assoc prefix chunk after.right.rest),
+          join prefix chunk next formula)
+
+nothing : (sums rest : List ℕ) → Shards sums rest → sums ≡ [] → length rest ≡ 0
+nothing [] rest ok _ = ok
+nothing (x ∷ xs) rest ok impossible = grind
+
+finished {ℓ} : (s t : State) → Shards s.left s.right.rest → advances {ℓ} s none t → length s.right.rest ≡ 0
+finished s t ok (inl (left, same)) = nothing s.left s.right.rest ok left.lower.0
+finished s t ok (inr (x, left, right)) = right.lower.0
+
+complete {ℓ} : {F : Type 0} {operation : Turn {ℓ} F ℕ Item}
+    (valid : (f : F) (a : ℕ) (it : Item) (n : ℕ) (g : F) →
+        operation f a it n g → Combined a it.0 (length it.1.now) n)
+    (bytes : List ℕ) {source : State} (start : Good bytes source 1) {closure : F} {result : ℕ}
+    → Folds advances operation source closure 1 result → result ≡ checksum bytes
+complete valid bytes start (rest, f, runs, after, ends) =
+    let (pieces, size, prefix, contents, sum) = partial_sum valid bytes start runs in
+    let end = finished rest after pieces ends in
+    let empty : rest.right.rest ≡ [] = grind (length-eq-zero_iff rest.right.rest) in
+    let all = contents ∙ ap (λ tail. prefix ++ tail) empty ∙ append-nil prefix in
+    sum ∙ ap checksum (sym all)
+
+pub finish-returns-clause-checked {𝓁} : finish-returns-clause-checked-goal {𝓁}
+finish-returns-clause-checked k sums some_sums pieces =
+    let source = k.zip.result in
+    let bytes = k.args.out in
+    let same : source.left ≡ sums = grind in
+    let right : source.right.rest ≡ bytes = grind in
+    let start : Good bytes source 1 =
+        (grind, grind, [], grind, refl) in
+    let folded = complete (λ f a it n g step. grind) bytes start k.fold-sum.ensures.value in
+    grind

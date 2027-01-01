@@ -1,0 +1,22 @@
+from Rattle.combine.crate.needs use checked-loop-chunk-preserved-goal, checked-returns-goal
+
+pub checked-loop-chunk-preserved {𝓁} : checked-loop-chunk-preserved-goal {𝓁}
+checked-loop-chunk-preserved k =
+    let rest = k.loop-chunk.chunk-iterator.rest in
+    let current = k.in-Some.field-0.now in
+    let value = k.adler32_avx2_help.result in
+    let picks : Cuts k.loop-chunk.chunk-iterator (some k.in-Some.field-0) k.borrow-next.new = grind in
+    let take_it = picks.1 ∙ ap (λ n. take n rest) k.loop-chunk.invariant.0 in
+    let next = picks.2.0 ∙ ap (λ n. drop n rest) k.loop-chunk.invariant.0 in
+    let current_sum : value ≡ checksum current = k.adler32_avx2_help.ensures.sums (grind lengths) in
+    let head : value ≡ checksum (take 262144 rest) = current_sum ∙ ap checksum take_it in
+    (grind, λ tail ok.
+        let earlier = k.loop-chunk.invariant.1 (value ∷ tail)
+                (grind, head, subst (Shards tail) next ok) in
+        grind only (earlier, k.push.ensures.value, append_assoc k.loop-chunk.sums (value ∷ []) tail))
+
+pub checked-returns {𝓁} : checked-returns-goal {𝓁}
+checked-returns k =
+    let sums = k.loop-chunk.sums in
+    let all = k.loop-chunk.invariant.1 [] grind in
+    k.finish.ensures.checked sums refl (subst (λ xs. Shards xs k.args.out) (append-nil sums) all)

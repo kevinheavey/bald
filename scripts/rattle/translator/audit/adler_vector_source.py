@@ -111,13 +111,14 @@ def merge(base, *parts):
     """Share the existing scalar specifications, proofs and invariants."""
     header, body = base.split("\n\n", 1)
     for part in parts:
-        imports, definitions = (CASE / (part + ".antt.in")).read_text().split("\n\n", 1)
+        path = part if isinstance(part, Path) else CASE / (part + ".antt.in")
+        imports, definitions = path.read_text().split("\n\n", 1)
         header += "\n" + imports
         body += "\n" + definitions
     return header + "\n\n" + body
 
 
-def stage(root, src, label):
+def stage_library(root, src, label):
     adler = root / "adler"
     (adler / "src").mkdir(parents=True)
     original = scalar.libraries(src)["adler"]
@@ -127,7 +128,7 @@ def stage(root, src, label):
     (adler / "src/packed.rt").write_text(packed(module.read_text()))
     for path, parts in [
         ("specs/Lib.antt", ["Specification"]),
-        ("proofs/Lib.antt", ["Selectors", "Arithmetic", "Signed", "Products", "ByteSums", "Stripe", "Loop"]),
+        ("proofs/Lib.antt", ["Selectors", "Arithmetic", "Signed", "Products", "ByteSums", "Segments", "Stripe", "Loop"]),
         ("proofs/Invariants.antt", ["Invariants"]),
     ]:
         file = adler / path
@@ -138,6 +139,11 @@ def stage(root, src, label):
         'rattle_library(name="adler", crate_edition="2021", const_eval=True, debug_assertions=False, '
         'deps=["//library/std"], visibility=["//visibility:public"])\n')
 
+    return adler / "src/packed.rt"
+
+
+def stage(root, src, label):
+    packed_path = stage_library(root, src, label)
     app = root / "vectorcheck"
     (app / "src").mkdir(parents=True)
     shutil.copyfile(CASE / "client.rs", app / "src/main.rs")
@@ -145,7 +151,7 @@ def stage(root, src, label):
         'load("//bazel:rules.bzl", "rattle_binary")\n'
         'rattle_binary(name="vectorcheck", crate_edition="2024", const_eval=True, debug_assertions=False, '
         f'proved=True, o3=True, fallback=False, deps=["//library/std", "//{root.name}/adler"])\n')
-    return adler / "src/packed.rt"
+    return packed_path
 
 
 def rust_source(src):

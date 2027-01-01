@@ -1,0 +1,25 @@
+from Prim.Native.Nat use ◌≤◌
+from native.Nat use add-mul, mul-add, mul-mod
+from native.List use length, take, drop, lengths, take-append-drop, length-eq-zero_iff
+from std.List use List, [], ◌∷◌, ◌++◌, append_assoc
+from Rattle.combine.specs use Shards, checksum, first, second
+
+-- The numeric postcondition of the original adler32_combine. A call
+-- on canonical checksums is a checksum over the concatenation.
+abbrev Combined : ℕ → ℕ → ℕ → ℕ → Type 0
+Combined a b n result = a % 65536 < 65521 → b % 65536 < 65521 →
+    a / 65536 < 65521 → b / 65536 < 65521 →
+    result ≡ ((n % 65521 * (a % 65536) + a / 65536 + b / 65536 + 65521 - n % 65521) % 65521) * 65536
+        + ((a % 65536 + b % 65536 + 65520) % 65521)
+
+join : (x y : List ℕ) (result : ℕ) →
+    Combined (checksum x) (checksum y) (length y) result → result ≡ checksum (x ++ y)
+join x y result combined =
+    let a = first 1 x in
+    let b = second 1 0 x in
+    let n = length y in
+    let packed = combined omega omega omega omega in
+    let ahead = initial y 1 0 in
+    let added = initial y a b in
+    let product = mul-mod n a 65521 in
+    grind (packed, ahead, added, append_sums x y 1 0, product)

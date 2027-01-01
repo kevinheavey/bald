@@ -4,17 +4,15 @@ import json
 import os
 from pathlib import Path
 from random import Random
-import re
 from statistics import median
-import subprocess
 import tempfile
 
+import adler_check
 import adler_combine
 import adler_vector_cases as cases
 import adler_vector_source as source
 import measure
 from measure import digest
-from research import bazel, failures
 from section_source import once
 from verified import WORKSPACE, tree_hash
 import zlib_release as release
@@ -23,6 +21,16 @@ from zlib_stream import machine
 CALL = "adler::packed::adler32_avx2_help(seed, data)"
 PUBLIC = "zlib_rs::adler32::adler32(seed, data)"
 
+MUTATIONS = [
+    ("32, 31, 30, 29", "31, 32, 30, 29", "weights 0"),
+    ("_mm256_slli_epi32(vs3, 5)", "_mm256_slli_epi32(vs3, 4)", "returns-clause-sums"),
+    ("_mm256_add_epi32(vs3, vs1_0)", "_mm256_add_epi32(vs3, vs1)", "prev_next"),
+    ("vs1 = _mm256_add_epi32(vs1, vs1_sad)", "vs1 = _mm256_add_epi32(vs1, vs1)", "same_a"),
+    ("u32x8::splat(7)", "u32x8::splat(15)", "in_bounds"),
+    ("hsum256(vs2) % BASE", "hsum256(vs2) & 65535", "returns-clause-bounded"),
+    ("chunks(NMAX as usize / 32)", "chunks(NMAX as usize / 32 + 1)", "low, high, join"),
+]
+
 
 def controls(work, flags, src):
     code = (source.CASE / "client.rs").read_text()
@@ -30,75 +38,8 @@ def controls(work, flags, src):
     cargo = once(code, CALL, PUBLIC)
     programs = {}
     for name, raw in [("cargo", cargo), ("rust_split", source.rust_source(src) + control)]:
-        # Both Rust controls must actually select the same fast path.
-        raw = once(raw, "fn main() {", """fn main() {
-    assert!(is_x86_feature_detected!("avx2") && is_x86_feature_detected!("bmi1")
-            && is_x86_feature_detected!("bmi2"));""")
-        path = work / name
-        subprocess.run([*flags, "--cap-lints=allow", "-", "-o", path], input=raw.encode(), check=True)
-        programs[name] = path
+        programs[name] = adler_check.rust(work, flags, name, raw)
     return programs, cargo.encode()
-
-
-def verify(root, packed):
-    label = f"//{root.name}/vectorcheck"
-    app = WORKSPACE / "bazel-bin" / root.name / "vectorcheck/vectorcheck"
-    stamp = tree_hash(root)
-
-    def strict():
-        run = bazel(label, check=False)
-        if (run.returncode or tree_hash(root) != stamp or not app.with_suffix(".verdict").is_file()
-                or app.with_suffix(".unproved").exists() or digest(app.with_suffix(".verdict")) != digest(app)):
-            raise RuntimeError(run.stderr)
-        return digest(app)
-
-    good = strict()
-    body = subprocess.check_output(["objdump", "-d", "--no-show-raw-insn",
-                                    "--disassemble=adler::packed::adler32_avx2_help", app], text=True)
-    for op in ("vpaddd", "vpaddsw", "vpmullw", "vpmulld", "vpsrlq", "vpsrad", "vpslld"):
-        if not re.search(r"\b" + op + r"\s+[^\n]*%ymm", body):
-            raise ValueError(("missing packed instruction in strict kernel", op))
-    print("strict packed Adler executable and verdict", good, flush=True)
-
-    original = packed.read_text()
-    for old, bad, symptom in [
-        ("32, 31, 30, 29", "31, 32, 30, 29", "weights 0"),
-        ("_mm256_slli_epi32(vs3, 5)", "_mm256_slli_epi32(vs3, 4)", "returns-clause-sums"),
-        ("_mm256_add_epi32(vs3, vs1_0)", "_mm256_add_epi32(vs3, vs1)", "prev_next"),
-        ("vs1 = _mm256_add_epi32(vs1, vs1_sad)", "vs1 = _mm256_add_epi32(vs1, vs1)", "same_a"),
-        ("u32x8::splat(7)", "u32x8::splat(15)", "in_bounds"),
-        ("hsum256(vs2) % BASE", "hsum256(vs2) & 65535", "returns-clause-bounded"),
-        ("chunks(NMAX as usize / 32)", "chunks(NMAX as usize / 32 + 1)", "low, high, join"),
-    ]:
-        try:
-            packed.write_text(once(original, old, bad))
-            wrong = bazel(label, check=False)
-        finally:
-            packed.write_text(original)
-        errors = failures(wrong.stderr) if wrong.returncode else {}
-        if (f"//{root.name}/adler:adler" not in errors or symptom not in wrong.stderr
-                or "compiler bug:" in wrong.stderr or "nothing named" in wrong.stderr):
-            raise RuntimeError(("expected a proof failure", old, wrong.stderr[:2400]))
-        print("proof rejected", bad, flush=True)
-    if strict() != good:
-        raise ValueError("strict packed client changed after restoration")
-    return app
-
-
-def execute(work, programs):
-    requests, expected = cases.data(cases.samples())
-    print(json.dumps(cases.identity(requests, expected), sort_keys=True), flush=True)
-    for name, program in programs.items():
-        for _ in range(2):
-            with tempfile.TemporaryDirectory(dir=work) as d:
-                path = Path(d)
-                (path / "requests.bin").write_bytes(requests)
-                result = subprocess.run([program], cwd=path, capture_output=True, timeout=90)
-                if (result.returncode or result.stdout or result.stderr or (path / "requests.bin").read_bytes() != requests
-                        or {p.name for p in path.iterdir()} != {"requests.bin", "answers.bin"}):
-                    raise ValueError(("unexpected Adler process", name, result.returncode, result.stderr[:200]))
-                cases.validate((path / "answers.bin").read_bytes(), expected)
-        print(name, "matched twice", flush=True)
 
 
 def time_case(work, programs, monitor, length, repetitions):
@@ -152,12 +93,14 @@ def run(report, bench=False):
         packed = source.stage(root, src, label)
         stamp = tree_hash(root)
         programs, original = controls(work, flags, src)
-        programs["strict_rattle"] = verify(root, packed)
+        programs["strict_rattle"] = adler_check.verify(root, packed, "vectorcheck", "adler", MUTATIONS)
         programs["automatic_unproved"] = release.runtime(raw, "dynamic", original, [label], [label])
         machine(programs["automatic_unproved"])
         hashes = {name: digest(p) for name, p in programs.items()}
         print(json.dumps(hashes, sort_keys=True), flush=True)
-        execute(work, programs)
+        requests, expected = cases.data(cases.samples())
+        print(json.dumps(cases.identity(requests, expected), sort_keys=True), flush=True)
+        adler_check.execute(work, programs, requests, expected, cases.validate)
         if bench:
             monitor = measure.monitor(work)
             time_case(work, programs, monitor, 256 << 10, 2048)

@@ -1,0 +1,16 @@
+-- Concatenation and a change of seed for the two Adler recurrences.
+
+append_sums : (front rest : List ℕ) (a b : ℕ) →
+    (first a (front ++ rest) ≡ first (first a front) rest) ×
+    (second a b (front ++ rest) ≡ second (first a front) (second a b front) rest)
+append_sums [] rest a b = grind
+append_sums (x ∷ xs) rest a b = append_sums xs rest (a + x) (b + (a + x))
+
+-- Substituting nonzero initial accumulators adds a linear trend.
+initial : (xs : List ℕ) (a b : ℕ) →
+    (first a xs ≡ a + first 0 xs) ×
+    (second a b xs ≡ b + length xs * a + second 0 0 xs)
+initial [] a b = grind
+initial (x ∷ xs) a b =
+    grind (initial xs (a + x) (b + (a + x)), initial xs x x, mul-add (length xs) a x,
+           add-mul 1 (length xs) a, add-mul (length xs) 1 a)
