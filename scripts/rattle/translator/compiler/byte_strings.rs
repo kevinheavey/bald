@@ -603,6 +603,13 @@ impl<'tcx> Calls<'_, 'tcx> {
         let tcx = self.uses.tcx;
         let ck = self.ck;
         if !e.span.from_expansion() {
+            if matches!(e.kind, ExprKind::Path(hir::QPath::Resolved(None, p)) if p.segments.len() >= 2)
+                || matches!(e.kind, ExprKind::Path(hir::QPath::TypeRelative(..)))
+            {
+                let target =
+                    super::byte_calls::explicit_self(tcx, ck, e).map(|d| path(tcx, d)).unwrap_or_else(|| "-".into());
+                println!("input_self\t{target}\t{}\t{}", location(tcx, e.span), location(tcx, e.span.shrink_to_hi()));
+            }
             let segment = match e.kind {
                 ExprKind::Path(hir::QPath::Resolved(_, p)) => p.segments.last(),
                 ExprKind::Path(hir::QPath::TypeRelative(_, s)) | ExprKind::MethodCall(s, ..) => Some(s),
@@ -957,12 +964,16 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
             // A cfg-dependent import can resolve the very same source
             // call to an ordinary function in the other configuration.
             // Its argument type need not even mention the byte wrapper.
-            if let ExprKind::Call(_, args) = e.kind
-                && matches!(args.len(), 1 | 2)
+            if (matches!(e.kind, ExprKind::Call(_, args) if matches!(args.len(), 1 | 2))
+                || matches!(e.kind, ExprKind::MethodCall(s,_,[_],_) if matches!(s.ident.name.as_str(), "index" | "index_mut")))
                 && !e.span.from_expansion()
                 && self.observation(e).is_none()
             {
-                println!("ordinary_call\t-\t{}\t{}", location(tcx, e.span), location(tcx, e.span.shrink_to_hi()));
+                let (kind, role) = match super::byte_calls::classify(tcx, ck, e) {
+                    Some(role) => ("byte_call", role),
+                    None => ("ordinary_call", "-"),
+                };
+                println!("{kind}\t{role}\t{}\t{}", location(tcx, e.span), location(tcx, e.span.shrink_to_hi()));
             }
             self.cow_item(e);
             self.projections(e);

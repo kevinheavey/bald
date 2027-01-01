@@ -12,6 +12,8 @@ use std::{
 };
 use syn::{Expr, Type, visit::Visit};
 
+mod byte_calls;
+
 type Span = (usize, usize);
 
 #[derive(Default)]
@@ -20,6 +22,7 @@ pub(super) struct Plan {
     macros: BTreeMap<PathBuf, macros::Sites>,
     shared_inputs: BTreeMap<String, usize>,
     observing: BTreeMap<(String, String), bool>,
+    input_receivers: BTreeMap<(String, String), bool>,
 }
 
 #[derive(Default)]
@@ -77,12 +80,12 @@ impl Plan {
             // without changing the span or the argument adjustments.
             // Ordinary calls supply vetoes only. Never use their paths
             // to read files or authorize changes.
-            if matches!(*kind, "observe" | "ordinary_call" | "cow_item") {
+            if matches!(*kind, "observe" | "ordinary_call" | "cow_item" | "byte_call") {
                 ensure!(*kind != "ordinary_call" || (*path == "-" && extra.is_empty()), "invalid byte call guard");
                 if *kind == "cow_item" {
                     ensure!((*path == "-") == (extra == ["ordinary"]), "invalid byte Cow guard");
                 }
-                let selected = *kind != "ordinary_call" && *path == provider;
+                let selected = *kind == "byte_call" || (*kind != "ordinary_call" && *path == provider);
                 record(&mut self.observing, ((*lo).into(), (*hi).into()), selected)?;
                 if !selected {
                     continue;
@@ -95,7 +98,14 @@ impl Plan {
                 if !keys.owner_comparisons.contains(*path) {
                     continue;
                 }
-            } else if matches!(*kind, "input_type" | "input_loan") {
+            } else if matches!(*kind, "input_type" | "input_loan" | "input_self") {
+                if *kind == "input_self" {
+                    record(
+                        &mut self.input_receivers,
+                        ((*lo).into(), (*hi).into()),
+                        self.shared_inputs.contains_key(*path),
+                    )?;
+                }
                 let Some(&index) = self.shared_inputs.get(*path) else { continue };
                 if *kind == "input_loan" {
                     let [position] = extra else { bail!("missing byte input position") };
@@ -103,7 +113,7 @@ impl Plan {
                         continue;
                     }
                 }
-            } else if *kind != "text_cmp" && *path != provider {
+            } else if !matches!(*kind, "text_cmp" | "byte_call") && *path != provider {
                 continue;
             }
             let (file, start) = at(src, lo)?;
@@ -113,6 +123,14 @@ impl Plan {
             let span = (start, end);
             match (*kind, extra) {
                 ("text_cmp", []) => record(&mut f.projections, span, "text_loan".into())?,
+                ("byte_call", []) => {
+                    ensure!(
+                        matches!(*path, "byte_input" | "os_bytes" | "byte_subslice" | "byte_subslice_mut"),
+                        "unknown byte call"
+                    );
+                    record(&mut f.projections, span, path.to_string())?;
+                }
+                ("input_self", []) => record(&mut f.projections, span, "input_self".into())?,
                 ("input_type", []) => {
                     f.input_types.insert(span);
                 }
@@ -520,6 +538,10 @@ impl Consumer<'_> {
         ensure!(self.file.indexing.is_empty(), "unsupported borrowed byte range");
         for (&(lo, hi), kind) in &self.file.projections {
             let value = match kind.as_str() {
+                "byte_input" | "os_bytes" | "byte_subslice" | "byte_subslice_mut" | "input_self" => {
+                    byte_calls::project(self.text, lo, hi, kind, &mut self.changes)?;
+                    continue;
+                }
                 "array_comparison" => {
                     let parsed = syn::parse_str::<Expr>(&self.text[lo..hi])?;
                     let mut expr = &parsed;

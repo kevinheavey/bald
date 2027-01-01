@@ -724,6 +724,82 @@ fn text_receiver_must_be_the_same_in_both_configurations() -> Result<()> {
 }
 
 #[test]
+fn explicit_byte_calls_require_the_standard_dispatch() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let src = dir.path().join("src");
+    fs::create_dir(&src)?;
+    let file = src.join("lib.rs");
+    let original = r#"
+        use core::ops::{Index,IndexMut};
+        fn count<T:?Sized+AsRef<[u8]>>(v:&T)->usize {v.as_ref().len()+1}
+        fn layout<T:?Sized+AsRef<[u8]>>(v:&T)->usize {core::mem::size_of_val(v)}
+        fn metadata<T:?Sized+AsRef<[u8]>>(v:&T)->usize {v.as_ref().len()+core::any::type_name::<T>().len()}
+        fn escape<T:?Sized+AsRef<[u8]>>(v:&T)->&T {v}
+        struct Other;
+        impl Other {
+            fn index(&self,_:core::ops::RangeFull)->&[u8]{b"other"}
+        }
+        fn test(data:&[u8], other:&Other, words:&[u16], dest:&mut [u8;2])->usize {
+            let pair = data.index(1..3);
+            IndexMut::index_mut(dest, ..).copy_from_slice(pair);
+            let a=other.index(..);
+            let b=words.index(..);
+            count::<[u8]>(data) + layout::<[u8]>(data) + metadata::<[u8]>(data)
+                + escape::<[u8]>(data).len() + a.len() + b.len()
+        }
+    "#;
+    fs::write(&file, original)?;
+    let p = Package {
+        src: src.clone(),
+        edition: "2024".into(),
+        profile: json!({"debug_assertions":false,"overflow_checks":false}),
+        ..Package::default()
+    };
+    let graph = graph::Graph::from([("reader".into(), p)]);
+    let r = Resolver::new(&graph)?;
+    let mut plan = consumer::Plan::default();
+    for test in [false, true] {
+        let rows = r.byte_strings("reader", &graph["reader"], &src, test, "client")?;
+        plan.add(&src, &rows, "wire::Packet", &Default::default())?;
+    }
+    assert_eq!(plan.rewrite(&src, "wire::Packet", None)?.len(), 1);
+    let expected = original
+        .replace("data.index(1..3)", "(&(*(data))[1..3])")
+        .replace("IndexMut::index_mut(dest, ..)", "(&mut (*(dest))[..])")
+        .replace("count::<[u8]>(data)", "count::<&[u8]>(&(data))");
+    assert_eq!(fs::read_to_string(file)?, expected);
+    r.byte_strings("reader", &graph["reader"], &src, false, "client")?;
+    Ok(())
+}
+
+#[test]
+fn guard_explicit_byte_calls_in_both_configurations() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("lib.rs");
+    let place = file.display();
+    let original = "fn call(s:&[u8])->usize{View::read::<[u8]>(s,s)}";
+    fs::write(&file, original)?;
+    let lo = original.find("View").unwrap();
+    let hi = original.find("(s,s)").unwrap();
+    let row = |tag: &str| format!("{tag}\t{place}:{lo}\t{place}:{hi}\ncomplete\n");
+    let mut plan = consumer::Plan::with_inputs(BTreeMap::from([("wire::View::read".into(), 1)]));
+    plan.add(dir.path(), &row("input_self\twire::View::read"), "wire::Packet", &Default::default())?;
+    let err = plan.add(dir.path(), &row("input_self\t-"), "wire::Packet", &Default::default()).unwrap_err();
+    ensure!(err.to_string().contains("differs across configurations"), "{err:#}");
+    let mut plan = consumer::Plan::with_inputs(BTreeMap::from([("wire::View::read".into(), 1)]));
+    plan.add(dir.path(), &row("input_self\twire::View::read"), "wire::Packet", &Default::default())?;
+    assert_eq!(plan.rewrite(dir.path(), "wire::Packet", None)?.len(), 1);
+    assert_eq!(fs::read_to_string(&file)?, original.replace("View::", "<[u8] as View>::"));
+    for role in ["os_bytes", "byte_input", "byte_subslice", "byte_subslice_mut"] {
+        let mut plan = consumer::Plan::default();
+        plan.add(dir.path(), &row(&format!("byte_call\t{role}")), "wire::Packet", &Default::default())?;
+        let err = plan.add(dir.path(), &row("ordinary_call\t-"), "wire::Packet", &Default::default()).unwrap_err();
+        ensure!(err.to_string().contains("differs across configurations"), "{err:#}");
+    }
+    Ok(())
+}
+
+#[test]
 fn reject_unverified_lookup_key_or_operation() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let src = tmp.path();
