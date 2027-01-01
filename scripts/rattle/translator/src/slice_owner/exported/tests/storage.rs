@@ -2,6 +2,7 @@
 //! independent of memchr, Display and whole-slice validation. Copy Rust
 //! items before invoking the ordinary translator. No trait method body
 //! in this test crate comes from an alternate implementation.
+mod clients;
 mod loads;
 use super::*;
 use syn::{Item, TraitItem, Type, spanned::Spanned};

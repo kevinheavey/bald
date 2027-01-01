@@ -1,6 +1,7 @@
 mod differential;
 mod pattern_core;
 mod public_driver;
+mod records;
 mod standalone;
 mod storage;
 use super::*;

@@ -23,16 +23,32 @@ pub(super) fn compare_driver(
     driver: &Path,
     rows: u64,
 ) -> Result<Value> {
-    crate::compare::run_units(root, &[(id.into(), p, label)], driver, Default::default(), tmp, r)?;
+    compare_units((root, r), &[(id.into(), p, label)], tmp, driver, rows)
+}
+
+pub(super) fn compare_units(
+    (root, r): (&Path, &Resolver<'_>),
+    units: &[(String, &Package, &str)],
+    tmp: &Path,
+    driver: &Path,
+    rows: u64,
+) -> Result<Value> {
+    crate::compare::run_units(root, units, driver, Default::default(), tmp, r)?;
     let report: Value = serde_json::from_slice(&fs::read(tmp.join("comparison.json"))?)?;
     let client = report["client_label"].as_str().context("missing client label")?;
     let outputs = root.join("bazel-bin");
-    let library = outputs.join(label.trim_start_matches("//")).join(id);
+    for (name, _, label) in units {
+        let library = outputs.join(label.trim_start_matches("//")).join(name);
+        ensure!(
+            ["theorem", "tests.theorem", "typing"].iter().all(|ext| library.with_extension(ext).is_file()),
+            "missing library verdict for {name}"
+        );
+    }
+    let (id, _, _) = units.last().context("missing driver target")?;
     let exe = outputs.join(client.trim_start_matches("//")).join("driver_compare");
     ensure!(
         report["matched"] == true
             && report["runs"]["rattle"][0]["stdout"]["newlines"] == rows
-            && ["theorem", "tests.theorem", "typing"].iter().all(|ext| library.with_extension(ext).is_file())
             && !exe.with_extension("unproved").try_exists()?
             && report["executables"]["rattle"]["sha256"] == crate::reports::digest(&exe.with_extension("verdict"))?,
         "missing strict {id} verdict"
@@ -56,7 +72,7 @@ fn selected(key: &str, tmp: &Path) -> Result<(Package, PathBuf)> {
     Ok((p, original.src.clone()))
 }
 
-fn fixture(name: &str) -> Result<String> {
+pub(super) fn fixture(name: &str) -> Result<String> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures").join(format!("{name}.rs"));
     Ok(fs::read_to_string(path)?)
 }

@@ -108,6 +108,12 @@ const CASES: &[(&str, &[&str], usize)] = &[
     ("coff_tail_merge", &["bald_coff_tail_merge", "bald_par"], 11),
     ("coff_suffixes", &["bald_coff_tail_merge", "bald_par"], 12),
     ("pe_tables", &["bald_pe_export", "bald_pe_import"], 139),
+    ("policy_records", &["bald_pe_export_request", "bald_pe_write_types"], 1024),
+    (
+        "policy_names",
+        &["bald_pe_definition_types", "bald_pe_export_request", "bald_pe_write_types", "bald_version_script_quoted"],
+        2112,
+    ),
     ("coff_import_names", &["bald_coff_archive"], 2115),
     ("pe_export_requests", &["bald_pe_export_request"], 792),
     ("pe_import_renames", &["bald_pe_implib", "bald_pe_write_types"], 140),
@@ -377,7 +383,7 @@ fn labels_with_views(
     Ok(labels.into_iter().map(|(key, label)| (ident(&key), label)).collect())
 }
 
-fn release_graph() -> Result<Graph> {
+pub(super) fn release_graph() -> Result<Graph> {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(3).unwrap();
     let roots = ["bald".into()];
     let flags = ["--release".into()];

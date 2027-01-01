@@ -1218,6 +1218,155 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
     }
 }
 
+// A byte owner can be embedded alongside small tags and pointer-sized
+// fields in a fixed footprint. Report the selected Rust layout, including
+// the source order of every field that might run a destructor.
+fn byte_owner<'t>(tcx: TyCtxt<'t>, t: ty::Ty<'t>) -> Option<DefId> {
+    let ty::Adt(d, args) = *t.kind() else { return None };
+    if d.did().is_local() || !args.is_empty() || !d.is_struct() || !d.repr().transparent() || d.has_dtor(tcx) {
+        return None;
+    }
+    let [field] = d.non_enum_variant().fields.raw.as_slice() else { return None };
+    let vec = tcx.type_of(field.did).instantiate_identity().skip_norm_wip();
+    let ty::Adt(storage, params) = *vec.kind() else { return None };
+    if !tcx.is_diagnostic_item(rustc_span::sym::Vec, storage.did())
+        || params.type_at(0) != tcx.types.u8
+        || !matches!(params.type_at(1).kind(),ty::Adt(a,_) if path(tcx,a.did())=="alloc::alloc::Global")
+    {
+        return None;
+    }
+    Some(d.did())
+}
+
+fn byte_layout(tcx: TyCtxt<'_>, id: DefId) -> Option<String> {
+    if tcx.def_kind(id) != DefKind::Struct
+        || tcx.def_kind(tcx.parent(id)) != DefKind::Mod
+        || tcx.generics_of(id).count() != 0
+    {
+        return None;
+    }
+    let span = tcx.def_ident_span(id)?;
+    let def = tcx.adt_def(id);
+    if span.from_expansion()
+        || def.repr().packed()
+        || def.repr().c()
+        || def.repr().align.is_some()
+        || def.repr().transparent()
+        || def.has_dtor(tcx)
+    {
+        return None;
+    }
+    let fields = &def.non_enum_variant().fields;
+    let ty = |f: &ty::FieldDef| tcx.type_of(f.did).instantiate_identity().skip_norm_wip();
+    let owner = fields.iter().find_map(|f| byte_owner(tcx, ty(f)))?;
+    let env = ty::TypingEnv::fully_monomorphized();
+    let layout = tcx.layout_of(env.as_query_input(tcx.type_of(id).instantiate_identity().skip_norm_wip())).ok()?;
+    if !layout.is_sized() {
+        return None;
+    }
+    let mut detail = Vec::new();
+    let mut total = 0u64;
+    let mut end = 0u64;
+    let mut last_drop = None;
+    for (n, f) in fields.iter().enumerate() {
+        let value = ty(f);
+        let shape = tcx.layout_of(env.as_query_input(value)).ok()?;
+        let size = shape.size.bytes();
+        let align = shape.align.abi.bytes();
+        let offset = layout.fields.offset(n).bytes();
+        if size == 0 || tcx.def_ident_span(f.did)?.from_expansion() {
+            return None;
+        }
+        let drops = value.needs_drop(tcx, env);
+        if drops && last_drop.replace(offset).is_some_and(|last| last >= offset) {
+            return None;
+        }
+        total = total.checked_add(size)?;
+        end = end.checked_next_multiple_of(align)?.checked_add(size)?;
+        detail.push(format!("{}:{offset}:{size}:{align}:{drops}", f.name));
+    }
+    if end <= total || total != layout.size.bytes() {
+        return None;
+    }
+    Some(format!(
+        "byte_layout\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+        path(tcx, owner),
+        location(tcx, span),
+        location(tcx, span.shrink_to_hi()),
+        tcx.item_name(id),
+        total,
+        layout.align.abi.bytes(),
+        detail.join(",")
+    ))
+}
+
+// Keep only active calls to core's size query on the exact type. A
+// matching spelling inside a macro argument or a disabled const is
+// insufficient. The client also requires the enclosing size equality.
+struct SizeGuards<'a, 'tcx> {
+    tcx: TyCtxt<'tcx>,
+    ck: &'tcx ty::TypeckResults<'tcx>,
+    calls: &'a mut std::collections::BTreeMap<u32, Vec<String>>,
+}
+impl<'tcx> intravisit::Visitor<'tcx> for SizeGuards<'_, 'tcx> {
+    fn visit_expr(&mut self, e: &'tcx hir::Expr<'tcx>) {
+        let tcx = self.tcx;
+        if let ExprKind::Call(f, []) = e.kind
+            && let ty::FnDef(d, args) = *self.ck.expr_ty(f).kind()
+            && tcx.lang_items().sized_trait().is_some_and(|core| core.krate == d.krate)
+            && tcx.def_path(d).to_string_no_crate_verbose() == "::mem::size_of"
+            && let ty::Adt(t, _) = *args.skip_binder().type_at(0).kind()
+            && let Some(local) = t.did().as_local()
+            && !e.span.from_expansion()
+        {
+            self.calls.entry(local.local_def_index.as_u32()).or_default().push(location(tcx, e.span));
+        }
+        intravisit::walk_expr(self, e);
+    }
+}
+
+// Only a standard derive on this concrete definition authorizes
+// forwarding that operation through a borrowed view in source order.
+fn byte_layouts(tcx: TyCtxt<'_>) {
+    let mut records = std::collections::BTreeMap::new();
+    for item in tcx.hir_free_items() {
+        let id = item.owner_id.to_def_id();
+        if let Some(row) = byte_layout(tcx, id) {
+            records.insert(id.index.as_u32(), (row, std::collections::BTreeSet::new()));
+        }
+    }
+    if records.is_empty() {
+        return;
+    }
+    let core = tcx.get_diagnostic_item(rustc_span::sym::From).map(|d| d.krate);
+    for item in tcx.hir_free_items() {
+        let id = item.owner_id.to_def_id();
+        if matches!(tcx.def_kind(id), DefKind::Impl { of_trait: true })
+            && let tr = tcx.impl_trait_ref(id).skip_binder()
+            && let ty::Adt(ty, _) = *tr.self_ty().kind()
+            && let Some((_, traits)) = ty.did().as_local().and_then(|id| records.get_mut(&id.local_def_index.as_u32()))
+            && tcx.is_automatically_derived(id)
+        {
+            let mac = tcx.def_span(id).ctxt().outer_expn_data().macro_def_id;
+            if Some(tr.def_id.krate) == core && mac.is_some_and(|m| Some(m.krate) == core) {
+                traits.insert(tcx.item_name(tr.def_id).to_string());
+            }
+        }
+    }
+    let mut calls = std::collections::BTreeMap::new();
+    for id in tcx.hir_body_owners() {
+        if tcx.def_kind(id) == DefKind::Const && tcx.has_typeck_results(id) {
+            let mut v = SizeGuards { tcx, ck: tcx.typeck(id), calls: &mut calls };
+            intravisit::Visitor::visit_body(&mut v, tcx.hir_body_owned_by(id));
+        }
+    }
+    for (key, (row, traits)) in records {
+        if let Some([guard]) = calls.get(&key).map(Vec::as_slice) {
+            println!("{row}\t{}\t{}\t{guard}", tcx.sess.opts.test, traits.into_iter().collect::<Vec<_>>().join(","));
+        }
+    }
+}
+
 // The copy-on-write storage projection can delegate to the standard
 // Cow<[u8]> only for a transparent Vec<u8> owner without a destructor.
 // Identify its transfer and reborrow routines by signature first. The
@@ -2012,6 +2161,9 @@ impl Callbacks for Inspect {
             }
         } else if self.0 != "client" {
             return Compilation::Stop;
+        }
+        if root.is_none() {
+            byte_layouts(tcx);
         }
         let mut uses = Uses { tcx, local: root };
         tcx.hir_walk_toplevel_module(&mut uses);

@@ -13,11 +13,13 @@ use std::{
 use syn::{Expr, Type, visit::Visit};
 
 mod byte_calls;
+mod layout;
 
 type Span = (usize, usize);
 
 #[derive(Default)]
 pub(super) struct Plan {
+    layouts: BTreeMap<PathBuf, layout::Sites>,
     files: BTreeMap<PathBuf, File>,
     macros: BTreeMap<PathBuf, macros::Sites>,
     shared_inputs: BTreeMap<String, usize>,
@@ -71,6 +73,19 @@ impl Plan {
             }
             let fields = row.split('\t').collect::<Vec<_>>();
             let [kind, path, lo, hi, extra @ ..] = fields.as_slice() else { bail!("invalid byte consumer record") };
+            if *kind == "byte_layout" {
+                if keys.owner_comparisons.iter().any(|e| e.split('|').next() == Some(*path)) {
+                    let (file, a) = at(src, lo)?;
+                    let (other, b) = at(src, hi)?;
+                    ensure!(file == other && a < b, "bad byte record locations");
+                    let (site, facts) = extra.split_last().context("missing byte record size query")?;
+                    let (guard_file, guard) = at(src, site)?;
+                    if file == guard_file {
+                        self.layouts.entry(file).or_default().add((a, b), path, guard, facts)?;
+                    }
+                }
+                continue;
+            }
             if *kind == "debug_result" {
                 let [unicode] = extra else { bail!("missing debug result version") };
                 record(&mut self.debug_results, ((*lo).into(), (*hi).into()), path.to_string())?;
@@ -267,6 +282,9 @@ impl Plan {
             ensure!(file == other && start < end, "invalid empty byte slice span");
             record(&mut sites.projections, (start, end), kind)?;
         }
+        for path in self.layouts.keys() {
+            self.files.entry(path.clone()).or_default();
+        }
         for (file, sites) in self.files {
             let text = fs::read_to_string(&file)?;
             let suffix = alias.map(|dep| format!("::{dep}::"));
@@ -281,13 +299,18 @@ impl Plan {
             };
             let tree = syn::parse_file(&text)?;
             visitor.visit_file(&tree);
+            let layouts = self.layouts.remove(&file).unwrap_or_default().apply(&tree, &text, &mut visitor.changes)?;
             let new = visitor.finish(&tree)?;
             if text == new {
                 continue;
             }
             syn::parse_file(&new)?;
             fs::write(&file, &new)?;
-            edits.push(json!({"file":file.strip_prefix(src)?,"before":digest_bytes(text.as_bytes()),"after":digest_bytes(new.as_bytes())}));
+            let mut edit = json!({"file":file.strip_prefix(src)?,"before":digest_bytes(text.as_bytes()),"after":digest_bytes(new.as_bytes())});
+            if !layouts.is_empty() {
+                edit["byte_records"] = Value::Array(layouts);
+            }
+            edits.push(edit);
         }
         Ok(edits)
     }
