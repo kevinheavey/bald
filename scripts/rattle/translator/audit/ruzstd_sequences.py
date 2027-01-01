@@ -15,7 +15,7 @@ from ruzstd_inputs import checked
 from ruzstd_release import inputs
 import ruzstd_sequence_rows as rows
 import ruzstd_sequences_cases as cases
-from ruzstd_sequences_mutations import MUTATIONS, ROWS
+from ruzstd_sequences_mutations import MUTATIONS, ROWS, loop_changes
 import ruzstd_sequences_source as source
 from verified import WORKSPACE, tree_hash
 
@@ -111,7 +111,8 @@ def run(report, gdb):
         rows.install(root / "ruzstd", activate=True)
         stamp = tree_hash(root)
         changes = [("ruzstd/src/blocks/sequence_section.rt", *item) for item in MUTATIONS]
-        changes.extend(("ruzstd/src/decoding/sequence_section_decoder.rt", *item) for item in ROWS)
+        decoder = "ruzstd/src/decoding/sequence_section_decoder.rt"
+        changes.extend((decoder, *item) for item in [*ROWS, *loop_changes(root / decoder)])
         app, harness = codec_verdict.verify_pair(root, "check", "ruzstd", machine, changes)
         upstream(tests, harness)
         hashes = digest(rust), digest(tests), codec_verdict.verdict(app), codec_verdict.verdict(harness)

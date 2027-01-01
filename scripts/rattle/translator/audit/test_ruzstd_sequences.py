@@ -3,9 +3,17 @@ from collections import Counter
 import unittest
 
 import ruzstd_sequences_cases as cases
+from ruzstd_sequences_mutations import within
 
 
 class SequenceTests(unittest.TestCase):
+    def test_mutate_one_loop(self):
+        src = "fn a()\n{\n    same();\n}\nfn b()\n{\n    same();\n}\n"
+        old, new = within(src, "b", "same();", "wrong();")
+        self.assertEqual(src.replace(old, new), src[:src.rindex("same")] + "wrong();\n}\n")
+        with self.assertRaises(ValueError):
+            within(src, "b", "different();", "wrong();")
+
     def test_count(self):
         for count in (1, 127, 128, 255, 256, 32511, 32512, 98047):
             for mode in range(256):

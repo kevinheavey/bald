@@ -842,6 +842,8 @@ The [client](audit/ruzstd_sequences.py) compares the original sequence parser an
 
 The [trace relation](audit/ruzstd_sequence_rows/ruzstd/specs/Lib.antt) covers both sequence loops. It requires a positive count at most 98,047, a valid reverse bit reader over at most 128 KiB and either an uninitialized table or safe rows with in-range symbols for every active column. Run-length columns require bounded codes. The trace accounts for implicit leading bits, the order of all three states and the retained sequence prefix on exhaustion. Use the same client to check the proofs.
 
+Twelve additional [negative tests](audit/ruzstd_sequences_mutations.py) change one optimized loop at a time. Each must break the expected proof obligations in both the executable's library and the test build.
+
 ### Checked DWARF codec and allocation limits
 
 Use the probe, dependencies and release reach from the two previous sections. The pool and debugger flags are optional. The validator run uses both of its release codecs together.
