@@ -126,7 +126,7 @@ def items : List Item := [
     words := each [[["more := const false"]],[[],["push(early.fdes.groups, filter#2?)","start_stop := const true","more := const true"]],
       [["new(early.pre, early.targets, early.rings, inputs.files)","new(par, new#1, early.live)","shared(early.fdes)",
         "finish_marks(LateMarks{threads: new#2, live: early.live, files: inputs.files, resolution: inputs.resolution, " ++
-        s!"discarded: inputs.discarded}, {late}, early.fdes.groups, shared, early.worklist, [const false | const true], !inputs.lld)"]],
+        s!"discarded: inputs.discarded, scans: const 0usize}, {late}, early.fdes.groups, shared, early.worklist, [const false | const true], !inputs.lld)"]],
       [["inputs.lld = false",
         "sweep_gnu(par, early.pre, early.live, inputs.files, inputs.resolution, inputs.discarded, [PruneUnrooted | Retain])"],["inputs.lld = true"]],
       [["sweep_pre(par, early.pre, early.live, inputs.files, inputs.discarded)"]]] },
