@@ -53,7 +53,6 @@ private theorem entered {f r}
     obtain ⟨_,_,call⟩ := bound call
     obtain ⟨_,_,call⟩ := bound call
     obtain ⟨_,_,call⟩ := bound call
-    obtain ⟨_,_,call⟩ := bound call
     cases ok_injective call
     rfl
 

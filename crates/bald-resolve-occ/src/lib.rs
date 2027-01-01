@@ -127,7 +127,9 @@ impl Occ {
 
 const _: [(); 16] = [(); std::mem::size_of::<Occ>()];
 
-pub type FileOccurrences<'link> = (&'link [Occ], &'link [u32; NAME_SHARDS + 1]);
+/// The shared occurrence array and this file's start and end in each shard.
+/// Consecutive files in a batch share a boundary row.
+pub type FileOccurrences<'link> = (&'link [Occ], &'link [u32; NAME_SHARDS + 1], &'link [u32; NAME_SHARDS + 1]);
 
 /// Ordinary occurrences rebuild their name from the input string table;
 /// wrapped names live in retained storage, so they carry the slice and
@@ -184,12 +186,12 @@ impl<'a, 'link> Cursor<'a, 'link> {
     #[inline(never)]
     fn next_file(&mut self) -> bool {
         let file = self.file.wrapping_add(1);
-        let Some((occs, offsets)) = self.per_file.get(file) else {
+        let Some((occs, starts, ends)) = self.per_file.get(file) else {
             self.file = self.per_file.len();
             return false;
         };
         self.file = file;
-        self.rest = occs.get(offsets[self.shard] as usize..offsets[self.shard + 1] as usize).unwrap_or(&[]);
+        self.rest = occs.get(starts[self.shard] as usize..ends[self.shard] as usize).unwrap_or(&[]);
         true
     }
 }
@@ -224,11 +226,11 @@ impl<'a, 'link> Lookahead<'a, 'link> {
     #[inline(never)]
     fn prefetch_files(cursor: &Cursor<'a, 'link>, file: usize) {
         let s = cursor.shard;
-        if let Some((_, far)) = cursor.per_file.get(file + FILE_AHEAD) {
+        if let Some((_, far, _)) = cursor.per_file.get(file + FILE_AHEAD) {
             prefetch_read(&far[s]);
         }
         let near = file + FILE_AHEAD / 2;
-        if let Some((occs, offsets)) = cursor.per_file.get(near)
+        if let Some((occs, offsets, _)) = cursor.per_file.get(near)
             && let Some(first) = occs.get(offsets[s] as usize)
         {
             prefetch_read(first);

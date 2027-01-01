@@ -9,7 +9,7 @@ is about links without `--wrap`. -/
 set_option linter.unreachableTactic false
 set_option linter.unusedTactic false
 open Aeneas Aeneas.Std Result
-open bald_resolve_names (Scattered before base)
+open bald_resolve_names (Scattered before base base_next Intervals)
 namespace bald_resolve_shards
 open bald_resolve_occ (Occ OccName OccNameLength)
 open bald_input_facts.member (GsymMeta)
@@ -267,27 +267,26 @@ theorem file_rows (r : FileRows (σ := σ) K) (few : r.first.val + r.metas.val.l
     have row : rowOf keys r' i.val = w := by simp only [rowOf,same,ran]; rfl
     exact ⟨by rw [List.getElem?_map,at_,Option.map_some,tells.shard],by rw [row],by rw [row],⟨m,at_,by rw [row]; exact tells⟩,rfl⟩
 
-/-- After the first pass, shard `s` has the global symbols whose names belong to it, in the order of the file. `syms` are the
-symbols of the file, `global` says which are global, and `route` gives the shard of a name. The parser keeps the shard with the
-name (`Indexed` in BaldStage). -/
-theorem shard_lists {α : Type} {r : FileRows (σ := σ) K} (few : r.first.val + r.metas.val.length < 2^32)
+/-- The order on each shard holds for a subrange of a shared batch as well. -/
+theorem shard_lists_at {α : Type} {r : FileRows (σ := σ) K} (few : r.first.val + r.metas.val.length < 2^32)
     (lens : ∀ m ∈ r.metas.val, m.len.val < 2147483647) {syms : List α} {global : α → Bool} {route : α → Nat}
     (metas : List.Forall₂ (fun m s => m.h.val % 16 = route s) r.metas.val (syms.drop r.first.val))
     (split : ∀ i x, syms[i]? = some x → (global x = true ↔ r.first.val ≤ i))
-    {offsets : Std.Array Std.U32 17#usize} (starts : ∀ s ≤ 16, ∃ x, offsets.val[s]? = some x ∧ x.val = base (r.metas.val.map (·.h.val % 16)) s)
+    {origin : Nat → Nat} (ranges : Intervals (r.metas.val.map (·.h.val % 16)) origin)
+    {offsets : Std.Array Std.U32 17#usize} (starts : ∀ s ≤ 16, ∃ x, offsets.val[s]? = some x ∧ x.val = origin s)
     {sorted : Slice Occ} {slots : Slice Std.U32} {out} (ran : _root_.bald_resolve_names.scatter.scatter (shared keys) r r.metas.len offsets sorted slots = ok out) (s : Nat) :
     let l := r.metas.val.map (·.h.val % 16)
-    (List.range' (base l s) (base l (s+1) - base l s)).map (fun p => (out.2.2.1.val[p]?).map (·.sym.val)) =
+    (List.range' (origin s) (before l s l.length)).map (fun p => (out.2.2.1.val[p]?).map (·.sym.val)) =
       ((syms.indexed.filter fun x => global x.2 && route x.2 == s).map Prod.fst).map some := by
   intro l
   have small : ∀ t ∈ l, t < 16 := fun t mem => by obtain ⟨m,_,rfl⟩ := List.mem_map.mp mem; exact Nat.mod_lt _ (by decide)
   have len : l.length = r.metas.val.length := by simp [l]
-  obtain ⟨entries,_,_,good⟩ := bald_resolve_names.scattered (file_rows (keys := keys) r few lens) small (by change l.length < _; omega) (by change _ = l.length; rw [len]; simp) starts rfl ran
-  have at_ (i : Nat) (h : l[i]? = some s) : (out.2.2.1.val[base l s + before l s i]?).map (·.sym.val) = some (r.first.val + i) := by
+  obtain ⟨entries,_,_,_,good⟩ := bald_resolve_names.scatteredAt ranges (file_rows (keys := keys) r few lens) small (by change _ = l.length; rw [len]; simp) starts rfl ran
+  have at_ (i : Nat) (h : l[i]? = some s) : (out.2.2.1.val[origin s + before l s i]?).map (·.sym.val) = some (r.first.val + i) := by
     rw [entries i s h,Option.map_some]
     obtain ⟨_,_,tells⟩ := good i (List.getElem?_eq_some_iff.mp h).1
     rw [tells.sym]
-  rw [bald_resolve_names.listed (row := fun p => (out.2.2.1.val[p]?).map (·.sym.val)) (f := fun i => some (r.first.val + i)) s at_,
+  rw [bald_resolve_names.listedAt (row := fun p => (out.2.2.1.val[p]?).map (·.sym.val)) (f := fun i => some (r.first.val + i)) s (origin s) at_,
     ← picked syms r.first.val (fun x => global x && route x == s) (fun i x h lt => by
       have := (split i x h).not.mpr (by omega)
       simp [this]),List.map_map]
@@ -304,6 +303,23 @@ theorem shard_lists {α : Type} {r : FileRows (σ := σ) K} (few : r.first.val +
   simp only [List.get_eq_getElem,List.getElem_drop] at same
   rw [there,Option.any_some,g,Bool.true_and,List.getElem?_map,List.getElem?_eq_getElem hm,Option.map_some,same]
   rfl
+
+/-- After the first pass, shard `s` has the global symbols whose names belong to it, in the order of the file. `syms` are the
+symbols of the file, `global` says which are global, and `route` gives the shard of a name. The parser keeps the shard with the
+name (`Indexed` in BaldStage). -/
+theorem shard_lists {α : Type} {r : FileRows (σ := σ) K} (few : r.first.val + r.metas.val.length < 2^32)
+    (lens : ∀ m ∈ r.metas.val, m.len.val < 2147483647) {syms : List α} {global : α → Bool} {route : α → Nat}
+    (metas : List.Forall₂ (fun m s => m.h.val % 16 = route s) r.metas.val (syms.drop r.first.val))
+    (split : ∀ i x, syms[i]? = some x → (global x = true ↔ r.first.val ≤ i))
+    {offsets : Std.Array Std.U32 17#usize} (starts : ∀ s ≤ 16, ∃ x, offsets.val[s]? = some x ∧ x.val = base (r.metas.val.map (·.h.val % 16)) s)
+    {sorted : Slice Occ} {slots : Slice Std.U32} {out} (ran : _root_.bald_resolve_names.scatter.scatter (shared keys) r r.metas.len offsets sorted slots = ok out) (s : Nat) :
+    let l := r.metas.val.map (·.h.val % 16)
+    (List.range' (base l s) (base l (s+1) - base l s)).map (fun p => (out.2.2.1.val[p]?).map (·.sym.val)) =
+      ((syms.indexed.filter fun x => global x.2 && route x.2 == s).map Prod.fst).map some := by
+  intro l
+  have bound : l.length < 2^32 := by simp only [l,List.length_map]; omega
+  rw [base_next,Nat.add_sub_cancel_left]
+  exact shard_lists_at few lens metas split (Intervals.adjacent bound) starts ran s
 
 /-! ## The occurrences when names get their numbers -/
 
@@ -329,7 +345,7 @@ theorem identity_reads {s : ShardSymbols} {at_ : Std.Usize} {w : _root_.bald_res
 /-- The numbering goes through the shard's part of a file, or through nothing if all names of the file there have keys. -/
 theorem enter_reads {s s' : ShardSymbols} {f : Std.Usize} {r} (small : s.shard.val < 16) (ran : ShardSymbols.Insts.Bald_resolve_namesNumberSymbols.enter s f = ok (r,s')) :
     (∃ k, s.unkeyed.val[f.val]? = some k ∧ k.val.testBit s.shard.val = false ∧ r = (0#usize,0#usize) ∧ s' = s) ∨
-    ∃ occs offsets low high, s.per_file.val[f.val]? = some (occs,offsets) ∧ offsets.val[s.shard.val]? = some low ∧ offsets.val[s.shard.val+1]? = some high ∧
+    ∃ occs offsets low high, s.per_file.val[f.val]? = some (occs,offsets) ∧ offsets.1.val[s.shard.val]? = some low ∧ offsets.2.val[s.shard.val]? = some high ∧
       r.1.val = 0 ∧ r.2.val = high.val - low.val ∧ s'.occurrences.val = (occs.val.drop low.val).take (high.val - low.val) ∧ s'.shard = s.shard ∧
       s'.per_file = s.per_file ∧ s'.unkeyed = s.unkeyed := by
   have at_ {α : Type} {v : Slice α} {i : Std.Usize} {x : α} (read : Slice.index_usize v i = ok x) : v.val[i.val]? = some x := by
@@ -362,7 +378,6 @@ theorem enter_reads {s s' : ShardSymbols} {f : Std.Usize} {r} (small : s.shard.v
     simp only at ran
     obtain ⟨low,first,ran⟩ := opened ran
     obtain ⟨low',wide,ran⟩ := opened ran
-    obtain ⟨next,add,ran⟩ := opened ran
     obtain ⟨high,last,ran⟩ := opened ran
     obtain ⟨high',wide',ran⟩ := opened ran
     obtain ⟨part,cut,ran⟩ := opened ran
@@ -372,11 +387,6 @@ theorem enter_reads {s s' : ShardSymbols} {f : Std.Usize} {r} (small : s.shard.v
       exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le x.hBounds (by simp only [UScalarTy.numBits]; rcases System.Platform.numBits_eq with h | h <;> simp [h]))
     have low_ : low'.val = low.val := by rw [← level wide]; exact up
     have high_ : high'.val = high.val := by rw [← level wide']; exact up
-    have next_ : next.val = s.shard.val + 1 := by
-      obtain ⟨z,run,wrap,is⟩ := Straight.plusSize s.shard 1#usize (by scalar_tac)
-      first
-        | (rw [level (add.symm.trans run),is]; rfl)
-        | (rw [← level add,wrap,is]; rfl)
     change core.slice.index.SliceIndexRangeUsizeSlice.index _ _ = _ at cut
     unfold core.slice.index.SliceIndexRangeUsizeSlice.index at cut
     split at cut
@@ -386,7 +396,7 @@ theorem enter_reads {s s' : ShardSymbols} {f : Std.Usize} {r} (small : s.shard.v
       have order : low.val ≤ high.val ∧ high.val ≤ occs.val.length := by
         rw [← low_,← high_]; exact ⟨fits.1,fits.2⟩
       cases ran
-      refine ⟨occs,offsets,low,high,at_ file,at' first,by rw [← next_]; exact at' last,rfl,?_,part_,rfl,rfl,rfl⟩
+      refine ⟨occs,offsets,low,high,at_ file,at' first,at' last,rfl,?_,part_,rfl,rfl,rfl⟩
       change part.val.length = _
       rw [part_,List.length_take,List.length_drop]; omega
     · simp at cut
@@ -395,5 +405,6 @@ theorem enter_reads {s s' : ShardSymbols} {f : Std.Usize} {r} (small : s.shard.v
 #print axioms enter_reads
 #print axioms original_reads
 #print axioms file_rows
+#print axioms shard_lists_at
 #print axioms shard_lists
 end bald_resolve_shards

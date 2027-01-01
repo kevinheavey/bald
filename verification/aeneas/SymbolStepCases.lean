@@ -145,7 +145,8 @@ def here : region.Here := ⟨list [⟨4#u32,2#u32,(0x300000000#u64,id)⟩,⟨5#u
   list [(0#u32,fun _ => 13#u32),(0x80000002#u32,fun _ => 11#u32)],4#usize⟩
 def names : region.Names (σ := Unit) where
   files := list [{ file 1#u32 (symbol 0x10#u8) with symbols := list (List.replicate 6 (symbol 0x10#u8)), strtab := list [0#u8,104#u8,105#u8] }]
-  per_file := list [(here.occurrences,Std.Array.make 17#usize ([0#u32,1#u32] ++ List.replicate 15 2#u32) (by simp))]
+  per_file := list [(here.occurrences,Std.Array.make 17#usize ([0#u32,1#u32] ++ List.replicate 15 2#u32) (by simp),
+    Std.Array.make 17#usize (1#u32 :: List.replicate 16 2#u32) (by simp))]
   wrapped := list []
   word_bases := list [10#u32]
   word_bits := list [3#u64]

@@ -38,4 +38,13 @@ def ScatteredNames : Option (Nat × List Nat × List Nat) :=
   | .ok (empty,_,sorted,slots) => some (empty.val,sorted.val,slots.val.map (·.val))
   | _ => none
 
+/-- The same file shares the array with other files. Only slots 1, 4 and 5 belong to it. -/
+def ScatteredNeighbors : Option (List Nat) :=
+  let starts := Array.make 17#usize ([1#u32,2#u32,4#u32] ++ List.replicate 14 6#u32) (by simp)
+  let batch : Slice Nat := Slice.from [70,71,72,73,74,75,76,77] (by scalar_tac)
+  let slots := Slice.from [0#u32,0#u32,0#u32] (by scalar_tac)
+  match (scatter.scatter file () 3#usize starts batch slots).match with
+  | .ok (_,_,sorted,_) => some sorted.val
+  | _ => none
+
 end NumberedNamesCases

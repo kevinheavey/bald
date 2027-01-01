@@ -213,8 +213,8 @@ pub fn unique_sources<'a>(
     shard: usize,
 ) -> FxHashMap<&'a [u8], &'a str> {
     let mut sources = FxHashMap::default();
-    for (file, (obj, (occs, offsets))) in files.iter().zip(per_file).enumerate() {
-        for occ in &occs[offsets[shard] as usize..offsets[shard + 1] as usize] {
+    for (file, (obj, (occs, starts, ends))) in files.iter().zip(per_file).enumerate() {
+        for occ in &occs[starts[shard] as usize..ends[shard] as usize] {
             let sym = &obj.symbols[occ.sym as usize];
             if sym.binding() != bald_elf_types::STB_GNU_UNIQUE
                 || sym.is_undef()

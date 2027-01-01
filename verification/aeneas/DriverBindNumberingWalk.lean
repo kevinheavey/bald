@@ -11,7 +11,7 @@ open _root_.bald_resolve_names (Spot Name Listed)
 namespace DriverBindNumbering
 
 structure Occurrences where
-  per_file : Slice (Slice bald_resolve_occ.Occ × Std.Array Std.U32 17#usize)
+  per_file : Slice (Slice bald_resolve_occ.Occ × Std.Array Std.U32 17#usize × Std.Array Std.U32 17#usize)
   wrapped : Slice (alloc.vec.Vec bald_resolve_occ.WrappedOccurrence)
   unkeyed : Slice Std.U16
 
@@ -77,7 +77,7 @@ theorem eligibility {p : Phase1} {s : Nat} {ahead : Bool} (hs : s < 16)
     w'.visit = f.val ∧ w'.stop = r.2.val ∧
     ((∃ k, p.unkeyed.val[f.val]? = some k ∧ k.val.testBit s = false ∧ r = (0#usize,0#usize)) ∨
       ∃ occs offsets low high, p.per_file.val[f.val]? = some (occs,offsets) ∧
-        offsets.val[s]? = some low ∧ offsets.val[s+1]? = some high ∧
+        offsets.1.val[s]? = some low ∧ offsets.2.val[s]? = some high ∧
         r.1.val = 0 ∧ r.2.val = high.val - low.val ∧
         w'.occurrences.val = (occs.val.drop low.val).take (high.val - low.val)) := by
   simp only [callbacks] at run

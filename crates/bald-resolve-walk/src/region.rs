@@ -38,10 +38,10 @@ impl<'a, 'link> Names<'a, 'link> {
     /// It writes to `here`, because a new value would cost two instructions more in each call.
     #[inline(always)]
     pub fn enter(&self, file: usize, shard: usize, here: &mut Here<'a>) -> (usize, usize) {
-        let (occurrences, offsets) = self.per_file[file];
+        let (occurrences, starts, ends) = self.per_file[file];
         here.occurrences = occurrences;
         (here.slots, here.first) = self.slots[file];
-        (offsets[shard] as usize, offsets[shard + 1] as usize)
+        (starts[shard] as usize, ends[shard] as usize)
     }
 
     /// Whether the file has sections that the linker leaves out.

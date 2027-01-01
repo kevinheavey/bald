@@ -251,7 +251,7 @@ def hereOf (names : region.Names (σ := σ)) (f : Nat) : Option region.Here := d
 /-- What the walk reads: the part of each file's list that belongs to the shard, and its symbols with their numbers. -/
 noncomputable def contents (names : region.Names (σ := σ)) (shard : Std.Usize) (base : Std.U32) (lld exclude : Bool) : Contents where
   span f := match names.per_file.val[f]? with
-    | some (_,offsets) => ((offsets.val.getD shard.val 0#u32).val,(offsets.val.getD (shard.val + 1) 0#u32).val)
+    | some (_,offsets) => ((offsets.1.val.getD shard.val 0#u32).val,(offsets.2.val.getD shard.val 0#u32).val)
     | none => (0,0)
   at_ f a := pick (fun o => ∃ here i, hereOf names f = some here ∧ i.val = a ∧ names.number here base i = ok o) ⟨0#usize,(0#u32 : Std.U32),false⟩
   leaves f := pick (fun b => ∃ i, i.val = f ∧ names.excludes exclude i lld = ok b) false
@@ -271,7 +271,6 @@ theorem table_lawful (names : region.Names (σ := σ)) (shard : Std.Usize) (base
     obtain ⟨lo,low,entered⟩ := bound entered
     obtain ⟨lo',cast,entered⟩ := bound entered
     obtain rfl := table_same cast
-    obtain ⟨next,add,entered⟩ := bound entered
     obtain ⟨hi,high,entered⟩ := bound entered
     obtain ⟨hi',cast,entered⟩ := bound entered
     obtain rfl := table_same cast
@@ -279,15 +278,8 @@ theorem table_lawful (names : region.Names (σ := σ)) (shard : Std.Usize) (base
     simp only [Prod.mk.injEq] at entered
     obtain ⟨rfl,rfl⟩ := entered
     refine ⟨?_,rfl,inv.1,fun f' h => ?_⟩
-    · have ⟨inside,first_⟩ := at_slot low
-      obtain ⟨z,plain,wrapped,zv⟩ := Straight.plusSize shard 1#usize (by
-        have : offsets.val.length = 17 := by simp
-        rw [this] at inside; scalar_tac)
-      simp only [plain,wrapped,lift] at add
-      obtain rfl := table_same add
+    · have ⟨_,first_⟩ := at_slot low
       have ⟨_,last_⟩ := at_slot high
-      rw [zv] at last_
-      have last_ : offsets.val[shard.val + 1]? = some hi := last_
       simp only [contents,at_index listed,List.getD_eq_getElem?_getD,first_,last_,Option.getD_some]
       simp
     · obtain rfl : f.val = f' := by simpa using h

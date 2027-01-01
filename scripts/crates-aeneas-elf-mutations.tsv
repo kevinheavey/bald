@@ -754,7 +754,7 @@ Strictest	resolve-walk	resolve-types:src/lib.rs	2 => 2, // STV_HIDDEN	2 => 4, //
 SecondIgnored	resolve-walk	src/lib.rs	&& (allow_multiple_def || same_absolute(	&& (!allow_multiple_def || same_absolute(	[some 2, some 1, some 2, some 1]	[some 2, some 1, some 1, some 1]	WalkVisible	visible_exact
 ShardNumber	resolve-walk	src/region.rs	if occ.keyed() {	if !occ.keyed() {	[some (4, 3, false), some (5, 1, false)]	[none, none]	ShardTable	number_exact
 ShardSlot	resolve-walk	src/region.rs	slot.store(id.rebase(base).get()	slot.store(id.get()	[some (4, 3, false), some (5, 1, false)]	[none, none]	ShardTable	number_exact
-ShardSpan	resolve-walk	src/region.rs	offsets[shard + 1] as usize	offsets[shard] as usize	[some (0, 1), some (1, 2)]	[some (0, 0), some (1, 1)]	ShardTable	table_lawful
+ShardSpan	resolve-walk	src/region.rs	ends[shard] as usize	starts[shard] as usize	[some (0, 1), some (1, 2)]	[some (0, 0), some (1, 1)]	ShardTable	table_lawful
 ShardName	resolve-walk	src/region.rs	&obj.strtab[start..start + len]	&obj.strtab[start - 1..start + len - 1]	some [104, 105]	some [0, 104]	ShardTable	name_exact
 ShardExclude	resolve-walk	src/region.rs	EXCLUDE && self.files	!EXCLUDE && self.files	some false	none	ShardTable	excludes_exact
 FirstWrite	resolve-walk	resolve-shard-state:src/first_uses.rs	if ready.missing(id) {	if !ready.missing(id) {	some (7, 7)	none	FirstWrites	get_exact
@@ -997,6 +997,7 @@ Refused	undefined-diagnose	src/messages.rs	0 => errors.push(ResolveError::other(
 Marked	undefined-diagnose	src/lib.rs	candidate[index.index()] = true;	candidate[index.index()] = false;	[some 1, some 0]	[some 0, some 0]	UndefinedRefused	undefined_refused
 NumberedNames	resolve-names	src/number.rs	symbols.number(at, local);	symbols.number(at, if local < keyed { local } else { keyed });	some (2, [7, 8, 7])	some (2, [7, 7, 7])	NumberedNames	numbered
 ScatteredNames	resolve-names	src/scatter.rs	cursor[shard] = at + 1;	cursor[shard] = at;	some (5, [1, 0, 2], [5, 0, 0])	some (5, [1, 2, 9], [5, 0, 0])	ScatteredNames	scattered
+ScatteredNeighbors	resolve-names	src/scatter.rs	let mut cursor = *offsets;	let mut cursor = *offsets; cursor[2] = offsets[1];	some [70, 1, 72, 73, 0, 2, 76, 77]	some [70, 1, 0, 2, 74, 75, 76, 77]	ScatteredNames	scatteredAt
 FirstPass	resolve-shards	src/lib.rs	|keyed| Occ::original((self.first + row) as u32,	|keyed| Occ::original(row as u32,	some (4, 2, 2147483653)	some (1, 2, 2147483653)	FirstPass	file_rows
 SeenKey	resolve-shards	src/lib.rs	if cell.load(Ordering::Relaxed) == 0 {	if cell.load(Ordering::Relaxed) == 1 {	[some 1, some 2]	[some 1, none]	SeenKeys	mark_exact
 SeenSaved	resolve-shards	src/lib.rs	Some(rows) => rows[row] >> 2,	Some(rows) => rows[row] >> 1,	[some 1, some 2]	[some 1, some 0]	SeenKeys	mark_exact

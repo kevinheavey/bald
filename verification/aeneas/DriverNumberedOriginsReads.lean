@@ -28,11 +28,14 @@ structure Storage (occ : Occurrences) (us : List (BaldStage.Parsed τ))
   masks : occ.unkeyed.val.length = us.length
   keyless : ∀ f < us.length, ∀ (i : Std.Usize) m k, (rows f).metas.val[i.val]? = some m →
     keyOf.call (rows f).key_of (some i,(m.h,m.c,UScalar.cast .Usize m.len)) = ok k → k = 0#u32
-  file : ∀ f < us.length, ∃ offsets : Std.Array Std.U32 17#usize, ∃ old slots out os,
-    (∀ s ≤ 16, ∃ x, offsets.val[s]? = some x ∧ x.val = base ((rows f).metas.val.map (·.h.val % 16)) s) ∧
-    bald_resolve_names.scatter.scatter (shared keyOf) (rows f) (rows f).metas.len offsets old slots = ok out ∧
-    occ.per_file.val[f]? = some (out.2.2.1,offsets) ∧ occ.unkeyed.val[f]? = some out.1 ∧
-    d.names.per_file.val[f]? = some (os,offsets) ∧ os.val.map (·.sym) = out.2.2.1.val.map (·.sym)
+  file : ∀ f < us.length, ∃ bounds : Boundaries, ∃ origin old slots out os xs,
+    FileRanges ((rows f).metas.val.map (·.h.val % 16)) bounds origin ∧
+    bald_resolve_names.scatter.scatter (shared keyOf) (rows f) (rows f).metas.len bounds.1 old slots = ok out ∧
+    occ.per_file.val[f]? = some (xs,bounds) ∧ occ.unkeyed.val[f]? = some out.1 ∧
+    d.names.per_file.val[f]? = some (os,bounds) ∧
+    (Within ((rows f).metas.val.map (·.h.val % 16)) origin fun k => xs.val[k]? = out.2.2.1.val[k]?) ∧
+    Within ((rows f).metas.val.map (·.h.val % 16)) origin fun k =>
+      (os.val[k]?).map (·.sym) = (out.2.2.1.val[k]?).map (·.sym)
 
 variable {us : List (BaldStage.Parsed τ)} {d : Region ω} {keyOf : KeyFn K}
   {rows : Nat → FileRows (σ := ρ) K} {infos : Nat → Relr.Elf.Objects.FileInfo}
@@ -47,9 +50,9 @@ theorem Storage.scattered (storage : Storage occ us d keyOf rows)
     (few : (rows f).first.val + (rows f).metas.val.length < 2^32)
     (lens : ∀ m ∈ (rows f).metas.val, m.len.val < 2147483647) :
     Scatter keyOf d f u (rows f) := by
-  obtain ⟨offsets,old,slots,out,os,starts,ran,_,_,post,copy⟩ :=
+  obtain ⟨bounds,origin,old,slots,out,os,_,parts,ran,_,_,post,_,copy⟩ :=
     storage.file f (List.getElem?_eq_some_iff.mp file).1
-  exact ⟨first,metadata,few,lens,offsets,old,slots,out,os,starts,ran,post,copy⟩
+  exact ⟨first,metadata,few,lens,bounds,origin,old,slots,out,os,parts,ran,post,copy⟩
 
 /-- Invert the placement of a symbol given its position in a shard. -/
 private theorem offset {l : List Nat} {s j : Nat} (lt : j < base l (s+1) - base l s) :
@@ -125,7 +128,7 @@ set_option maxHeartbeats 1000000 in
 private theorem prepared (files : Files us infos inputs d keyOf rows)
     (storage : Storage occ us d keyOf rows) {f : Nat} (hf : f < us.length) :
     ∃ xs offsets lo hi mask, occ.per_file.val[f]? = some (xs,offsets) ∧ occ.unkeyed.val[f]? = some mask ∧
-      offsets.val[d.shard.val]? = some lo ∧ offsets.val[d.shard.val + 1]? = some hi ∧
+      offsets.1.val[d.shard.val]? = some lo ∧ offsets.2.val[d.shard.val]? = some hi ∧
       d.span f = (0,hi.val - lo.val) ∧
       ∀ a : Std.Usize, a.val < hi.val - lo.val →
         mask.val.testBit d.shard.val = true ∧
@@ -133,9 +136,9 @@ private theorem prepared (files : Files us infos inputs d keyOf rows)
           identity v a = ok (identityAt us (d.index us) (f,a.val)) ∧ Entry us d keyOf rows v f a := by
   have file := List.getElem?_eq_getElem hf
   have h := files.scattered f _ file
-  obtain ⟨offsets,old,slots,out,os,starts,ran,get,mask,post,copy⟩ := storage.file f hf
-  obtain ⟨lo,atLo,low⟩ := starts d.shard.val files.shard.le
-  obtain ⟨hi,atHi,high⟩ := starts (d.shard.val + 1) files.shard
+  obtain ⟨bounds,origin,old,slots,out,os,xs,parts,ran,get,mask,post,pre,copy⟩ := storage.file f hf
+  obtain ⟨lo,atLo,low⟩ := parts.starts d.shard.val files.shard.le
+  obtain ⟨hi,atHi,high⟩ := parts.ends d.shard.val files.shard
   refine ⟨_,_,lo,hi,_,get,mask,atLo,atHi,?_,?_⟩
   · simp [Region.span,Region.bounds,post,List.getD_eq_getElem?_getD,atLo,atHi]
   let l := (rows f).metas.val.map (·.h.val % 16)
@@ -144,12 +147,15 @@ private theorem prepared (files : Files us infos inputs d keyOf rows)
     intro t ht
     obtain ⟨m,_,rfl⟩ := List.mem_map.mp ht
     exact Nat.mod_lt _ (by decide)
-  have few := h.few
-  obtain ⟨placed,_,bit,good⟩ := bald_resolve_names.scattered
+  obtain ⟨placed,_,_,bit,good⟩ := bald_resolve_names.scatteredAt parts.intervals
     (witnessed keyOf (rows f) h.few h.lens)
-    small (by change l.length < _; omega) (by change _ = l.length; rw [len]; simp) starts rfl ran
+    small (by change _ = l.length; rw [len]; simp) parts.starts rfl ran
   intro a ha
-  obtain ⟨i,atI,rank⟩ := offset (l := l) (s := d.shard.val) (j := a.val) (by rw [← low,← high]; exact ha)
+  have highBound : hi.val = origin d.shard.val + before l d.shard.val l.length := high
+  have inside : lo.val + a.val ∈ List.range' (origin d.shard.val) (before l d.shard.val l.length) :=
+    List.mem_range'_1.mpr (by omega)
+  obtain ⟨i,atI,rank⟩ := offset (l := l) (s := d.shard.val) (j := a.val) (by
+    rw [bald_resolve_names.base_next]; omega)
   have lt := (List.getElem?_eq_some_iff.mp atI).1
   obtain ⟨⟨m,pos,tells⟩,j,jval,next_⟩ := good i lt
   have zero := slot_zero (keys := keyOf) (r := rows f) (storage.keyless f hf) next_
@@ -159,9 +165,9 @@ private theorem prepared (files : Files us infos inputs d keyOf rows)
   rw [← low,rank] at here
   have inSlice : v.occurrences.val[a.val]? = some (rowOf keyOf (rows f) i).entry := by
     rw [part,List.getElem?_take_of_lt ha,List.getElem?_drop]
-    exact here
-  have same := congrArg (fun xs => xs[lo.val + a.val]?) copy
-  simp only [List.getElem?_map,here,Option.map_some] at same
+    exact (pre _ files.shard _ inside).trans here
+  have same := copy _ files.shard _ inside
+  simp only [here,Option.map_some] at same
   obtain ⟨y,atY,sym⟩ := Option.map_eq_some_iff.mp same
   refine ⟨?_,_,j,_,_,file,by rw [jval]; exact lt.trans_eq len,next_,zero,inSlice,y,?_,sym⟩
   · rw [bald_resolve_shards.identity_reads tells inSlice,ite_eq_left zero]

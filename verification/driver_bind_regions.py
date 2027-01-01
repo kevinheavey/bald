@@ -239,7 +239,7 @@ def split(p, tag, prefix):
 
 def dispatch(p, resolve):
     p.call("@inputs = Inputs::<'_, '_> { files: copy _3, discarded: copy _4, policy: copy @definitions }; "
-           "@pr2 = &@per_file; @a1 = <Vec<(&[Occ], &[u32; 17])> as Deref>::deref(copy @pr2)")
+           "@pr2 = &@per_file; @a1 = <Vec<(&[Occ], &[u32; 17], &[u32; 17])> as Deref>::deref(copy @pr2)")
     p.call("@wr2 = &@wrapped; @a2 = <Vec<~> as Deref>::deref(copy @wr2)")
     for i, ref in enumerate(["basesRef", "bitsRef", "slots"], 3):
         p.call(f"@a{i} = <Vec<~> as Deref>::deref(copy @{ref})")

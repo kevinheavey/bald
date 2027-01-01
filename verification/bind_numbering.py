@@ -21,17 +21,17 @@ from proof_mir import ROOT, check, emit_mir
 HERE = Path(__file__).resolve().parent
 MID = "resolve_mid_exclusions"
 WORK = MID + "::{closure#4}"
-FIND = "<impl at crates/bald-resolve-shards/src/lib.rs:759:1: 759:32>::find_or_add"
+FIND = "<impl at crates/bald-resolve-shards/src/lib.rs:835:1: 835:32>::find_or_add"
 ENTRY = "<impl at crates/bald-resolve-names/src/lib.rs:16:1: 16:16>::"
 
 
 PINS = {
-    "phase0": "efd1831463b3a9cb1dc8ff1e463fea09ea602dd22ebf704f1ab6b3e959be9072",
-    "phase1": "5af9bb401cdf313a14ea21fa0a0cef7368d53e325f513b3eb76bc3143fb01563",
-    "caller0": "5993a8f73be7943035578f1c478614717efc527337e63e82feb7e1c97ca8d52e",
-    "caller1": "b779db39c9ba2eb95a635aed18a8b16119999c2c1c6b2bc2d7a0f1ede3e9d195",
-    "closure": "765fe7837e75c2a9a427b0b2bd193b1090bdea24c39b3301c71d533821c2eee8",
-    "entry": "788053d1df48b3e1ccde347f6e6f9c00fb2a5d27aa252e7d48af714696be4256",
+    "phase0": "0e775400cbfed38690c7f7a1e5617933b82f775561fbd2ad2c6142eadee9958d",
+    "phase1": "8eefbeb1f0bd849a22a918f3043e6402aae336c6740774e585c46982506b5899",
+    "caller0": "2fb6f909a281d4400b2c7fdbcafee08d9275f93944717a021180903cc8e0d973",
+    "caller1": "32660ba81f460bf133b74f69a55ee2bbe3b081360ff1f27276eea3a2f1c9ef5c",
+    "closure": "d6fc26b15bc0c341e95754422cdd665fd082fc7f25a5e30f770a25435eea3b49",
+    "entry": "5c7518b339012a18df329b8415023798b6d52a75b0e74406424d72c2b1264b2b",
     "fresh0": "301df1999c20c4a497cc133373d565fcdc68a4570838f099e46ac1f600f9e85a",
     "fresh1": "ee7638cf6c7fc50ca176115ac84e167322e172bddee0eecf1837cf35caa7a5e8",
 }
@@ -77,13 +77,14 @@ def phase(mir, checked):
          f"(copy _{67-d}, const ZeroSized:", f"_{84-d} = Option::<&LazyTable>::filter",
          f"(move _{85-d}, move _{86-d})", f"_{83-d} = Option::<&LazyTable>::and_then",
          f"(move _{84-d}, LazyTable::key_ranges)", f"_{82-d} = Option::<&[usize]>::filter",
-         f"(move _{83-d}, const ZeroSized:", f"_{193-d} = Option::<&AtomicSketches>::map_or_else::<[usize; 16]",
-         f"_{192-d} = Option::<[usize; 16]>::Some(move _{193-d})",
-         f"_{196-d} = Option::<&[usize]>::map::<KeyedNames", f"(copy _{82-d}, move _{197-d})",
-         f"_{199-d} = move _{123-d};", f"_{201-d} = move _{128-d};", f"_{203-d} = move _{129-d};",
-         f"_{198-d} = Phase1::<'_> {{ per_file: move _{199-d}, slots: move _{200-d}, wrapped: move _{201-d}, "
-         f"distinct: copy _{192-d}, real_bindings: move _{202-d}, unkeyed: move _{203-d}, keyed: copy _{196-d} }};",
-         f"_0 = Result::<Phase1<'_>, anyhow::Error>::Ok(move _{198-d})")
+         f"(move _{83-d}, const ZeroSized:", f"_{217-d} = Option::<&AtomicSketches>::map_or_else::<[usize; 16]",
+         f"_{216-d} = Option::<[usize; 16]>::Some(move _{217-d})",
+         f"_{220-d} = Option::<&[usize]>::map::<KeyedNames", f"(copy _{82-d}, move _{221-d})",
+         f"_{223-d} = move _{147-d};", f"_{224-d} = move _{154-d};", f"_{225-d} = move _{152-d};",
+         f"_{226-d} = move _{180-d};", f"_{227-d} = move _{153-d};",
+         f"_{222-d} = Phase1::<'_> {{ per_file: move _{223-d}, slots: move _{224-d}, wrapped: move _{225-d}, "
+         f"distinct: copy _{216-d}, real_bindings: move _{226-d}, unkeyed: move _{227-d}, keyed: copy _{220-d} }};",
+         f"_0 = Result::<Phase1<'_>, anyhow::Error>::Ok(move _{222-d})")
     for local, flag in [(14, "true"), (15, "false")]:
         need(mid, f"_{local} = move _5;",
              f"resolve_mid_exclusions::<{flag}>(copy _1, copy _2, copy _3, copy _4, move _{local}, copy _6)")
@@ -130,7 +131,7 @@ def dispatch(mir, checked):
     need(b[join+1], "map_or::<&[u8]", f"(move _{96-d}, move _{98-d},")
     need(b[join+2], f"_{100-d} = key_words(copy _{95-d})")
     need(b[join+3], f"_{102-d} = &_20; _{103-d} = &_17; _{104-d} = &_19; _{105-d} = &_22;",
-         f"_{worker} = " + "{closure@crates/bald-resolve-shards/src/lib.rs:357:24: 357:80}",
+         f"_{worker} = " + "{closure@crates/bald-resolve-shards/src/lib.rs:433:24: 433:80}",
          f"seen: copy _{100-d}, distinct: move _{102-d}, storage: copy _2, per_file: move _{103-d}, "
          f"wrapped: move _{104-d}, unkeyed: move _{105-d}, files: copy _3",
          f"switchInt(copy _24) -> [0: bb{47-d}, otherwise: bb{serial}]")
@@ -317,7 +318,8 @@ def controls(shards, names, checked):
         raise ValueError(f"accepted mutation: {new}")
 
     d = 0 if checked else 1
-    reject("resolve_phase1", f"keyed: copy _{196-2*d}", "keyed: const None")
+    reject("resolve_phase1", f"_{223-2*d} = move _{147-2*d};", f"_{223-2*d} = move _{152-2*d};")
+    reject("resolve_phase1", f"keyed: copy _{220-2*d}", "keyed: const None")
     reject("resolve_mid", "_14 = move _5;", "_14 = move _4;")
     reject(MID, "Eq(move _25, const 1_usize)", "Eq(move _25, const 2_usize)")
     reject(MID, "_41 = std::ops::Range::<usize> { start: const 0_usize", "_41 = start_at_one")

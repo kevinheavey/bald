@@ -28,7 +28,7 @@ noncomputable def walk := contents d.names d.shard d.base false d.exclude
 def bounds (f : Nat) : Nat × Nat :=
   match d.names.per_file.val[f]? with
   | some (_,offsets) =>
-    ((offsets.val.getD d.shard.val 0#u32).val,(offsets.val.getD (d.shard.val+1) 0#u32).val)
+    ((offsets.1.val.getD d.shard.val 0#u32).val,(offsets.2.val.getD d.shard.val 0#u32).val)
   | none => (0,0)
 
 def span (f : Nat) : Nat × Nat := (0,(d.bounds f).2 - (d.bounds f).1)

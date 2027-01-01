@@ -136,8 +136,24 @@ theorem mark {s : Std.Usize} {x : Std.U16} (small : s.val < 16)
   rw [is,Nat.testBit_two_pow]
   exact decide_eq_true_iff.trans eq_comm
 
+/-- Each file has one interval in each shard, possibly separated by other files' entries.
+Its end must still fit in the u32 cursor. -/
+structure Intervals (l : List Nat) (origin : Nat → Nat) : Prop where
+  fits : ∀ s < 16, origin s + before l s l.length < 2^32
+  ordered : ∀ {s t}, s < t → t < 16 → origin s + before l s l.length ≤ origin t
+
+theorem Intervals.adjacent {l : List Nat} (few : l.length < 2^32) : Intervals l (base l) where
+  fits s _ := by rw [← base_next]; exact Nat.lt_of_le_of_lt (base_le l _) few
+  ordered {u v} h _ := by
+    rw [← base_next]
+    unfold base
+    rw [← List.countP_eq_length_filter,← List.countP_eq_length_filter]
+    exact List.countP_mono_left fun x _ h' => by simp at h' ⊢; omega
+
 /-- Two names never get one place. -/
-private theorem apart {i j s t : Nat} (hi : l[i]? = some s) (hj : l[j]? = some t) (lt : i < j) : base l s + before l s i ≠ base l t + before l t j := by
+private theorem apart {origin : Nat → Nat} (ranges : Intervals l origin) (small : ∀ s ∈ l, s < 16)
+    {i j s t : Nat} (hi : l[i]? = some s) (hj : l[j]? = some t) (lt : i < j) :
+    origin s + before l s i ≠ origin t + before l t j := by
   have grow (u : Nat) : before l u (i+1) ≤ before l u j := by
     unfold before
     exact (((List.take_sublist_take_left (by omega : i+1 ≤ j)).filter _)).length_le
@@ -145,23 +161,19 @@ private theorem apart {i j s t : Nat} (hi : l[i]? = some s) (hj : l[j]? = some t
   have two := before_next (s := t) hj
   have := before_le l s (i+1)
   have := before_le l t (j+1)
-  have rise {u v : Nat} (h : u < v) : base l u + before l u l.length ≤ base l v := by
-    rw [← base_next]
-    unfold base
-    rw [← List.countP_eq_length_filter,← List.countP_eq_length_filter]
-    exact List.countP_mono_left fun x _ h' => by simp at h' ⊢; omega
   simp only [ite_true] at one two
   rcases Nat.lt_trichotomy s t with h | h | h
-  · have := rise h; omega
+  · have := ranges.ordered h (small _ (List.mem_of_getElem? hj)); omega
   · subst h; have := grow s; omega
-  · have := rise h; omega
+  · have := ranges.ordered h (small _ (List.mem_of_getElem? hi)); omega
 
 /-- What the loop has written for the first `k` names. -/
-private structure Written (l : List Nat) (entry : Nat → T) (slot : Nat → Std.U32) (Good : Nat → Prop) (old : List Std.U32) (k : Nat) (sorted : List T) (slots : List Std.U32) (empty : Nat) : Prop where
-  sorted : ∀ i < k, ∀ s, l[i]? = some s → sorted[base l s + before l s i]? = some (entry i)
+private structure Written (l : List Nat) (origin : Nat → Nat) (initial : List T) (entry : Nat → T) (slot : Nat → Std.U32) (Good : Nat → Prop) (old : List Std.U32) (k : Nat) (target : List T) (slots : List Std.U32) (empty : Nat) : Prop where
+  sorted : ∀ i < k, ∀ s, l[i]? = some s → target[origin s + before l s i]? = some (entry i)
   slots : ∀ i, slots[i]? = if i < k ∧ slot i ≠ 0#u32 then some (slot i) else old[i]?
   empty : ∀ s, empty.testBit s = true ↔ ∃ i < k, l[i]? = some s ∧ slot i = 0#u32
   good : ∀ i < k, Good i
+  outside : ∀ j, (∀ s < 16, j < origin s ∨ origin s + before l s l.length ≤ j) → target[j]? = initial[j]?
 
 private theorem written {T : Type} {s t : Slice T} {i : Std.Usize} {x : T} (h : Slice.update s i x = ok t) : i.val < s.val.length ∧ t.val = s.val.set i.val x := by
   unfold Slice.update at h
@@ -171,10 +183,10 @@ private theorem written {T : Type} {s t : Slice T} {i : Std.Usize} {x : T} (h : 
     have there : s.val[i.val]? = some y := there
     rw [← equal h]; exact ⟨(List.getElem?_eq_some_iff.mp there).1,by simp⟩
 
-private theorem placing (rows : Scattered inst l entry slot Good Inv) (few : l.length < 2^32) (small : ∀ s ∈ l, s < 16) {old : List Std.U32} (n : Nat) :
+private theorem placing {origin : Nat → Nat} (ranges : Intervals l origin) {initial : List T} (rows : Scattered inst l entry slot Good Inv) (small : ∀ s ∈ l, s < 16) {old : List Std.U32} (n : Nat) :
     ∀ {a b : Std.Usize} {r : R} {out} {c : Std.Array Std.U32 17#usize} {sorted : Slice T} {slots : Slice Std.U32} {empty : Std.U16}, b.val - a.val = n → a.val ≤ b.val → Inv r →
-    (∀ s < 16, ∃ x, c.val[s]? = some x ∧ x.val = base l s + before l s a.val) → Written l entry slot Good old a.val sorted.val slots.val empty.val →
-    scatter.scatter_loop inst ⟨a,b⟩ r sorted slots c empty = ok out → Inv out.2.1 ∧ Written l entry slot Good old b.val out.2.2.1.val out.2.2.2.val out.1.val := by
+    (∀ s < 16, ∃ x, c.val[s]? = some x ∧ x.val = origin s + before l s a.val) → Written l origin initial entry slot Good old a.val sorted.val slots.val empty.val →
+    scatter.scatter_loop inst ⟨a,b⟩ r sorted slots c empty = ok out → Inv out.2.1 ∧ Written l origin initial entry slot Good old b.val out.2.2.1.val out.2.2.2.val out.1.val := by
   induction n with
   | zero =>
     intro a b r out c sorted slots empty left le keeps _ inv ran
@@ -203,12 +215,11 @@ private theorem placing (rows : Scattered inst l entry slot Good Inv) (few : l.l
     obtain ⟨inside,eq⟩ := set_ wrote
     obtain ⟨y',old_,is⟩ := cursor w.shard.val lt
     rw [got read] at old_; cases old_
-    have whole := base_next l w.shard.val
-    have := base_le l (w.shard.val+1)
+    have := ranges.fits _ lt
     have one_ := before_next (s := w.shard.val) here
     simp only [ite_true] at one_
     have := before_le l w.shard.val (a.val+1)
-    have place_ : p.val = base l w.shard.val + before l w.shard.val a.val := by
+    have place_ : p.val = origin w.shard.val + before l w.shard.val a.val := by
       rw [← is,← wide,UScalar.cast_val_eq]
       exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le y.hBounds (by simp only [UScalarTy.numBits]; rcases System.Platform.numBits_eq with h | h <;> simp [h]))
     have same_ : (back t).val = sorted.val := by
@@ -224,7 +235,7 @@ private theorem placing (rows : Scattered inst l entry slot Good Inv) (few : l.l
       rw [← is]; simp
     obtain ⟨room,sets⟩ := written put
     rw [same_] at room sets
-    refine ih (by omega) (by omega) keeps (fun t small_ => ?_) ⟨fun i below t at_i => ?_,fun i => ?_,fun t => ?_,fun i below => if e : i = a.val then e ▸ good_ else inv.good i (by omega)⟩ ran
+    refine ih (by omega) (by omega) keeps (fun t small_ => ?_) ⟨fun i below t at_i => ?_,fun i => ?_,fun t => ?_,fun i below => if e : i = a.val then e ▸ good_ else inv.good i (by omega),fun j other => ?_⟩ ran
     · obtain ⟨x,old,isx⟩ := cursor t small_
       rw [eq,val,before_next here]
       by_cases e : w.shard.val = t
@@ -236,7 +247,7 @@ private theorem placing (rows : Scattered inst l entry slot Good Inv) (few : l.l
       · subst e
         rw [here] at at_i; cases at_i
         rw [← place_,List.getElem?_set_self room,entry_]
-      · have := apart at_i here (by omega)
+      · have := apart ranges small at_i here (by omega)
         rw [List.getElem?_set_ne (by omega)]; exact inv.sorted i (by omega) t at_i
     · split at filled
       · rename_i none_
@@ -285,6 +296,9 @@ private theorem placing (rows : Scattered inst l entry slot Good Inv) (few : l.l
         · rintro ⟨i,lt',h,e⟩
           have : i ≠ a.val := by rintro rfl; exact some_ (slot_.trans e)
           exact ⟨i,by omega,h,e⟩
+    · have off := other _ lt
+      rw [sets,List.getElem?_set_ne (by omega)]
+      exact inv.outside j other
 
 /-- The counts are how many names each shard has. -/
 theorem counted (rows : Scattered inst l entry slot Good Inv) (few : l.length < 2^32) {n : Std.Usize} (all : n.val = l.length) {r : R} (start : Inv r) {out}
@@ -295,6 +309,23 @@ theorem counted (rows : Scattered inst l entry slot Good Inv) (few : l.length < 
   have := counting rows few _ rfl (by simp) start (fun s lt => ⟨0#u32,zero (by simpa using lt),by simp [before]⟩) ran
   rwa [all] at this
 
+/-- The actual scatter loop places a file in ordered, disjoint intervals. -/
+theorem scatteredAt {origin : Nat → Nat} (ranges : Intervals l origin) (rows : Scattered inst l entry slot Good Inv) (small : ∀ s ∈ l, s < 16) {n : Std.Usize} (all : n.val = l.length)
+    {offsets : Std.Array Std.U32 17#usize} (starts : ∀ s ≤ 16, ∃ x, offsets.val[s]? = some x ∧ x.val = origin s)
+    {r : R} (start : Inv r) {sorted slots} {out} (ran : scatter.scatter inst r n offsets sorted slots = ok out) :
+    (∀ i s, l[i]? = some s → out.2.2.1.val[origin s + before l s i]? = some (entry i)) ∧
+      (∀ j, (∀ s < 16, j < origin s ∨ origin s + before l s l.length ≤ j) → out.2.2.1.val[j]? = sorted.val[j]?) ∧
+      (∀ i < l.length, slot i ≠ 0#u32 → out.2.2.2.val[i]? = some (slot i)) ∧
+      (∀ s, out.1.val.testBit s = true ↔ ∃ i, l[i]? = some s ∧ slot i = 0#u32) ∧ ∀ i < l.length, Good i := by
+  unfold scatter.scatter at ran
+  obtain ⟨_,done_⟩ := placing (old := slots.val) (initial := sorted.val) ranges rows small _ rfl (by simp) start (fun s lt => by
+    obtain ⟨x,old,is⟩ := starts s (by omega)
+    exact ⟨x,old,by simp [is,before]⟩) ⟨fun i lt => by simp at lt,fun i => by simp,fun s => by simp,fun i lt => by simp at lt,fun _ _ => rfl⟩ ran
+  rw [all] at done_
+  refine ⟨fun i s here => done_.sorted i (List.getElem?_eq_some_iff.mp here).1 s here,done_.outside,fun i lt some_ => by rw [done_.slots,ite_eq_left ⟨lt,some_⟩],fun s => ?_,done_.good⟩
+  rw [done_.empty]
+  exact ⟨fun ⟨i,_,h⟩ => ⟨i,h⟩,fun ⟨i,h⟩ => ⟨i,(List.getElem?_eq_some_iff.mp h.1).1,h⟩⟩
+
 /-- Shard `s` gets the places from `base l s` on, and they get the entries of its names in the order of the file. Names with
 something for their slots get it there, and the result has the shards of the others. `offsets` are the sums of the
 counts, as the theorem of this name in LinkScatterOffsets.lean says. -/
@@ -304,21 +335,15 @@ theorem scattered (rows : Scattered inst l entry slot Good Inv) (small : ∀ s �
     (∀ i s, l[i]? = some s → out.2.2.1.val[base l s + before l s i]? = some (entry i)) ∧
       (∀ i < l.length, slot i ≠ 0#u32 → out.2.2.2.val[i]? = some (slot i)) ∧
       (∀ s, out.1.val.testBit s = true ↔ ∃ i, l[i]? = some s ∧ slot i = 0#u32) ∧ ∀ i < l.length, Good i := by
-  unfold scatter.scatter at ran
-  obtain ⟨_,done_⟩ := placing (old := slots.val) rows few small _ rfl (by simp) start (fun s lt => by
-    obtain ⟨x,old,is⟩ := starts s (by omega)
-    exact ⟨x,old,by simp [is,before]⟩) ⟨fun i lt => by simp at lt,fun i => by simp,fun s => by simp,fun i lt => by simp at lt⟩ ran
-  rw [all] at done_
-  refine ⟨fun i s here => done_.sorted i (List.getElem?_eq_some_iff.mp here).1 s here,fun i lt some_ => by rw [done_.slots,ite_eq_left ⟨lt,some_⟩],fun s => ?_,done_.good⟩
-  rw [done_.empty]
-  exact ⟨fun ⟨i,_,h⟩ => ⟨i,h⟩,fun ⟨i,h⟩ => ⟨i,(List.getElem?_eq_some_iff.mp h.1).1,h⟩⟩
+  obtain ⟨placed,_,rest⟩ := scatteredAt (Intervals.adjacent few) rows small all starts start ran
+  exact ⟨placed,rest⟩
 
-/-- What the places of a shard hold, if the place of name `i` holds `f i`. -/
-theorem listed {α : Type} {l : List Nat} {row f : Nat → α} (s : Nat)
-    (placed : ∀ i, l[i]? = some s → row (base l s + before l s i) = f i) :
-    ((List.range' (base l s) (base l (s+1) - base l s)).map row) = ((List.range l.length).filter fun i => l[i]? == some s).map f := by
-  rw [base_next,Nat.add_sub_cancel_left]
-  have go (k : Nat) (le : k ≤ l.length) : ((List.range' (base l s) (before l s k)).map row) = ((List.range k).filter fun i => l[i]? == some s).map f := by
+/-- Reading a shard from an arbitrary starting position preserves file order. -/
+theorem listedAt {α : Type} {l : List Nat} {row f : Nat → α} (s lo : Nat)
+    (placed : ∀ i, l[i]? = some s → row (lo + before l s i) = f i) :
+    ((List.range' lo (before l s l.length)).map row) =
+      ((List.range l.length).filter fun i => l[i]? == some s).map f := by
+  have go (k : Nat) (le : k ≤ l.length) : ((List.range' lo (before l s k)).map row) = ((List.range k).filter fun i => l[i]? == some s).map f := by
     induction k with
     | zero => simp [before]
     | succ k ih =>
@@ -326,11 +351,21 @@ theorem listed {α : Type} {l : List Nat} {row f : Nat → α} (s : Nat)
       rw [before_next here,List.range_succ,List.filter_append,List.map_append,← ih (by omega)]
       by_cases e : l[k] = s
       · rw [ite_eq_left e,← List.range'_append_1,List.map_append]
-        have : row (base l s + before l s k) = f k := placed k (by rw [here,e])
+        have : row (lo + before l s k) = f k := placed k (by rw [here,e])
         simp [here,e,this]
       · simp [here,e]
   exact go _ (Nat.le_refl _)
 
+/-- What the places of a shard hold, if the place of name `i` holds `f i`. -/
+theorem listed {α : Type} {l : List Nat} {row f : Nat → α} (s : Nat)
+    (placed : ∀ i, l[i]? = some s → row (base l s + before l s i) = f i) :
+    ((List.range' (base l s) (base l (s+1) - base l s)).map row) = ((List.range l.length).filter fun i => l[i]? == some s).map f := by
+  rw [base_next,Nat.add_sub_cancel_left]
+  exact listedAt s _ placed
+
+#print axioms Intervals.adjacent
+#print axioms scatteredAt
+#print axioms listedAt
 #print axioms counted
 #print axioms scattered
 #print axioms listed

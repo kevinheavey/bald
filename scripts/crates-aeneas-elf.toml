@@ -2728,7 +2728,7 @@ modules = { Straight = [], LoopRounds = [], UndefinedCandidates = ["needed", "un
 [resolve-names]
 roots = ["crate::number::number_names", "crate::scatter::count_shards", "crate::scatter::scatter"]
 cases = "NumberedNamesCases"
-modules = { Straight = [], LoopRounds = [], NumberedNames = ["numbered", "Counted.same_number", "Counted.split", "one_global"], ScatteredNames = ["counted", "scattered", "listed"] }
+modules = { Straight = [], LoopRounds = [], NumberedNames = ["numbered", "Counted.same_number", "Counted.split", "one_global"], ScatteredNames = ["counted", "Intervals.adjacent", "scatteredAt", "scattered", "listedAt", "listed"] }
 
 # The first pass and the numbering store the numbers of names in atomics. A theorem reads an occurrence before that.
 [resolve-shards]
@@ -2739,7 +2739,7 @@ types = ["bald_cardinality.AtomicSketches"]
 functions = ["bald_cardinality.AtomicSketches.insert"]
 opaque = ["crate::_::prefetch"]
 cases = "FirstPassCases"
-modules = { Straight = [], FirstPass = ["identity_reads", "enter_reads", "original_reads", "file_rows", "shard_lists"], PartialLoop = [], SeenKeys = ["mark_exact", "fit_exact"], NamesOccur = ["occurs"] }
+modules = { Straight = [], FirstPass = ["identity_reads", "enter_reads", "original_reads", "file_rows", "shard_lists_at", "shard_lists"], PartialLoop = [], SeenKeys = ["mark_exact", "fit_exact"], NamesOccur = ["occurs"] }
 
 [resolve-shards.models]
 "core.sync.atomic.AtomicU8Align1U8.store" = "fun cell v _ => if cell.2 cell.1 = v then ok () else fail .undef"

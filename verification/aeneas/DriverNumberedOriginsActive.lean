@@ -75,7 +75,7 @@ def numbering (files : Files us infos inputs d keyOf source) (storage : Storage 
       rcases cases_ with ⟨_,get,_⟩ | ⟨_,_,_,_,get,_⟩
       · exact (List.getElem?_eq_some_iff.mp get).1.trans_eq storage.masks
       · exact (List.getElem?_eq_some_iff.mp get).1.trans_eq storage.count
-    obtain ⟨_,_,_,_,_,_,_,pre,_,post,_⟩ := storage.file f.val hf
+    obtain ⟨_,_,_,_,_,_,_,_,_,pre,_,post,_⟩ := storage.file f.val hf
     have writes : v.got = u.got := by
       change (callbacks (c.seed s)).enter u f = _ at ran
       simp only [callbacks] at ran

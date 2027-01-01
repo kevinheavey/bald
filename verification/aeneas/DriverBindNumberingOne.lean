@@ -13,7 +13,7 @@ private def offsets : Std.Array Std.U32 17#usize :=
   Array.make 17#usize (0#u32 :: List.replicate 16 1#u32) (by simp)
 
 private def examplePhase : Phase1 :=
-  ⟨⟨Slice.from [(item,offsets)] (by scalar_tac),
+  ⟨⟨Slice.from [(item,offsets,Array.repeat 17#usize 1#u32)] (by scalar_tac),
     Slice.from [alloc.vec.Vec.new _] (by scalar_tac), Slice.from [1#u16] (by scalar_tac)⟩,
    none,none⟩
 
@@ -33,10 +33,7 @@ private theorem visit :
     (callbacks seed).enter initial 0#usize = ok ((0#usize,1#usize),opened) := by
   have zero : index 0 = 0#usize := UScalar.eq_of_val_eq (shard_index (by decide))
   simp [callbacks,enter,view,seed,symbols,initial,opened,examplePhase,Slice.index_usize,zero]
-  simp [lift,Array.index_usize,offsets,Array.make]
-  obtain ⟨z,add,wrap,val⟩ := Straight.plusSize 0#usize 1#usize (by scalar_tac)
-  have z1 : z = 1#usize := UScalar.eq_of_val_eq val
-  subst z
+  simp [lift,Array.index_usize,offsets,Array.make,Array.repeat]
   obtain ⟨bit,shift,bval,_⟩ := Straight.result (U16.ShiftLeft_spec 1#u16 0#usize (by scalar_tac))
   have b1 : bit = 1#u16 := UScalar.eq_of_val_eq (by rw [bval]; simp [U16.size,U16.numBits])
   subst bit
@@ -44,7 +41,7 @@ private theorem visit :
     apply UScalar.eq_of_val_eq
     simp [Std.U16.wrapping_shl,UScalar.wrapping_shl,UScalar.cast_val_eq]
     rfl
-  clear bval val
+  clear bval
   have rem : 1 % Std.Usize.size = 1 := by
     rcases System.Platform.numBits_eq with e|e <;> simp [Std.Usize.size,Std.Usize.numBits,e]
   simp [*,core.slice.index.SliceIndexRangeUsizeSlice.index,item,List.slice,UScalar.cast_val_eq]
