@@ -136,7 +136,21 @@ pub fn stage(src: &Path, p: &Package, id: &str, resolver: &Resolver<'_>) -> Resu
     let source_data = candidates
         .iter()
         .any(|(_, _, sites)| sites.iter().any(|s| s.mac == "include_str" && s.literal.value().ends_with(".rs")));
-    let with_tests = p.test || source_data || resolver.test_evidence(p)?.is_some();
+    let mut with_tests = p.test || source_data || resolver.test_evidence(p)?.is_some();
+    // A workspace test can read data from a sibling without importing
+    // any dev library. Once staged, that relative path no longer exists.
+    // Witness both modes before relocating such a site, even if Cargo
+    // selected only the release library.
+    if !with_tests && !p.external {
+        let package = source.parent().context("missing package directory")?;
+        for (path, _, sites) in &candidates {
+            let dir = path.parent().unwrap().strip_prefix(src)?;
+            for site in sites {
+                let (file, _) = resolve(&base, &source, dir, &site.literal.value())?;
+                with_tests |= !site.doc && !file.starts_with(package);
+            }
+        }
+    }
     for test in [false, true].into_iter().take(if with_tests { 2 } else { 1 }) {
         let reads = resolver.reads(id, p, &source, test).context("reading original include inputs")?;
         modes.push((test, reads));
@@ -301,6 +315,52 @@ mod tests {
         fs::write(root.join("guide.md"), "é\r\n")?;
         fs::write(root.join("data"), [0, 255, 0, 42])?;
         Ok(Package { resource_root: Some(root.into()), src, test: true, edition: "2024".into(), ..Default::default() })
+    }
+
+    #[test]
+    fn release_witnesses_test_only_sibling_inputs() -> Result<()> {
+        let input = tempfile::tempdir()?;
+        let scratch = tempfile::tempdir()?;
+        let output = tempfile::tempdir()?;
+        let package = input.path().join("reader");
+        let other = input.path().join("options");
+        fs::create_dir(&package)?;
+        fs::create_dir(&other)?;
+        fs::write(other.join("table"), b"alpha\nbeta\n")?;
+        fs::write(other.join("bytes"), [0, 0xff, 7])?;
+        fs::write(other.join("unused"), b"absent")?;
+        let mut p = fixture(
+            &package,
+            r#"
+            pub fn read(s: &str) -> usize { s.lines().count() }
+            #[cfg(test)] mod tests {
+                #[test] fn check() {
+                    let words = include_str!("../../options/table");
+                    let data = core::include_bytes!("../../options/bytes");
+                    assert_eq!(super::read(words), 2);
+                    assert_eq!(data[1], 255);
+                }
+                #[cfg(any())] const OMITTED: &str = include_str!("../../options/unused");
+            }
+        "#,
+        )?;
+        p.test = false;
+        p.resource_root = Some(input.path().into());
+        let staged = snapshot(&p, &scratch.path().join("first"))?;
+        let graph = Graph::new();
+        let r = Resolver::new(&graph)?;
+        let (label, edits) = emit::generate(output.path(), "reader", &staged, &BTreeMap::new(), &r)?;
+        let new = output.path().join(label.trim_start_matches("//")).join("src");
+        assert_eq!(edits[0]["rule"], "relocate-input");
+        assert_eq!(edits[1]["rule"], "embed-bytes");
+        assert_eq!(edits.iter().filter(|e| e["input"].is_string()).count(), 2);
+        assert_eq!(fs::read(new.join("__ri/0"))?, b"alpha\nbeta\n");
+        assert!(!new.join("__ri/1").exists());
+        assert_eq!(
+            r.relocated_expansion("reader", &p, &p.src, true)?,
+            r.relocated_expansion("reader", &p, &new, true)?
+        );
+        Ok(())
     }
 
     #[test]
