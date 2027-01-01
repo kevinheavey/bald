@@ -12,10 +12,10 @@ pub enum Requests<'a> {
     Script(Option<u64>),
 }
 
-/// A length difference of 64 admits an extra spelling. The script still
-/// checks the full name.
+/// Keep short spellings distinct. Longer ones share the last bit. The script
+/// still checks the full name.
 pub fn length_bit(len: usize) -> u64 {
-    1u64.wrapping_shl(len as u32)
+    1u64 << len.min(63)
 }
 
 /// The lazy symbol summary of an archive member or a lazily loaded LTO unit.
@@ -44,13 +44,11 @@ fn gather_units<'link>(
 ) -> Vec<&'link [u8]> {
     let mut names = Vec::new();
     for unit in units {
-        // Deferred members already record the length of every name.
-        // Leave the symbol rows unbuilt when no length can match.
-        if mask != u64::MAX
-            && let input_types::RawInput::Member(member) = unit
-            && matches!(member.symbols.lazy(), input_types::LazyRows::Deferred(_))
-            && !member.symbols.metadata().iter().any(|row| mask & length_bit(row.len as usize) != 0)
+        if let input_types::RawInput::Member(member) = unit
+            && let input_types::LazyRows::Deferred(source) = member.symbols.lazy()
         {
+            let definitions = source.definitions(|len| mask & length_bit(len) != 0);
+            names.extend(definitions.filter(|name| wanted(name)));
             continue;
         }
         let Some(symbols) = unit_symbols(unit) else { continue };

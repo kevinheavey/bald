@@ -105,3 +105,21 @@ fn cxx_nondefault_lazy_versions_do_not_supply_plain_aliases() {
     archive(&t, "versioned.a", &["versioned.cc.o"]);
     compare(&t, &["versioned.a"], false, "ns::foo(int)");
 }
+
+#[test]
+fn a_large_script_can_match_long_lazy_names_but_still_reports_a_missing_name() {
+    let names = (1..=80).map(|len| "x".repeat(len)).collect::<Vec<_>>();
+    let map = format!("V1 {{ global: used; {}; local: *; }};", names.join("; "));
+    let t = fixture(&map);
+    let declarations = format!("int {};", names.join(", "));
+    object(&t, "many.c", &declarations);
+    archive(&t, "many.a", &["many.c.o"]);
+    compare(&t, &["many.a"], true, "");
+    for file in ["ref.so", "bald.so"] {
+        let symbols = Command::new("readelf").args(["-Ws"]).arg(t.path(file)).checked_output();
+        assert!(!String::from_utf8_lossy(&symbols.stdout).contains(&names[62]));
+    }
+    let missing = "y".repeat(80);
+    t.write("v.map", map.replace(&names[79], &missing));
+    compare(&t, &["many.a"], false, &missing);
+}

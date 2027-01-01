@@ -213,12 +213,28 @@ impl<'link> LazyRowSource<'link> {
         Self { records, strtab, meta, storage, rows: bald_par::Once::new() }
     }
 
+    #[inline]
+    fn name(&self, record: &[u8; 24], len: u32) -> &'link [u8] {
+        let start = u32::from_le_bytes(record[..4].try_into().expect("four bytes")) as usize;
+        &self.strtab[start..start + len as usize]
+    }
+
+    /// Read just the definition names whose lengths can match, in symbol order.
+    /// This does not populate the table of all references and definitions.
+    #[inline]
+    pub fn definitions(&self, keep: impl Fn(usize) -> bool) -> impl Iterator<Item = &'link [u8]> {
+        self.meta
+            .iter()
+            .zip(self.records)
+            .filter(move |(meta, _)| keep(meta.len as usize) && meta.lazy_kind().is_some_and(LazyKind::is_definition))
+            .map(|(meta, record)| self.name(record, meta.len))
+    }
+
     fn rows(&self) -> &[LazySym<'link>] {
         self.rows.get_or_init(|| {
             let slots = self.storage.with_arena(|arena| arena.slice_uninit::<LazySym<'link>>(self.meta.len()));
             let rows = (self.records.iter().zip(self.meta)).map(|(record, meta)| {
-                let start = u32::from_le_bytes(record[..4].try_into().expect("four bytes")) as usize;
-                let name = &self.strtab[start..start + meta.len as usize];
+                let name = self.name(record, meta.len);
                 match meta.lazy_kind().expect("an archive scan records each row's kind") {
                     LazyKind::StrongUndef => LazySym::StrongUndef(name),
                     LazyKind::WeakUndef => LazySym::WeakUndef(name),
@@ -476,6 +492,32 @@ mod tests {
         assert_eq!(demoted.kind(0), Some(LazyKind::WeakUndef));
         assert!(matches!(demoted.rows(), [LazySym::WeakUndef(b"x")]));
         assert_eq!(summary.kind(0), Some(LazyKind::StrongDef));
+    }
+
+    #[test]
+    fn deferred_definitions_match_the_selected_rows_without_building_them() {
+        let storage = LinkStorage::new();
+        let names = b"a\0bb\0c\0dd\0ee\0fff\0";
+        let kinds = [
+            LazyKind::Def,
+            LazyKind::StrongUndef,
+            LazyKind::StrongDef,
+            LazyKind::Common,
+            LazyKind::WeakUndef,
+            LazyKind::Def,
+        ];
+        let mut records = [[0; 24]; 6];
+        let meta: [GsymMeta; 6] = std::array::from_fn(|i| {
+            let start = [0u32, 2, 5, 7, 10, 13][i];
+            records[i][..4].copy_from_slice(&start.to_le_bytes());
+            GsymMeta { len: [1, 2, 1, 2, 2, 3][i], ..strong() }.with_kind(kinds[i])
+        });
+        let source = LazyRowSource::new(&storage, records.as_flattened(), names, &meta);
+        let selected: Vec<_> = source.definitions(|len| len <= 2).collect();
+        assert_eq!(selected, [b"a".as_slice(), b"c", b"dd"]);
+        assert!(source.rows.get().is_none());
+        let ordinary = source.rows().iter().filter(|row| row.kind().is_definition() && row.name().len() <= 2);
+        assert!(selected.into_iter().eq(ordinary.map(LazySym::name)));
     }
 
     #[test]

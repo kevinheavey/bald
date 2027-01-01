@@ -591,7 +591,9 @@ pub fn prepare_link_expanded<'link>(
 fn version_lengths(args: &LinkArgs<'_, '_>) -> Option<u64> {
     let script = args.elf.dynamic.version_script.as_ref()?;
     let mut lengths = 0u64;
-    let mut budget = 64usize;
+    // Bound the serial walk. A long export list can be faster to check
+    // in parallel with all the names than to prefilter on this thread.
+    let mut budget = 256usize;
     for node in script.nodes() {
         for (cpp, local) in [(false, true), (true, false), (true, true), (false, false)] {
             let patterns = node.patterns(cpp, local);
@@ -609,8 +611,7 @@ fn version_lengths(args: &LinkArgs<'_, '_>) -> Option<u64> {
             }
         }
     }
-    // Stop filtering once more than a quarter of the buckets are candidates.
-    (lengths.count_ones() <= 16).then_some(lengths)
+    Some(lengths)
 }
 
 // Input mappings and archive parsing are complete; deferred output faults
