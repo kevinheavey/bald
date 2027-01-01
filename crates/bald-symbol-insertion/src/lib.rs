@@ -1,6 +1,8 @@
 //! Preserve parse-time names before extraction and wrapping rewrite file maps.
 use bald_input_types::{FileRef, GlobalId, GsymMeta};
-use bald_symbol_insertion_names::{DEMANDED, Insertion, Insertions, LOADS, NAMES_PER_PART, Name, Part, kind};
+use bald_symbol_insertion_names::{
+    DEMANDED, Insertion, Insertions, LOADS, MemberDefinitions, NAMES_PER_PART, Name, Part, kind,
+};
 use rustc_hash::FxHashMap;
 mod epochs;
 /// An inserted name's input position and kind: what the replay reads.
@@ -107,6 +109,15 @@ pub fn plan<'m, 'a>(
         }
         _ => hashed(name, meta),
     };
+    let lazy_key = |member: &MemberDefinitions<'a>, ids: Option<&[GlobalId]>, at: usize, row: &GsymMeta| {
+        if row.len != 0
+            && let Some(id) = ids.and_then(|ids| ids.get(at))
+            && (wrap.is_empty() || renamed.find(row.len, row.h, || member.name(at)).is_none())
+        {
+            return id.index() as u32;
+        }
+        resolution.lookup_hashed(row.h, row.c, row.len as usize).map_or(NONE, |id| id.index() as u32)
+    };
     let object_key = |file: FileRef<'_>, symbol, at: usize, meta: Option<&GsymMeta>, ids: Option<&[GlobalId]>| {
         match (ids, meta) {
             (Some(ids), Some(meta))
@@ -130,6 +141,12 @@ pub fn plan<'m, 'a>(
                     let ids = member_ids(*rows);
                     for &(_, name, _, meta) in &names[range.clone()] {
                         table.rank(named((*rows, ids), name, meta));
+                    }
+                }
+                Part::Member(_, member) => {
+                    let ids = member_ids(member.metadata().as_ptr() as usize);
+                    for (at, row) in member.entries() {
+                        table.rank(lazy_key(member, ids, at, row));
                     }
                 }
                 Part::Object(_, file) => {
@@ -171,6 +188,17 @@ pub fn plan<'m, 'a>(
                             entry.write((position, kind, false));
                         }
                     }
+                    Part::Member(position, member) => {
+                        let ids = member_ids(member.metadata().as_ptr() as usize);
+                        // The two output slices have the same size, counted from
+                        // the same metadata. Require one input for every slot.
+                        let mut defs = member.entries();
+                        for (key, entry) in keys.iter_mut().zip(entries) {
+                            let (at, row) = defs.next().expect("counted member definition");
+                            key.write(lazy_key(member, ids, at, row));
+                            entry.write((*position, Insertion::Lazy, false));
+                        }
+                    }
                     Part::Object(position, file) => {
                         let symbols = &file.symbols[file.first_global..];
                         let meta = (file.gsym_meta.len() == symbols.len()).then_some(file.gsym_meta);
@@ -193,7 +221,8 @@ pub fn plan<'m, 'a>(
             }
         }
         // SAFETY: the parts partition both vectors' first `total` elements, and
-        // each part wrote every element of its slices.
+        // each part wrote every element of its slices. The filtered member
+        // case iterates over the outputs and requires an input for each.
         unsafe {
             keys.set_len(total);
             entries.set_len(total);
@@ -206,6 +235,11 @@ pub fn plan<'m, 'a>(
             && !symbol.is_undef()
         {
             let defined = file.sym_name(symbol);
+            if parts.iter().any(|part| {
+                matches!(part, Part::Member(position, member) if *position as usize <= *at && member.contains(defined))
+            }) {
+                return true;
+            }
             return names.iter().any(|&(position, name, kind, _)| {
                 kind == Insertion::Lazy && position as usize <= *at && name == defined
             });
@@ -272,6 +306,13 @@ pub fn plan<'m, 'a>(
             Part::Names(range, _) => {
                 for (key, &(_, name, _, _)) in keys.iter_mut().zip(&names[range.clone()]) {
                     *key = interned(*key, name);
+                }
+            }
+            Part::Member(_, member) => {
+                for (key, (at, _)) in keys.iter_mut().zip(member.entries()) {
+                    if *key == NONE {
+                        *key = interned(*key, member.name(at));
+                    }
                 }
             }
             Part::Object(_, file) => {

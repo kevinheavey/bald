@@ -473,3 +473,84 @@ fn wide_repeated_names_preserve_first_occurrence_and_sparse_finish_order() {
         }
     }
 }
+
+#[test]
+fn deferred_definitions_keep_original_rows_and_wrapped_names() {
+    use bald_input_types::{InputSymbolId, LazyKind, LazyRowSource, MemberSymbols, MemberUnit, RawInput};
+    use bald_symbol_insertion_names::{Part, deferred::capture, names};
+    for workers in [1, 4] {
+        let pool = ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
+        bald_test_support_par::install(&pool, |par| {
+            let storage = LinkStorage::new();
+            let keys = storage.name_hash().keys();
+            let mut state = resolution(keys, &storage);
+            let mut intern = |name| intern_extra(&mut state.shards, &mut state.globals, keys, name);
+            let foo = intern(b"foo");
+            let external = intern(b"external");
+            let bound = intern(b"__wrap_external");
+            let mut ids = [foo, bound];
+            state.file_globals.push(&mut ids);
+            // The archive index skips the undefined first symbol. Its
+            // definition still needs the second row of the global map.
+            let mut bytes = member();
+            Le::put_at(&mut bytes, 422, 0u16);
+            bytes[444] = 0x1a;
+            Le::put_at(&mut bytes, 446, 1u16);
+            let file = parse_object(par, &storage, "lib.a(member.o)", &bytes).unwrap();
+            let metadata =
+                [file.gsym_meta[0].with_kind(LazyKind::StrongUndef), file.gsym_meta[1].with_kind(LazyKind::StrongDef)];
+            file.gsym_meta = &metadata;
+            state.globals[bound.index()].def =
+                bald_resolve_types::Definition::Section(InputSymbolId::from_usize_unchecked(0, 2));
+            storage.note_ifunc_definition();
+            let source = LazyRowSource::new(&storage, &bytes[416..464], &bytes[464..478], &metadata);
+            let unit = MemberUnit {
+                name: "lib.a(member.o)",
+                archive_name_len: 5,
+                rank: 0,
+                grouped: false.into(),
+                has_deplibs: false,
+                read_until: 0.into(),
+                data: &bytes,
+                symbols: MemberSymbols::deferred(&source),
+            };
+            let raw = [RawInput::Member(&unit)];
+            let mut deferred = capture(par, &Default::default(), &raw);
+            deferred.materialize_for_link(par, &storage, &[], &[file], &state);
+            let [Part::Member(0, definitions)] = deferred.parts.as_slice() else { panic!("expected deferred member") };
+            assert!(definitions.contains(b"external"));
+            assert!(!definitions.contains(b"foo"));
+            assert!(deferred.names.is_empty());
+            let eager = names(par, &Default::default(), &raw);
+            let selected = [(0, &*file)];
+            let mapped = [&*file];
+            for (files, wrap, first) in [
+                (None, vec![], external),
+                (Some(&mapped[..]), vec![], bound),
+                (Some(&mapped[..]), vec!["external".to_owned()], external),
+            ] {
+                for members in [&selected[..0], &selected[..]] {
+                    for parallel in [false, true] {
+                        let ranks = |plan| {
+                            bald_symbol_insertion::plan(
+                                par,
+                                &state,
+                                (files, &wrap),
+                                std::iter::empty(),
+                                plan,
+                                members,
+                                std::iter::empty(),
+                            )
+                            .replay(par, parallel)
+                            .finish(par, &state)
+                        };
+                        let actual = ranks(&deferred);
+                        assert_eq!(actual, ranks(&eager));
+                        assert_eq!(actual[first.index()], 0);
+                        assert_ne!(actual[foo.index()], 0);
+                    }
+                }
+            }
+        });
+    }
+}

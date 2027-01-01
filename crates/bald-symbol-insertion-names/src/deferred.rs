@@ -115,7 +115,7 @@ impl<'a> Insertions<'a> {
             .collect();
         self.append(par, batches);
         self.parts.sort_by_key(|part| match part {
-            Part::Object(position, _) => *position,
+            Part::Member(position, _) | Part::Object(position, _) => *position,
             Part::Names(range, _) => self.names[range.start].0,
         });
     }
@@ -147,6 +147,9 @@ fn defines_global_ifunc(
 }
 
 fn symbol_names<'a>(position: u32, symbols: LazyRows<'a>, metadata: &'a [GsymMeta], lazy: bool) -> Batch<'a> {
+    if lazy && let Some(member) = crate::MemberDefinitions::new(symbols, metadata) {
+        return Batch::Member(position, member);
+    }
     let mut names = Vec::with_capacity(symbols.len());
     for (index, symbol) in symbols.iter().enumerate() {
         let (name, undefined, weak) = match symbol {

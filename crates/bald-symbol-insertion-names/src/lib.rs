@@ -46,8 +46,8 @@ pub fn kind(undefined: bool, weak: bool) -> Insertion {
 pub type Name<'a> = (u32, &'a [u8], Insertion, Option<&'a GsymMeta>);
 
 /// The names lld inserts, in input order. An input object's names are its
-/// own global symbols, which resolution maps to globals already: those stay
-/// unmaterialized (`Part::Object`) until `plan` reads their globals.
+/// own globals. Both these and deferred member definitions can use the
+/// global ids assigned by resolution while retaining the original order.
 #[derive(Default)]
 pub struct Insertions<'a> {
     pub names: Vec<Name<'a>>,
@@ -55,8 +55,54 @@ pub struct Insertions<'a> {
     deferred: Vec<deferred::Source<'a>>,
 }
 
+/// The definitions an archive member inserts while still lazy. A deferred
+/// source has the symbol kinds, lengths and name hashes in its metadata.
+/// Retain the original row numbers, since loaded members already have the
+/// global ids for those rows. Fetch spellings only for name-dependent cases.
+#[derive(Clone, Copy)]
+pub struct MemberDefinitions<'a> {
+    source: &'a bald_input_types::LazyRowSource<'a>,
+    rows: &'a [GsymMeta],
+    count: u32,
+}
+
+impl<'a> MemberDefinitions<'a> {
+    fn new(symbols: bald_input_types::LazyRows<'a>, rows: &'a [GsymMeta]) -> Option<Self> {
+        let bald_input_types::LazyRows::Deferred(source) = symbols else { return None };
+        // Keep splitting large members into bounded parallel jobs.
+        if rows.len() != symbols.len() || rows.len() > NAMES_PER_PART {
+            return None;
+        }
+        let mut count = 0;
+        for row in rows {
+            count += u32::from(row.lazy_kind()?.is_definition());
+        }
+        Some(Self { source, rows, count })
+    }
+
+    pub fn entries(&self) -> impl Iterator<Item = (usize, &'a GsymMeta)> {
+        self.rows
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| row.lazy_kind().is_some_and(bald_input_types::LazyKind::is_definition))
+    }
+
+    pub fn metadata(&self) -> &'a [GsymMeta] {
+        self.rows
+    }
+
+    pub fn contains(&self, name: &[u8]) -> bool {
+        self.source.definitions(|len| len == name.len()).any(|spelling| spelling == name)
+    }
+
+    pub fn name(&self, index: usize) -> &'a [u8] {
+        bald_input_types::LazyRows::Deferred(self.source).rows()[index].name()
+    }
+}
+
 #[derive(Clone)]
 pub enum Part<'a> {
+    Member(u32, MemberDefinitions<'a>),
     /// A run of `Insertions::names`, and the address of the metadata rows
     /// their `GsymMeta`s point into when they are one member's (else 0).
     Names(std::ops::Range<usize>, usize),
@@ -71,6 +117,7 @@ pub const NAMES_PER_PART: usize = 1 << 13;
 impl<'a> Part<'a> {
     pub fn len(&self) -> usize {
         match self {
+            Part::Member(_, member) => member.count as usize,
             Part::Names(range, _) => range.len(),
             Part::Object(_, file) => file.symbols.len() - file.first_global,
         }
@@ -200,6 +247,7 @@ fn dso_names<'a>(par: &bald_par::Par, position: u32, dso: &bald_dynamic::SharedO
 }
 
 enum Batch<'a> {
+    Member(u32, MemberDefinitions<'a>),
     Object(u32, FileRef<'a>),
     Archive(u32, Names<'a>),
     Rows(Vec<Name<'a>>, usize),
@@ -228,6 +276,11 @@ impl<'a> Insertions<'a> {
                 runs.push(run);
             };
             match batch {
+                Batch::Member(position, member) => {
+                    if member.count != 0 {
+                        self.parts.push(Part::Member(*position, *member));
+                    }
+                }
                 Batch::Object(position, file) => {
                     if file.symbols.len() > file.first_global {
                         self.parts.push(Part::Object(*position, file));
