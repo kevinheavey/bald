@@ -359,7 +359,7 @@ mod tests {
                 let bytes = encode(&rows, addends, 0);
                 let expected_max = rows.iter().map(|r| r.1).max().unwrap_or(0);
                 for compact in [false, true] {
-                    if compact && matches!(shape, "long" | "wide") {
+                    if compact && (matches!(shape, "long" | "wide") || shape == "unsigned" && count > 1024) {
                         continue;
                     }
                     let mut full = vec![MaybeUninit::uninit(); if compact { 0 } else { count }];
@@ -598,9 +598,26 @@ mod tests {
     }
 
     #[test]
+    fn a_late_wide_row_preserves_the_full_table_and_error_checks() {
+        for wide in [(1 << 22, 4, 2, 0), (12, 1 << 16, 2, -4), (12, 4, 1 << 10, 0), (12, 4, 2, -32769)] {
+            let rows = [(0, 3, 5, 0), (8, 1, 0, 0), wide, (4, 10, 8, 7)];
+            let mut bytes = encode(&rows, true, 0);
+            let mut compact = Vec::new();
+            let table = CrelTable::parse(&bytes).unwrap();
+            assert!(matches!(table.compact_vec(&mut compact).unwrap(), CompactDecode::NeedsFull));
+            assert!(compact.is_empty());
+            let mut full = Vec::new();
+            table.full_vec(&mut full).unwrap();
+            assert_eq!(full.iter().copied().map(fields).collect::<Vec<_>>(), rows);
+            bytes.pop();
+            assert!(decode(&bytes).is_err());
+        }
+    }
+
+    #[test]
     fn compact_decode_preserves_full_fields_and_requires_full_fallback() {
         for rows in
-            [vec![], vec![(0, (1 << 20) - 1, (1 << 12) - 1, i32::MIN as i64), (u32::MAX as u64, 0, 0, i32::MAX as i64)]]
+            [vec![], vec![(0, (1 << 16) - 1, (1 << 10) - 1, i16::MIN as i64), ((1 << 22) - 1, 0, 0, i16::MAX as i64)]]
         {
             let bytes = encode(&rows, true, 0);
             let mut compact = vec![MaybeUninit::uninit(); rows.len()];
@@ -617,6 +634,11 @@ mod tests {
             assert_eq!(got, rows);
         }
         for row in [
+            (1 << 22, 0, 0, 0),
+            (0, 1 << 16, 0, 0),
+            (0, 0, 1 << 10, 0),
+            (0, 0, 0, i16::MAX as i64 + 1),
+            (0, 0, 0, i16::MIN as i64 - 1),
             (1 << 32, 0, 0, 0),
             (u64::MAX, u32::MAX, u32::MAX, i64::MIN),
             (0, 0, 0, i32::MIN as i64 - 1),

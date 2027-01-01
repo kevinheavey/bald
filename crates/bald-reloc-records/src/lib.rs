@@ -12,41 +12,36 @@ pub fn rela_records(bytes: &[u8]) -> Option<&[Rela]> {
 }
 
 /// Exact for representable fields. Other valid records use full RELA storage.
-/// Twelve bytes: the type takes the low 12 bits of `info` (AArch64's largest,
-/// IRELATIVE, is 1032) and the symbol index the high 20.
-#[repr(C)]
+/// A short relocation keeps both halves of ELF r_info in place. The
+/// spare bits above the relocation kind carry the offset. Those above
+/// the symbol carry a signed addend. Larger records use the full table.
+#[repr(transparent)]
 #[derive(Clone, Copy)]
-pub struct CompactRela {
-    offset: u32,
-    addend: i32,
-    info: u32,
-}
-
-const KIND_BITS: u32 = 12;
-const _: [(); 12] = [(); std::mem::size_of::<CompactRela>()];
-const _: [(); 4] = [(); std::mem::align_of::<CompactRela>()];
+pub struct CompactRela(u64);
 
 impl CompactRela {
+    // From high to low, signed addend (16), symbol (16), offset (22), type (10).
+    const INFO: u64 = 0x0000_ffff_0000_03ff;
+
     #[inline(always)]
     pub fn encode(record: Rela) -> Option<Self> {
-        let kind = record.r_info as u32;
-        let symbol = (record.r_info >> 32) as u32;
-        if kind >> KIND_BITS != 0 || symbol >> (32 - KIND_BITS) != 0 {
+        let large_info = record.r_info & !Self::INFO;
+        let large_offset = record.r_offset >> 22;
+        // Bias the i16 range to 0..65536. The unsigned check rejects
+        // both ends of the i64 range, including values that wrap here.
+        let large_addend = (record.r_addend.wrapping_add(1 << 15) as u64) >> 16;
+        if large_info | large_offset | large_addend != 0 {
             return None;
         }
-        Some(Self {
-            offset: u32::try_from(record.r_offset).ok()?,
-            addend: i32::try_from(record.r_addend).ok()?,
-            info: symbol << KIND_BITS | kind,
-        })
+        Some(Self(record.r_info | record.r_offset << 10 | (record.r_addend as u64) << 48))
     }
 
     #[inline(always)]
     pub fn decode(self) -> Rela {
         Rela {
-            r_offset: u64::from(self.offset),
-            r_info: (u64::from(self.info >> KIND_BITS) << 32) | u64::from(self.info & ((1 << KIND_BITS) - 1)),
-            r_addend: i64::from(self.addend),
+            r_offset: u64::from((self.0 as u32) >> 10),
+            r_info: self.0 & Self::INFO,
+            r_addend: (self.0 as i64) >> 48,
         }
     }
 }
@@ -99,7 +94,7 @@ impl<'a> Relocations<'a> {
     {
         let ordered = match self {
             Self::Full(rows) => rows.is_sorted_by_key(|row| row.r_offset),
-            Self::Compact(rows) => rows.is_sorted_by_key(|row| row.offset),
+            Self::Compact(rows) => rows.is_sorted_by_key(|row| row.decode().r_offset),
         };
         if ordered {
             return self;

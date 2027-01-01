@@ -213,8 +213,8 @@ AdrSecond	aarch64-got-relax	src/lib.rs	index.checked_sub(1)?	index.checked_sub(0
 AdrZero	aarch64-got-relax	src/lib.rs	(valid && register != 31)	(valid && register != 30)	some none	some (some (true, 31))	GotPairs	adr_pair_exact
 AdrLocal	aarch64-got-relax	src/lib.rs	None => !symbol.is_undef()	None => symbol.is_undef()	[some true, some false]	[some false, some true]	GotPairs	relaxed_exact
 AdrAdd	aarch64-got-relax	src/lib.rs	((address as u32 & 0xfff) << 10)	((address as u32 & 0xfff) << 11)	some 2433273955	some 2433851491	GotPairs	add_replacing_exact
-CompactKind	reloc-records	src/lib.rs	kind >> KIND_BITS != 0 ||	kind >> KIND_BITS > 1 ||	some false	some true	RelocViews	encode_exact
-CompactSymbol	reloc-records	src/lib.rs	u64::from(self.info >> KIND_BITS) << 32	u64::from(self.info >> KIND_BITS) << 16	some (8, 4294967303, -4)	some (8, 65543, -4)	RelocViews	decode_exact
+CompactKind	reloc-records	src/lib.rs	record.r_info & !Self::INFO;	record.r_info & !(Self::INFO | (1 << 10));	some false	some true	RelocViews	encode_exact
+CompactSymbol	reloc-records	src/lib.rs	r_info: self.0 & Self::INFO,	r_info: self.0 & 0x3ff,	some (8, 4294967303, -4)	some (8, 7, -4)	RelocViews	decode_exact
 RelocBack	reloc-records	src/iter.rs	Self::Compact(rows) => rows.next_back()	Self::Compact(rows) => rows.next()	some 8	some 0	RelocViews	next_back_exact
 DelAdjacent	layout-placement	src/lib.rs	if start < end {	if start <= end {	true	false	DelTable	try_with_sorted_exact
 LAY1	layout-placement	src/lib.rs	u64::from(start) - u64::from(self.cum[k - 1])	u64::from(start) - u64::from(self.cum[k])	some 8	some 4	DelTable	remap_boundary_exact

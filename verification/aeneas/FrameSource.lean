@@ -34,17 +34,8 @@ private theorem usize_get {T : Type} (s : Slice T) (i : Std.Usize) :
   simp [core.slice.Slice.get,core.slice.index.Usize.get]
 
 theorem decoded (c : bald_reloc_records.CompactRela) : ∃ r, c.decode = ok r := by
-  unfold bald_reloc_records.CompactRela.decode bald_reloc_records.KIND_BITS
-  obtain ⟨w,sub,sub',_⟩ := Straight.minus32 ⟨(1#u32 : Std.U32).bv <<< 12⟩ 1#u32 (by decide)
-  have wrap : Std.U32.wrapping_shl 1#u32 12#u32 = ⟨(1#u32 : Std.U32).bv <<< 12⟩ := rfl
-  have one : (1#u32 : Std.U32) <<< 12#u32 = ok ⟨(1#u32 : Std.U32).bv <<< 12⟩ := Straight.shlBy _ _ (by decide)
-  have down : c.info >>> 12#u32 = ok ⟨c.info.bv >>> 12⟩ := Straight.shrBy _ _ (by decide)
-  have up (x : Std.U64) : x <<< 32#i32 = ok ⟨x.bv <<< 32⟩ := Straight.shl x 32#i32 (by decide)
-  have all := And.intro one wrap
-  have minus := And.intro sub sub'
-  have steps := And.intro (And.intro all minus) (And.intro down up)
-  simp only [lift,steps,bind_ok]
-  exact ⟨_,rfl⟩
+  exact ⟨⟨⟨((c.bv.setWidth 32) >>> 10).setWidth 64⟩,⟨c.bv &&& bald_reloc_records.CompactRela.INFO.bv⟩,
+    ⟨c.bv.sshiftRight 48⟩⟩,by straight [bald_reloc_records.CompactRela.decode]⟩
 
 /-- The relocation that a compact row stands for. -/
 noncomputable def full (c : bald_reloc_records.CompactRela) : bald_elf_abi.Rela := (decoded c).choose

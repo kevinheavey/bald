@@ -16,9 +16,13 @@ fn main() {
             state ^= state >> 7;
             state ^= state << 17;
             Rela {
-                r_offset: if mode == "wide" { state } else { u64::from(state as u32) },
-                r_info: state.rotate_left(17),
-                r_addend: if mode == "wide" { state as i64 } else { i64::from(state as i32) },
+                r_offset: if mode == "wide" { state } else { state & ((1 << 22) - 1) },
+                r_info: if mode == "wide" {
+                    state.rotate_left(17)
+                } else {
+                    state.rotate_left(17) & 0x0000_ffff_0000_03ff
+                },
+                r_addend: if mode == "wide" { state as i64 } else { i64::from(state as i16) },
             }
         })
         .collect();

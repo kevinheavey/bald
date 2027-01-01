@@ -92,11 +92,8 @@ def Reads : bald_reloc_records.Relocations → List bald_elf_abi.Rela → Prop
   | .Compact rows,rs => Rows bald_reloc_records.CompactRela.Insts.Bald_gc_section_scanRow rows.val rs
 
 private theorem decode_total (r : bald_reloc_records.CompactRela) : ∃ x, bald_reloc_records.CompactRela.decode r = ok x := by
-  obtain ⟨i,one⟩ : ∃ i, r.info >>> 12#u32 = ok i := ⟨_,Straight.shrBy r.info 12#u32 (by decide)⟩
-  obtain ⟨j,two⟩ : ∃ j, core.convert.num.FromU64U32.from i <<< 32#i32 = ok j := ⟨_,Straight.shl (core.convert.num.FromU64U32.from i) 32#i32 (by decide)⟩
-  have three : (1#u32 <<< 12#u32 : Result Std.U32) = ok 4096#u32 := by rw [Straight.shlBy _ _ (by decide)]; rfl
-  have four : (4096#u32 - 1#u32 : Result Std.U32) = ok 4095#u32 := by rw [Straight.sub _ _ (by decide)]; rfl
-  exact ⟨_,by simp only [bald_reloc_records.CompactRela.decode,bald_reloc_records.KIND_BITS,one,two,three,four,lift,bind_ok]; rfl⟩
+  exact ⟨⟨⟨((r.bv.setWidth 32) >>> 10).setWidth 64⟩,⟨r.bv &&& bald_reloc_records.CompactRela.INFO.bv⟩,
+    ⟨r.bv.sshiftRight 48⟩⟩,by straight [bald_reloc_records.CompactRela.decode]⟩
 
 theorem reads (table : bald_reloc_records.Relocations) : ∃ rs, Reads table rs := by
   have all {R : Type} (row : Row R) (total : ∀ x, ∃ r, row.rela x = ok r) (rows : List R) : ∃ rs, Rows row rows rs := by

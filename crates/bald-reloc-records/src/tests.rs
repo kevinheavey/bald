@@ -44,10 +44,10 @@ fn compact_reference_rejects_out_of_bounds() {
 
 #[test]
 fn exact_encoding_boundaries_and_full_width_rejections() {
-    for offset in [0, 1, u32::MAX as u64] {
-        for symbol in [0, 1, (1 << 20) - 1] {
-            for kind in [0, 1, (1 << 12) - 1] {
-                for addend in [i32::MIN as i64, -1, 0, i32::MAX as i64] {
+    for offset in [0, 1, (1 << 22) - 1] {
+        for symbol in [0, 1, (1 << 16) - 1] {
+            for kind in [0, 1, (1 << 10) - 1] {
+                for addend in [i16::MIN as i64, -1, 0, i16::MAX as i64] {
                     let row = Rela { r_offset: offset, r_info: (symbol << 32) | kind, r_addend: addend };
                     assert_eq!(fields(CompactRela::encode(row).unwrap().decode()), fields(row));
                 }
@@ -56,6 +56,9 @@ fn exact_encoding_boundaries_and_full_width_rejections() {
     }
     let base = Rela { r_offset: 0, r_info: 0, r_addend: 0 };
     for row in [
+        Rela { r_offset: 1 << 22, ..base },
+        Rela { r_addend: i16::MAX as i64 + 1, ..base },
+        Rela { r_addend: i16::MIN as i64 - 1, ..base },
         Rela { r_offset: 1 << 32, ..base },
         Rela { r_offset: u64::MAX, ..base },
         Rela { r_addend: i32::MAX as i64 + 1, ..base },
@@ -65,7 +68,7 @@ fn exact_encoding_boundaries_and_full_width_rejections() {
     ] {
         assert!(CompactRela::encode(row).is_none());
     }
-    for r_info in [1 << 52, 1 << 12, u64::MAX] {
+    for r_info in [1 << 48, 1 << 10, 1 << 52, 1 << 12, u64::MAX] {
         assert!(CompactRela::encode(Rela { r_info, ..base }).is_none());
     }
 }
@@ -114,12 +117,16 @@ fn materialized_tables_preserve_fields_and_own_their_storage() {
                     state ^= state >> 7;
                     state ^= state << 17;
                     Rela {
-                        r_offset: if wide { state } else { u64::from(state as u32) },
-                        r_info: state.rotate_left(17) & 0x000f_ffff_0000_0fff,
+                        r_offset: if wide { state } else { state & ((1 << 22) - 1) },
+                        r_info: if wide {
+                            state.rotate_left(17)
+                        } else {
+                            state.rotate_left(17) & 0x0000_ffff_0000_03ff
+                        },
                         r_addend: if wide {
                             if i.is_multiple_of(2) { i64::MIN } else { i64::MAX }
                         } else {
-                            i64::from(state as i32)
+                            i64::from(state as i16)
                         },
                     }
                 })
@@ -143,5 +150,28 @@ fn materialized_tables_preserve_fields_and_own_their_storage() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn the_compact_word_packs_only_its_declared_fields() {
+    assert_eq!(std::mem::size_of::<CompactRela>(), 8);
+    let base = Rela { r_offset: 0, r_info: 0, r_addend: 0 };
+    for shift in 0..64 {
+        let bit = 1u64 << shift;
+        for (row, fits) in [
+            (Rela { r_offset: bit, ..base }, shift < 22),
+            (Rela { r_info: bit, ..base }, shift < 10 || (32..48).contains(&shift)),
+            (Rela { r_addend: bit as i64, ..base }, shift < 15),
+            (Rela { r_addend: (bit as i64).wrapping_neg(), ..base }, shift <= 15),
+        ] {
+            let encoded = CompactRela::encode(row);
+            assert_eq!(encoded.is_some(), fits);
+            if let Some(word) = encoded {
+                assert_eq!(fields(word.decode()), fields(row));
+            }
+        }
+        let row = CompactRela(bit).decode();
+        assert_eq!(CompactRela::encode(row).unwrap().0, bit);
     }
 }

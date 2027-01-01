@@ -207,18 +207,8 @@ theorem scan_exact (x : X86) (c : Std.U8) (s : Site) (text : X86Section) (out : 
     X86.Insts.Bald_reloc_scan_loopRelocScanU8.scan x c s text out = (do let (r,b) ← X86.site x c s text out; ok (r,x,text,b)) := rfl
 
 theorem decoded (r : CompactRela) : ∃ x, CompactRela.decode r = ok x := by
-  unfold CompactRela.decode
-  simp only [KIND_BITS]
-  first
-  | rw [Straight.shrBy _ _ (by decide),Straight.shlBy _ _ (by decide)]
-    simp only [lift,bind_ok,bind_tc_ok]
-    rw [Straight.shl _ _ (by decide)]
-    simp only [bind_ok,bind_tc_ok]
-    rw [Straight.sub _ _ (by decide)]
-    simp only [bind_ok,bind_tc_ok]
-    exact ⟨_,rfl⟩
-  | simp only [lift,bind_ok,bind_tc_ok]
-    exact ⟨_,rfl⟩
+  exact ⟨⟨⟨((r.bv.setWidth 32) >>> 10).setWidth 64⟩,⟨r.bv &&& CompactRela.INFO.bv⟩,
+    ⟨r.bv.sshiftRight 48⟩⟩,by straight [CompactRela.decode]⟩
 
 theorem read (rows : Relocations) (i : Std.Usize) (lt : i.val < count rows) :
     ∃ r, Relocations.get rows i = ok (some r) ∧ ∀ s, ∃ s', Relocations.at_with_scratch rows i s = ok (r,s') := by

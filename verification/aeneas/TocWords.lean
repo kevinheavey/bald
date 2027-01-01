@@ -143,7 +143,12 @@ theorem write_exact {A : Type} {abi : bald_elf_ppc64.Abi A} {big : Bool} (fields
   exact congrArg ok put
 
 def native (r : Rela) : Row := wide r.r_offset r.r_info r.r_addend
-def compact (r : bald_reloc_records.CompactRela) : Row := packed r.offset r.info r.addend
+theorem decoded (c : bald_reloc_records.CompactRela) :
+    bald_reloc_records.CompactRela.decode c = ok ⟨⟨((c.bv.setWidth 32) >>> 10).setWidth 64⟩,
+      ⟨c.bv &&& RelocWord.mask⟩, ⟨c.bv.sshiftRight 48⟩⟩ := by
+  straight [bald_reloc_records.CompactRela.decode, bald_reloc_records.CompactRela.INFO, RelocWord.mask]
+
+def compact (r : bald_reloc_records.CompactRela) : Row := packed r
 
 def row : Rows → Nat → Option Row
   | .Full rows, i => rows.val[i]?.map native
@@ -163,13 +168,7 @@ theorem kind_exact (r : Rela) : ∃ v, bald_elf_abi.Rela.rtype r = ok v ∧ v.va
 
 theorem decode_exact (c : bald_reloc_records.CompactRela) :
     ∃ r, bald_reloc_records.CompactRela.decode c = ok r ∧ native r = compact c := by
-  obtain ⟨h,u,high,whigh,up,wup,v⟩ := unpack c.info
-  have bits : bald_reloc_records.KIND_BITS = 12#u32 := by simp [bald_reloc_records.KIND_BITS]
-  unfold bald_reloc_records.CompactRela.decode
-  simp only [bits,one,wone,mask,wmask,high,whigh,lift,bind_ok,up,wup]
-  refine ⟨_,rfl,?_⟩
-  simp only [native,compact,wide,packed,v,Row.mk.injEq]
-  refine ⟨by simp,by omega,by omega,by simp⟩
+  exact ⟨_,decoded c,rfl⟩
 
 theorem get_exact (rows : Rows) (i : Std.Usize) :
     ∃ o, bald_reloc_records.Relocations.get rows i = ok o ∧ o.map native = row rows i.val := by

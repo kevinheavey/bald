@@ -277,7 +277,15 @@ mod tests {
             check(rows, &bytes, false);
             bytes[1] = 0;
             check([record(1), record(9), record(21)], &bytes, false);
-            check([record(1), record(9), record(u64::from(u32::MAX))], &bytes, false);
+            check([record(1), record(9), record((1 << 22) - 1)], &bytes, false);
+            let wide = [record(1), record(9), record(u64::from(u32::MAX))];
+            assert!(CompactRela::encode(wide[2]).is_none());
+            assert_eq!(super::clear_fields(&wide, |r| r, &bytes, &fields), None);
+            let relas = Relocations::Full(&wide);
+            assert_eq!(
+                fingerprint(arch, &bytes, &relas, &fields, &mut Vec::new()),
+                fingerprint(arch, &bytes, &relas, &[], &mut Vec::new())
+            );
             bytes.fill(0);
             let overlap = [record(5), record(4), record(7)];
             check(overlap, &bytes, true);

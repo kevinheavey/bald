@@ -247,11 +247,8 @@ structure bald_input_origin.Origin where
 @[rust_type "bald_input_relocations::lazy::LazyRelocations"]
 abbrev bald_input_relocations.lazy.LazyRelocations := Foreign.LazyRelocations
 
-@[rust_type "bald_reloc_records::CompactRela"]
-structure bald_reloc_records.CompactRela where
-  offset : Std.U32
-  addend : Std.I32
-  info : Std.U32
+@[reducible, rust_type "bald_reloc_records::CompactRela"]
+def bald_reloc_records.CompactRela := Std.U64
 
 @[discriminant isize, rust_type "bald_reloc_records::Relocations"]
 inductive bald_reloc_records.Relocations where

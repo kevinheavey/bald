@@ -14,24 +14,19 @@ structure Table (t : bald_reloc_records.Relocations) (rs : List bald_elf_abi.Rel
     | .Full rows => rows.val = rs
     | .Compact rows => List.Forall₂ (fun x y => x.decode = ok y) rows.val rs
 
-theorem decoded {x : bald_reloc_records.CompactRela} {y : bald_elf_abi.Rela} (h : x.decode = ok y) : y.r_offset.val = x.offset.val := by
-  unfold bald_reloc_records.CompactRela.decode at h
-  have bits : (bald_reloc_records.KIND_BITS).val = 12 := by simp [bald_reloc_records.KIND_BITS]
-  have k : (bald_reloc_records.KIND_BITS).val < 32 := by rw [bits]; decide
-  obtain ⟨w,sub,sub',_⟩ := Straight.minus32 ⟨(1#u32 : Std.U32).bv <<< (bald_reloc_records.KIND_BITS).val⟩ 1#u32 (by
-    simp [bald_reloc_records.KIND_BITS]; decide)
-  have wrap : Std.U32.wrapping_shl 1#u32 bald_reloc_records.KIND_BITS =
-      ⟨(1#u32 : Std.U32).bv <<< (bald_reloc_records.KIND_BITS).val⟩ :=
-    (UScalar.eq_equiv_bv_eq _ _).mpr (congrArg (1#u32 : Std.U32).bv.shiftLeft (Nat.mod_eq_of_lt k))
-  have one : (1#u32 : Std.U32) <<< bald_reloc_records.KIND_BITS =
-      ok ⟨(1#u32 : Std.U32).bv <<< (bald_reloc_records.KIND_BITS).val⟩ := Straight.shlBy _ _ k
-  have down : x.info >>> bald_reloc_records.KIND_BITS = ok ⟨x.info.bv >>> (bald_reloc_records.KIND_BITS).val⟩ :=
-    Straight.shrBy _ _ k
-  have up (x : Std.U64) : x <<< 32#i32 = ok ⟨x.bv <<< 32⟩ := Straight.shl x 32#i32 (by decide)
-  have all := And.intro (And.intro one wrap) (And.intro down (And.intro up (And.intro sub sub')))
-  simp only [lift,all,bind_ok,ok.injEq] at h
-  subst h
-  simp
+def position (c : bald_reloc_records.CompactRela) : Std.U64 :=
+  ⟨((c.bv.setWidth 32) >>> 10).setWidth 64⟩
+
+theorem decoded (c : bald_reloc_records.CompactRela) :
+    c.decode = ok ⟨position c,⟨c.bv &&& bald_reloc_records.CompactRela.INFO.bv⟩,⟨c.bv.sshiftRight 48⟩⟩ := by
+  straight [bald_reloc_records.CompactRela.decode,position]
+
+theorem decoded_offset {x : bald_reloc_records.CompactRela} {y : bald_elf_abi.Rela} (h : x.decode = ok y) :
+    y.r_offset.val = (position x).val := by
+  rw [decoded] at h
+  simp only [ok.injEq] at h
+  subst y
+  rfl
 
 theorem forall_at {α β : Type} {R : α → β → Prop} {xs : List α} {ys : List β} (h : List.Forall₂ R xs ys) (i : Nat) (a : i < xs.length) (b : i < ys.length) :
     R xs[i] ys[i] := by
@@ -596,12 +591,16 @@ theorem in_order {t : bald_reloc_records.Relocations} {rs : List bald_elf_abi.Re
   | Compact xs =>
     have rows : List.Forall₂ (fun x y => x.decode = ok y) xs.val rs := rows
     obtain ⟨b,run,yes⟩ := core.slice.Slice.is_sorted_by_key.pairwise
-      bald_reloc_records.Relocations.in_offset_order.closure_1.Insts.CoreOpsFunctionFnMutTupleShared0CompactRelaU32 core.cmp.PartialOrdU32 xs () (·.offset)
-      (fun a b => a.val ≤ b.val) (fun _ => rfl) (fun a b => by simp [core.cmp.impls.PartialOrdU32.le]) (fun _ _ _ => Nat.le_trans)
+      bald_reloc_records.Relocations.in_offset_order.closure_1.Insts.CoreOpsFunctionFnMutTupleShared0CompactRelaU64 core.cmp.PartialOrdU64 xs () position
+      (fun a b => a.val ≤ b.val)
+      (fun x => by
+        simp only [bald_reloc_records.Relocations.in_offset_order.closure_1.Insts.CoreOpsFunctionFnMutTupleShared0CompactRelaU64.call_mut,
+          decoded,bind_ok])
+      (fun a b => by simp [core.cmp.impls.PartialOrdU64.le]) (fun _ _ _ => Nat.le_trans)
     have len := rows.length_eq
     have : b = true := yes.mpr (List.pairwise_iff_getElem.mpr fun i j hi hj lt => by
-      have a := decoded (forall_at rows i hi (by omega))
-      have b := decoded (forall_at rows j hj (by omega))
+      have a := decoded_offset (forall_at rows i hi (by omega))
+      have b := decoded_offset (forall_at rows j hj (by omega))
       rw [← a,← b]
       exact List.pairwise_iff_getElem.mp sorted i j _ _ lt)
     simp only [run,this,bind_ok,ite_true]

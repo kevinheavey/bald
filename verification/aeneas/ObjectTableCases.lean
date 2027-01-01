@@ -227,14 +227,14 @@ def CrelFar := crel [12#u8,132#u8,128#u8,128#u8,128#u8,128#u8,1#u8,5#u8] 1#usize
 def CrelTight := crel [8#u8,0#u8] 1#usize
 
 def packed (info : Std.U64) : Option (Option Nat) :=
-  value (bald_reloc_records.CompactRela.encode ⟨4294967295#u64,info,(-1)#i64⟩ >>= fun
+  value (bald_reloc_records.CompactRela.encode ⟨4194303#u64,info,(-1)#i64⟩ >>= fun
     | some c => do
       let x ← bald_reloc_records.CompactRela.decode c
       ok (some x.r_info.val)
     | none => ok none)
 
 /-- The largest type and symbol that fit, and the next symbol. -/
-def CrelPacked := [packed 4503595332407295#u64,packed 4503599627370496#u64]
+def CrelPacked := [packed 281470681744383#u64,packed 281474976710656#u64]
 
 /-- The four bytes at offset 1 are the addend -2, and a type without a field has none. -/
 def Implicit : Option (List Int) :=

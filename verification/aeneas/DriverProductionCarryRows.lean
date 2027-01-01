@@ -12,7 +12,7 @@ def across {α β : Type} (f : α → β) (s : Slice α) : Slice β :=
   .from (s.val.map f) (by rw [List.length_map]; exact s.property)
 
 def compact (x : CompactRela) : bald_output_apply_types.bald_reloc_records.CompactRela :=
-  ⟨x.offset,x.addend,x.info⟩
+  x
 
 def table : Relocations → bald_output_apply_types.bald_reloc_records.Relocations
   | .Full s => .Full (across rela s)
@@ -82,8 +82,8 @@ theorem decode_across (x : CompactRela) :
   have h := decode x
   unfold CompactRela.decode at h
   unfold bald_output_apply_types.bald_reloc_records.CompactRela.decode
-  simp only [compact,bald_output_apply_types.bald_reloc_records.KIND_BITS]
-  unfold bald_reloc_records.KIND_BITS at h
+  simp only [compact,bald_output_apply_types.bald_reloc_records.CompactRela.INFO]
+  unfold bald_reloc_records.CompactRela.INFO at h
   generalize expand x = r at h ⊢
   repeat' (peel h with v step; refine (Straight.pass step _).trans ?_)
   cases same h

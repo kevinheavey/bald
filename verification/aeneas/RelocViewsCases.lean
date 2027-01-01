@@ -1,6 +1,6 @@
 import RelocRecords
 
-/-! Records with a type at and past the 12-bit limit, and both ends of a compact table. -/
+/-! Records with a type at and past the 10-bit limit, and both ends of a compact table. -/
 open Aeneas Aeneas.Std Result bald_reloc_records
 namespace RelocViewsCases
 
@@ -9,8 +9,8 @@ def compact (info : Std.U64) : Option (Option CompactRela) :=
   | .ok o => some o
   | _ => none
 
-/-- Type 0x1000 does not fit. -/
-def CompactKind := (compact 0x100001000#u64).map Option.isSome
+/-- Type 0x400 does not fit. -/
+def CompactKind := (compact 0x100000400#u64).map Option.isSome
 
 /-- Symbol 1, type 7. -/
 def CompactSymbol := match compact 0x100000007#u64 with
@@ -19,7 +19,7 @@ def CompactSymbol := match compact 0x100000007#u64 with
     | _ => none
   | _ => none
 
-def table : Relocations := .Compact (.from [⟨0#u32,0#i32,1#u32⟩,⟨4#u32,0#i32,2#u32⟩,⟨8#u32,0#i32,3#u32⟩] (by simp; scalar_tac))
+def table : Relocations := .Compact (.from [1#u64,4098#u64,8195#u64] (by simp; scalar_tac))
 
 /-- The offset of the last record. -/
 def RelocBack := match (Relocations.iter table).match with

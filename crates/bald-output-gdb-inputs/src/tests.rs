@@ -10,7 +10,7 @@ fn fields(row: Rela) -> (u64, u64, i64) {
 fn lookup_preserves_first_matches_gaps_and_duplicates_in_both_representations() {
     for n in [0, 1, 2, 7, 17, 1024] {
         let mut rows: Vec<_> =
-            (0..n).map(|i| Rela { r_offset: i as u64 / 3 * 7, r_info: i as u64 + 1, r_addend: -(i as i64) }).collect();
+            (0..n).map(|i| Rela { r_offset: i as u64 / 3 * 7, r_info: i as u64, r_addend: -(i as i64) }).collect();
         for reverse in [false, true] {
             if reverse {
                 rows.reverse();

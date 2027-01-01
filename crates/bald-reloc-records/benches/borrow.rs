@@ -23,8 +23,8 @@ fn main() {
     let full: Vec<_> = (0..count)
         .map(|i| Rela {
             r_offset: i as u64 * 8,
-            r_info: ((i as u64 * 13) << 32) | (i as u64 % 1024),
-            r_addend: (i as i64 - 32768) * 19,
+            r_info: (((i as u64 * 13) & 0xffff) << 32) | (i as u64 % 1024),
+            r_addend: i as i64 - 32768,
         })
         .collect();
     let mut bytes = vec![0u8; 2];

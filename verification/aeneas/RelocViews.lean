@@ -2,7 +2,7 @@ import Straight
 import RelocFields
 import RelocRecords
 
-/-! Relocation tables are full 24-byte records or compact 12-byte ones. Both show the same numbers. -/
+/-! Relocation tables are full 24-byte records or compact 8-byte ones. Both show the same numbers. -/
 open Aeneas Aeneas.Std Result bald_reloc_records RelocFields
 namespace RelocViews
 set_option linter.unusedSimpArgs false
@@ -10,83 +10,62 @@ set_option linter.unusedSimpArgs false
 abbrev Rela := bald_elf_abi.Rela
 
 def native (r : Rela) : Row := wide r.r_offset r.r_info r.r_addend
-def compact (c : CompactRela) : Row := packed c.offset c.info c.addend
+def compact (c : CompactRela) : Row := packed c
 
 theorem native_inj {a b : Rela} (h : native a = native b) : a = b := by
   obtain ⟨x,y,z⟩ := wide_inj h
   cases a; cases b; simp_all
 
-theorem bits : KIND_BITS = 12#u32 := by simp [KIND_BITS]
+theorem decoded (c : CompactRela) :
+    CompactRela.decode c = ok ⟨⟨((c.bv.setWidth 32) >>> 10).setWidth 64⟩,
+      ⟨c.bv &&& RelocWord.mask⟩, ⟨c.bv.sshiftRight 48⟩⟩ := by
+  straight [CompactRela.decode, CompactRela.INFO, RelocWord.mask]
+
+theorem encoding (r : bald_elf_abi.Rela) :
+    CompactRela.encode r =
+    if r.r_info &&& ~~~CompactRela.INFO ||| (⟨r.r_offset.bv >>> 22⟩ : Std.U64) |||
+        (⟨(r.r_addend.bv + 32768#64) >>> 16⟩ : Std.U64) != 0#u64 then ok none
+    else ok (some (r.r_info ||| (⟨r.r_offset.bv <<< 10⟩ : Std.U64) ||| (⟨r.r_addend.bv <<< 48⟩ : Std.U64))) := by
+  have cast (x : Std.I64) : (IScalar.hcast .U64 x).bv = x.bv := BitVec.signExtend_eq x.bv
+  straight [CompactRela.encode, cast]
 
 theorem decode_exact (c : CompactRela) : ∃ r, CompactRela.decode c = ok r ∧ native r = compact c := by
-  obtain ⟨h,u,high,whigh,up,wup,v⟩ := unpack c.info
-  unfold CompactRela.decode
-  simp only [bits,one,wone,mask,wmask,high,whigh,lift,bind_ok,up,wup]
-  refine ⟨_,rfl,?_⟩
-  simp only [native,compact,wide,packed,v,Row.mk.injEq]
-  refine ⟨by simp,by omega,by omega,by simp⟩
+  exact ⟨_,decoded c,rfl⟩
 
-/-- The records that have a compact form: 32-bit offsets and addends, 20-bit symbols and 12-bit types. -/
-def Fits (r : Row) : Prop := r.offset < 2 ^ 32 ∧ r.sym < 2 ^ 20 ∧ r.kind < 2 ^ 12 ∧ -2 ^ 31 ≤ r.addend ∧ r.addend < 2 ^ 31
+/-- The ranges of the four fields in one word. -/
+def Fits (r : Row) : Prop :=
+  r.offset < 2 ^ 22 ∧ r.sym < 2 ^ 16 ∧ r.kind < 2 ^ 10 ∧ -2 ^ 15 ≤ r.addend ∧ r.addend < 2 ^ 15
+
+theorem fits_exact (r : Rela) :
+    (r.r_info &&& ~~~CompactRela.INFO ||| (⟨r.r_offset.bv >>> 22⟩ : Std.U64) |||
+      (⟨(r.r_addend.bv + 32768#64) >>> 16⟩ : Std.U64) = 0#u64) ↔ Fits (native r) := by
+  rw [UScalar.eq_equiv_bv_eq]
+  unfold CompactRela.INFO
+  exact RelocWord.fits r.r_info.bv r.r_offset.bv r.r_addend.bv
 
 /-- Exactly the records that fit are encoded, and decoding gives the record back. -/
 theorem encode_exact (r : Rela) : ∃ o, CompactRela.encode r = ok o ∧ (o.isSome = true ↔ Fits (native r)) ∧
     ∀ c, o = some c → CompactRela.decode c = ok r := by
-  have none_ {m : Result (Option CompactRela)} (run : m = ok none) (no : ¬ Fits (native r)) :
-      ∃ o, m = ok o ∧ (o.isSome = true ↔ Fits (native r)) ∧ ∀ c, o = some c → CompactRela.decode c = ok r :=
-    ⟨none,run,⟨fun h => by simp at h,fun h => absurd h no⟩,fun _ h => by simp at h⟩
-  have small := r.r_info.hmax
-  change r.r_info.val < 2 ^ 64 at small
-  obtain ⟨w,_,shift,wshift,_,_,wv⟩ := symbol r.r_info
-  have kv : (UScalar.cast .U32 r.r_info).val = r.r_info.val % 2 ^ 32 := by rw [UScalar.cast_val_eq]; rfl
-  have sv : (UScalar.cast .U32 w).val = r.r_info.val / 2 ^ 32 := by
-    rw [UScalar.cast_val_eq,wv]; exact Nat.mod_eq_of_lt (by change _ < 2 ^ 32; omega)
-  unfold CompactRela.encode
-  simp only [bits,shift,wshift,lift,bind_ok]
-  generalize UScalar.cast .U32 r.r_info = kind at kv ⊢
-  generalize UScalar.cast .U32 w = sym at sv ⊢
-  obtain ⟨a,ka,wka,av⟩ := right kind 12#u32 12 rfl (by decide)
-  obtain ⟨t,take,wtake,tv⟩ := Straight.minus32 32#u32 12#u32 (by decide)
-  have tv : t.val = 20 := tv
-  obtain ⟨b,sb,wsb,bv⟩ := right sym t 20 tv (by decide)
-  have zero (x : Std.U32) : (x != 0#u32) = true ↔ x.val ≠ 0 := by
-    rw [bne_iff_ne]; exact ⟨fun h e => h (UScalar.eq_of_val_eq e),fun h e => h (by rw [e]; rfl)⟩
-  simp only [ka,wka,take,wtake,sb,wsb,lift,bind_ok]
-  by_cases c1 : a.val = 0
-  swap
-  · refine none_ (ite_eq_left ((zero a).mpr c1)) fun f => ?_
-    have : r.r_info.val % 2 ^ 32 < 2 ^ 12 := f.2.2.1
-    omega
-  rw [ite_eq_right (fun h => (zero a).mp h c1)]
-  by_cases c2 : b.val = 0
-  swap
-  · refine none_ (ite_eq_left ((zero b).mpr c2)) fun f => ?_
-    have : r.r_info.val / 2 ^ 32 < 2 ^ 20 := f.2.1
-    omega
-  rw [ite_eq_right (fun h => (zero b).mp h c2)]
-  obtain ⟨q,go,yes,no⟩ := Straight.result (core.convert.num.TryFromU32U64.try_from.step_spec r.r_offset)
-  simp only [go,bind_ok]
-  by_cases c3 : r.r_offset.val < 2 ^ 32
-  swap
-  · rw [no (by scalar_tac)]
-    refine none_ (by simp only [core.result.Result.ok,bind_ok,core.option.Try.branch,core.option.FromResidual.from_residual]) fun f => c3 f.1
-  obtain ⟨off,rfl,ov⟩ := yes (by scalar_tac)
-  simp only [core.result.Result.ok,bind_ok,core.option.Try.branch,core.convert.num.TryFromI32I64.try_from]
-  by_cases c4 : -2 ^ 31 ≤ r.r_addend.val ∧ r.r_addend.val < 2 ^ 31
-  swap
-  · rw [dite_eq_right c4]
-    refine none_ (by simp only [core.result.Result.ok,bind_ok,core.option.Try.branch,core.option.FromResidual.from_residual]) fun f => c4 f.2.2.2
-  rw [dite_eq_left c4]
-  obtain ⟨u,up,wup,uv⟩ := pack sym kind (by omega) (by omega)
-  simp only [core.result.Result.ok,bind_ok,core.option.Try.branch,up,wup]
-  refine ⟨_,rfl,⟨fun _ => ⟨c3,by change r.r_info.val / 2 ^ 32 < _; omega,by change r.r_info.val % 2 ^ 32 < _; omega,c4⟩,fun _ => rfl⟩,?_⟩
-  rintro c ⟨⟩
-  obtain ⟨d,run,is⟩ := decode_exact ⟨off,.ofIntCore r.r_addend.val c4,u ||| kind⟩
-  rw [run]
-  refine congrArg ok (native_inj ?_)
-  rw [is]
-  simp only [compact,packed,native,wide,uv,ov,Row.mk.injEq]
-  exact ⟨trivial,by omega,by omega,by simp⟩
+  rw [encoding]
+  split
+  · rename_i tooLarge
+    simp only [bne_iff_ne] at tooLarge
+    refine ⟨none,rfl,?_,by simp⟩
+    simp [← fits_exact,tooLarge]
+  · rename_i small
+    simp only [bne_iff_ne,ne_eq,not_not] at small
+    refine ⟨_,rfl,by simp [← fits_exact,small],?_⟩
+    intro c h
+    cases Option.some.inj h
+    rw [decoded]
+    unfold CompactRela.INFO at small
+    obtain ⟨off, info, add⟩ := RelocWord.recover r.r_info.bv r.r_offset.bv r.r_addend.bv
+      ((UScalar.eq_equiv_bv_eq _ _).mp small)
+    cases r
+    congr 2
+    · exact (UScalar.eq_equiv_bv_eq _ _).mpr off
+    · exact (UScalar.eq_equiv_bv_eq _ _).mpr info
+    · exact (IScalar.eq_equiv_bv_eq _ _).mpr add
 
 /-- The numbers in a table. -/
 def rows : Relocations → List Row

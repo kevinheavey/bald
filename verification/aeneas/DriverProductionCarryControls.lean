@@ -12,7 +12,7 @@ private def late : Rela := ⟨16#u64,4294967298#u64,(-4)#i64⟩
 private def early : Rela := ⟨0#u64,8589934593#u64,7#i64⟩
 private def full : Relocations := .Full (.from [late,early,late] (by simp; scalar_tac))
 private def packed : Relocations := .Compact (.from
-  [⟨16#u32,(-4)#i32,4098#u32⟩,⟨0#u32,7#i32,8193#u32⟩,⟨16#u32,(-4)#i32,4098#u32⟩] (by simp; scalar_tac))
+  [0xfffc000100004002#u64,0x0007000200000001#u64,0xfffc000100004002#u64] (by simp; scalar_tac))
 
 theorem duplicate_order :
     (entries full).map rela = [rela late,rela early,rela late] ∧
@@ -22,16 +22,7 @@ theorem duplicate_order :
   refine ⟨rfl,?_,?_,by simp [full,entries]⟩
   · symm
     rw [← listed]
-    have down (x : Std.U32) : x >>> 12#u32 = ok ⟨x.bv >>> 12⟩ := Straight.shrBy _ _ (by decide)
-    have up (x : Std.U64) : x <<< 32#i32 = ok ⟨x.bv <<< 32⟩ := Straight.shl _ _ (by decide)
-    have one : (1#u32 : Std.U32) <<< 12#u32 = ok ⟨(1#u32 : Std.U32).bv <<< 12⟩ := Straight.shlBy _ _ (by decide)
-    obtain ⟨w,sub,_,val⟩ := Straight.minus32 ⟨(1#u32 : Std.U32).bv <<< 12⟩ 1#u32 (by decide)
-    have eq : w = 4095#u32 := UScalar.eq_of_val_eq val
-    rw [eq] at sub
-    have bits : bald_reloc_records.KIND_BITS = 12#u32 := by simp [bald_reloc_records.KIND_BITS]
-    have steps := And.intro bits (And.intro one (And.intro sub (And.intro down up)))
-    simp only [Listed,packed,full,entries,Slice.from_val]
-    simp only [bald_reloc_records.CompactRela.decode,lift,steps,Std.bind_ok]
+    simp only [Listed,packed,full,entries,Slice.from_val,bald_elf_crel.decode_compact]
     repeat' constructor
   · intro h
     have bad := congrArg (fun rs : List bald_output_apply_types.bald_elf_abi.Rela =>

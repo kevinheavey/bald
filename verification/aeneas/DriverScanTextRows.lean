@@ -18,7 +18,7 @@ theorem get_same : @Relocations.get = @bald_output_apply_types.bald_reloc_record
     have same : @CompactRela.decode = @bald_output_apply_types.bald_reloc_records.CompactRela.decode := by
       funext c
       unfold CompactRela.decode bald_output_apply_types.bald_reloc_records.CompactRela.decode
-        bald_reloc_records.KIND_BITS bald_output_apply_types.bald_reloc_records.KIND_BITS
+        bald_reloc_records.CompactRela.INFO bald_output_apply_types.bald_reloc_records.CompactRela.INFO
       rfl
     have get : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice CompactRela) l i =
         ok l.val[i.val]? := rfl

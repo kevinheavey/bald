@@ -15,16 +15,8 @@ set_option linter.unreachableTactic false
 set_option linter.unusedSimpArgs false in
 /-- As `expands` in CrelCompact, for this crate's translation. -/
 theorem compact_row_returns {c : CompactRela} : Returns (CompactRela.decode c) := by
-  unfold CompactRela.decode
-  have k : KIND_BITS.val < 32 := by simp [KIND_BITS]
-  obtain ⟨w,sub,sub',_⟩ := Straight.minus32 ⟨(1#u32 : Std.U32).bv <<< KIND_BITS.val⟩ 1#u32 (by simp [KIND_BITS]; decide)
-  have wrap : Std.U32.wrapping_shl 1#u32 KIND_BITS = ⟨(1#u32 : Std.U32).bv <<< KIND_BITS.val⟩ :=
-    (UScalar.eq_equiv_bv_eq _ _).mpr (congrArg (1#u32 : Std.U32).bv.shiftLeft (Nat.mod_eq_of_lt k))
-  have one : (1#u32 : Std.U32) <<< KIND_BITS = ok ⟨(1#u32 : Std.U32).bv <<< KIND_BITS.val⟩ := Straight.shlBy _ _ k
-  have down : c.info >>> KIND_BITS = ok ⟨c.info.bv >>> KIND_BITS.val⟩ := Straight.shrBy _ _ k
-  have up (x : Std.U64) : x <<< 32#i32 = ok ⟨x.bv <<< 32⟩ := Straight.shl x 32#i32 (by decide)
-  simp only [lift,one,wrap,down,up,sub,sub',Std.bind_ok]
-  exact ⟨_,rfl⟩
+  exact ⟨⟨⟨((c.bv.setWidth 32) >>> 10).setWidth 64⟩,⟨c.bv &&& CompactRela.INFO.bv⟩,
+    ⟨c.bv.sshiftRight 48⟩⟩,by straight [CompactRela.decode]⟩
 
 /-- How many rows are left. -/
 def ahead : iter.Iter → Nat

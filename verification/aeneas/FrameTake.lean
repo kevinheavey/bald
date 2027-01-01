@@ -11,21 +11,8 @@ structure Rows (r : bald_reloc_records.Relocations) (l : List bald_elf_abi.Rela)
 
 set_option linter.unusedSimpArgs false in
 theorem decodes (x : bald_reloc_records.CompactRela) : ∃ y, x.decode = ok y := by
-  unfold bald_reloc_records.CompactRela.decode
-  have bits : (bald_reloc_records.KIND_BITS).val = 12 := by simp [bald_reloc_records.KIND_BITS]
-  have k : (bald_reloc_records.KIND_BITS).val < 32 := by rw [bits]; decide
-  obtain ⟨w,sub,sub',_⟩ := Straight.minus32 ⟨(1#u32 : Std.U32).bv <<< (bald_reloc_records.KIND_BITS).val⟩ 1#u32 (by
-    simp [bald_reloc_records.KIND_BITS]; decide)
-  have wrap : Std.U32.wrapping_shl 1#u32 bald_reloc_records.KIND_BITS =
-      ⟨(1#u32 : Std.U32).bv <<< (bald_reloc_records.KIND_BITS).val⟩ :=
-    (UScalar.eq_equiv_bv_eq _ _).mpr (congrArg (1#u32 : Std.U32).bv.shiftLeft (Nat.mod_eq_of_lt k))
-  have one : (1#u32 : Std.U32) <<< bald_reloc_records.KIND_BITS =
-      ok ⟨(1#u32 : Std.U32).bv <<< (bald_reloc_records.KIND_BITS).val⟩ := Straight.shlBy _ _ k
-  have down : x.info >>> bald_reloc_records.KIND_BITS = ok ⟨x.info.bv >>> (bald_reloc_records.KIND_BITS).val⟩ :=
-    Straight.shrBy _ _ k
-  have up (x : Std.U64) : x <<< 32#i32 = ok ⟨x.bv <<< 32⟩ := Straight.shl x 32#i32 (by decide)
-  simp only [lift,one,wrap,down,up,sub,sub',bind_ok]
-  exact ⟨_,rfl⟩
+  exact ⟨⟨⟨((x.bv.setWidth 32) >>> 10).setWidth 64⟩,⟨x.bv &&& bald_reloc_records.CompactRela.INFO.bv⟩,
+    ⟨x.bv.sshiftRight 48⟩⟩,by straight [bald_reloc_records.CompactRela.decode]⟩
 
 /-- The relocations of a form. -/
 noncomputable def held : bald_reloc_records.Relocations → List bald_elf_abi.Rela

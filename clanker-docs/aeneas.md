@@ -395,10 +395,11 @@ The following properties are checked by the suite.
   `adrp` pair find it and name the same register, exactly for the instructions and
   relocations that may be rewritten, anywhere in a table of any size. The `add` that
   replaces a GOT load gives the target's offset in its page.
-- [RelocViews](../verification/aeneas/RelocViews.lean): exactly the relocation
-  records that fit 12 bytes are compacted, without loss, and lookups, subranges and
-  iteration from both ends see the same records in either form. `at_with_scratch`
-  assumes an index inside the table, since it panics outside.
+- [RelocViews](../verification/aeneas/RelocViews.lean) proves when a relocation
+  fits in one 64-bit word. It has a 22-bit offset, 16-bit symbol index, 10-bit
+  type and signed 16-bit addend. Decoding recovers all four fields. Lookups,
+  subranges and iteration from both ends see the same records in either form.
+  `at_with_scratch` assumes an index inside the table, since it panics outside.
 - [DelTable](../verification/aeneas/DelTable.lean): a table of deleted ranges is
   accepted exactly if they are in order, apart and end within 32 bits, and a padding
   boundary moves down by the deleted bytes before it.

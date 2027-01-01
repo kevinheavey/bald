@@ -510,36 +510,8 @@ theorem full_yields {b : Slice Std.U8} {c : CrelTable} {buffer} (head : CrelTabl
   | Ok rows => known; exact Yields.value nofun
 
 theorem encode_returns {x : bald_elf_abi.Rela} : Returns (CompactRela.encode x) := by
-  unfold CompactRela.encode
-  have k : (bald_reloc_records.KIND_BITS).val < 32 := by rw [bits]; decide
-  obtain ⟨w,sub,sub',w_⟩ := Straight.minus32 32#u32 bald_reloc_records.KIND_BITS (Nat.le_of_lt k)
-  have short : w.val < 32 := by rw [w_,bits]; decide
-  refine step ParseReturns.value fun kind _ => ?_
-  refine step (by first | exact ParseReturns.value | exact ⟨_,Straight.shr x.r_info 32#i32 (by decide)⟩) fun _ _ => step ParseReturns.value fun symbol _ => ?_
-  refine step (by first | exact ParseReturns.value | exact ⟨_,Straight.shrBy _ _ k⟩) fun _ _ => ParseReturns.either (fun _ => ParseReturns.value) fun _ => ?_
-  refine step (by first | exact ParseReturns.value | exact ⟨w,sub⟩) fun w' is => ?_
-  have is : w' = w := by first | exact same (is.symm.trans sub) | exact (same is).symm.trans sub'
-  subst is
-  refine step (by first | exact ParseReturns.value | exact ⟨_,Straight.shrBy _ _ short⟩) fun _ _ => ParseReturns.either (fun _ => ParseReturns.value) fun _ => ?_
-  refine step (by
-    obtain ⟨r,run,_⟩ := Straight.result (core.convert.num.TryFromU32U64.try_from.step_spec x.r_offset)
-    exact ⟨r,run⟩) fun r _ => ?_
-  refine step (by cases r <;> exact ⟨_,rfl⟩) fun o _ => ?_
-  cases o with
-  | none => exact step ⟨_,rfl⟩ fun _ run => by cases same run; exact ParseReturns.residual_option
-  | some off =>
-  refine step ⟨_,rfl⟩ fun _ run => ?_
-  cases same run
-  dsimp only
-  refine step (by unfold core.convert.num.TryFromI32I64.try_from; split <;> exact ParseReturns.value) fun r _ => ?_
-  refine step (by cases r <;> exact ⟨_,rfl⟩) fun o _ => ?_
-  cases o with
-  | none => exact step ⟨_,rfl⟩ fun _ run => by cases same run; exact ParseReturns.residual_option
-  | some add =>
-  refine step ⟨_,rfl⟩ fun _ run => ?_
-  cases same run
-  dsimp only
-  exact step (by first | exact ParseReturns.value | exact ⟨_,Straight.shlBy _ _ k⟩) fun _ _ => step ParseReturns.value fun _ _ => ParseReturns.value
+  rw [encode_compact]
+  split <;> exact ⟨_,rfl⟩
 
 theorem keeps_compact : Keeps CrelTable.compact_rows.closure.Insts.CoreOpsFunctionFnMutTupleRelaResultCompactRelaMalformed
     (fun _ => True) (fun c x => CompactRela.decode c = ok x) := by
