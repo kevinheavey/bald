@@ -169,7 +169,8 @@ impl Projection {
         if modules.is_empty() {
             return Ok(());
         }
-        for name in users(graph, &crate::graph::order(graph), labels, &modules) {
+        let order = crate::entry::binding_order(graph, &crate::graph::order(graph), |n| labels.contains_key(n));
+        for name in users(graph, &order, labels, &modules) {
             ensure!(graph[&name].deps.iter().all(|dep| labels.contains_key(dep)), "incomplete re-export path");
             let record = self.downstream.get(&name).context("unreviewed re-export user")?;
             let evidence = edits

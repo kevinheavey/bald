@@ -1,0 +1,174 @@
+//! Read glibc's original process vectors in a hosted Rattle program.
+//! The standard library's own vectors are empty in library mode.
+//! Input bytes must remain intact for the lifetime of this process.
+//! Only owned values escape from this module.
+
+use std::ffi::{AsOsStr, OsString, RefOsStr};
+use std::env::VarError;
+use std::path::PathBuf;
+
+unsafe extern "C" {
+    fn rt_input_count(kind: i32) -> usize;
+    fn rt_input_entry(kind: i32, index: usize, length: *mut usize) -> *const u8;
+}
+
+fn count(kind: i32) -> usize {
+    unsafe { rt_input_count(kind) }
+}
+
+fn entry(kind: i32, index: usize) -> &'static [u8] {
+    let mut length = 0usize;
+    unsafe {
+        let raw = rt_input_entry(kind, index, &mut length);
+        core::slice::from_raw_parts(raw, length)
+    }
+}
+
+fn copy_text(bytes: &[u8]) -> OsString {
+    RefOsStr::from_bytes(bytes).to_os_string()
+}
+
+#[derive(Drop)]
+pub struct ArgsOs {
+    start: usize,
+    end: usize,
+}
+
+pub fn args_os() -> ArgsOs {
+    ArgsOs { start: 0, end: count(0) }
+}
+
+impl Iterator for ArgsOs {
+    type Item = OsString;
+
+    fn next(&mut self) -> Option<OsString> {
+        if self.start >= self.end { return None; }
+        let index = self.start;
+        self.start += 1;
+        Some(copy_text(entry(0, index)))
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let n = self.end - self.start;
+        (n, Some(n))
+    }
+}
+
+impl ExactSizeIterator for ArgsOs {
+    fn len(&self) -> usize { self.end - self.start }
+}
+
+impl DoubleEndedIterator for ArgsOs {
+    fn next_back(&mut self) -> Option<OsString> {
+        if self.start >= self.end { return None; }
+        self.end -= 1;
+        Some(copy_text(entry(0, self.end)))
+    }
+}
+
+#[derive(Drop)]
+pub struct Args(ArgsOs);
+
+pub fn args() -> Args { Args(args_os()) }
+
+impl Iterator for Args {
+    type Item = String;
+
+    fn next(&mut self) -> Option<String> {
+        Some(self.0.next()?.into_string().unwrap())
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.0.size_hint()
+    }
+}
+
+impl ExactSizeIterator for Args {
+    fn len(&self) -> usize { self.0.len() }
+}
+
+impl DoubleEndedIterator for Args {
+    fn next_back(&mut self) -> Option<String> {
+        Some(self.0.next_back()?.into_string().unwrap())
+    }
+}
+
+fn value(name: &[u8]) -> Option<OsString> {
+    if name.is_empty() { return None; }
+    for index in 0..count(1) {
+        let item = entry(1, index);
+        if item.len() > name.len() && item[name.len()] == b'=' && item.starts_with(name) {
+            return Some(copy_text(&item[name.len()+1..]));
+        }
+    }
+    None
+}
+
+pub fn var_os<K: AsOsStr + Drop>(key: K) -> Option<OsString> {
+    value(key.as_ref().as_bytes())
+}
+
+pub fn var<K: AsOsStr + Drop>(key: K) -> Result<String, VarError> {
+    match var_os(key) {
+        None => Err(VarError::NotPresent),
+        Some(text) => text.into_string().map_err(VarError::NotUnicode),
+    }
+}
+
+#[derive(Drop)]
+pub struct VarsOs {
+    remaining: usize,
+    index: usize,
+    end: usize,
+}
+
+pub fn vars_os() -> VarsOs {
+    VarsOs { remaining: count(2), index: 0, end: count(1) }
+}
+
+impl Iterator for VarsOs {
+    type Item = (OsString, OsString);
+    fn next(&mut self) -> Option<(OsString, OsString)> {
+        while self.index < self.end {
+            let pair = entry(1, self.index);
+            self.index += 1;
+            for offset in 1..pair.len() {
+                if pair[offset] == b'=' {
+                    self.remaining -= 1;
+                    return Some((copy_text(&pair[..offset]), copy_text(&pair[offset+1..])));
+                }
+            }
+        }
+        None
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (self.remaining, Some(self.remaining))
+    }
+}
+
+#[derive(Drop)]
+pub struct Vars(VarsOs);
+
+pub fn vars() -> Vars { Vars(vars_os()) }
+
+impl Iterator for Vars {
+    type Item = (String, String);
+
+    fn next(&mut self) -> Option<(String, String)> {
+        let (key, val) = self.0.next()?;
+        Some((key.into_string().unwrap(), val.into_string().unwrap()))
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.0.size_hint()
+    }
+}
+
+pub fn temp_dir() -> PathBuf {
+    if let Some(tmp) = var_os("TMPDIR") {
+        PathBuf::from(tmp)
+    } else {
+        PathBuf::from("/tmp")
+    }
+}

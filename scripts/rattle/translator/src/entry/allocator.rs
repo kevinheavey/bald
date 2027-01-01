@@ -15,7 +15,7 @@ pub(super) struct Selection {
 }
 
 pub(super) fn capture(src: &Path, raw: &str) -> Result<Option<Selection>> {
-    let mut lines = raw.lines();
+    let mut lines = raw.lines().filter(|l| !l.starts_with("startup-") && !l.starts_with("process-input"));
     ensure!(lines.next_back() == Some("entry-complete"), "incomplete entry point inventory");
     let Some(first) = lines.next() else { return Ok(None) };
     ensure!(first == "system_installed", "unsupported allocator imports in executable");

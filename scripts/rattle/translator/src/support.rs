@@ -25,6 +25,12 @@ pub fn libraries(root: &Path, package: &Path) -> Result<Vec<Library>> {
     for (name, field, boundary, label) in [
         (vectors::NAME, "vector_library", Rattle, vectors::dependency(root, package)?),
         (system::NAME, "system_library", Foreign, dependency(root, package, system::MANIFEST, system::NAME)?),
+        (
+            crate::process_inputs::NAME,
+            "process_inputs_library",
+            Foreign,
+            dependency(root, package, crate::process_inputs::MANIFEST, crate::process_inputs::NAME)?,
+        ),
         (cpu::NAME, "cpu_library", Foreign, dependency(root, package, cpu::MANIFEST, cpu::NAME)?),
         (
             crate::linux::NAME,
@@ -118,7 +124,14 @@ pub fn publish_rust_adapter(root: &Path, name: &str, source: &str, adapter: &str
     )
 }
 
-fn build(root: &Path, name: &str, files: &[(&str, &str)], native: &str, loads: &str, rules: &str) -> Result<String> {
+pub(crate) fn build(
+    root: &Path,
+    name: &str,
+    files: &[(&str, &str)],
+    native: &str,
+    loads: &str,
+    rules: &str,
+) -> Result<String> {
     let stage = tempfile::tempdir_in(root)?;
     for (relative, text) in files {
         let file = stage.path().join(relative);

@@ -8,6 +8,7 @@ use std::{
 };
 mod bindings;
 mod cpu;
+mod named_view;
 pub(crate) use bindings::{CallCheck, call_arguments};
 
 // Build the adapters lazily, but pin their sources when building the
@@ -36,12 +37,14 @@ pub(crate) const MODULES: &[(&str, &[u8])] = &[
     ("boolean", include_bytes!("../compiler/boolean.rs")),
     ("boolean_value", include_bytes!("../compiler/boolean_value.rs")),
     ("borrowed", include_bytes!("../compiler/borrowed.rs")),
+    ("named_view", include_bytes!("../compiler/named_view.rs")),
     ("slice_owner", include_bytes!("../compiler/slice_owner.rs")),
     ("bounds", include_bytes!("../compiler/bounds.rs")),
     ("bulk", include_bytes!("../compiler/bulk.rs")),
     ("os_collect", include_bytes!("../compiler/os_collect.rs")),
     ("cow_owner", include_bytes!("../compiler/cow_owner.rs")),
     ("predicate", include_bytes!("../compiler/predicate.rs")),
+    ("precedence", include_bytes!("../compiler/precedence.rs")),
     ("slice_receiver", include_bytes!("../compiler/slice_receiver.rs")),
     ("box_locals", include_bytes!("../compiler/box_locals.rs")),
     ("box_slice", include_bytes!("../compiler/box_slice.rs")),
@@ -115,6 +118,8 @@ pub(crate) const MODULES: &[(&str, &[u8])] = &[
     ("slice_storage", include_bytes!("../compiler/slice_storage.rs")),
     ("standard", include_bytes!("../compiler/standard.rs")),
     ("storage", include_bytes!("../compiler/storage.rs")),
+    ("process_inputs", include_bytes!("../compiler/process_inputs.rs")),
+    ("startup", include_bytes!("../compiler/startup.rs")),
     ("system", include_bytes!("../compiler/system.rs")),
     ("test_checks", include_bytes!("../compiler/test_checks.rs")),
     ("vector_controls", include_bytes!("../compiler/vector_controls.rs")),
@@ -170,11 +175,13 @@ pub(crate) enum BodyRule {
 type TestInputs = std::cell::RefCell<std::collections::BTreeMap<PathBuf, crate::test_scope::dev::Inputs>>;
 
 pub struct Resolver<'a> {
-    dir: tempfile::TempDir,
+    dir: std::sync::Arc<tempfile::TempDir>,
     sysroot: PathBuf,
     graph: &'a Graph,
     any_macros: bool,
     pub(crate) default_clones: BTreeSet<String>,
+    pub(crate) hosted: BTreeSet<String>,
+    views: std::cell::RefCell<Option<named_view::Projected>>,
     tests: TestInputs,
     replay: Option<&'a TestInputs>,
 }
@@ -209,16 +216,21 @@ impl<'a> Resolver<'a> {
 
     pub fn new(graph: &'a Graph) -> Result<Self> {
         let sysroot = checked(Command::new("rustc").args(["--print", "sysroot"]))?;
+        Ok(Self::in_directory(graph, sysroot.trim().into(), tempfile::tempdir()?.into()))
+    }
+    fn in_directory(graph: &'a Graph, sysroot: PathBuf, dir: std::sync::Arc<tempfile::TempDir>) -> Self {
         let any_macros = graph.values().any(|p| !p.procedures.is_empty());
-        Ok(Self {
-            dir: tempfile::tempdir()?,
-            sysroot: sysroot.trim().into(),
+        Self {
+            dir,
+            sysroot,
             graph,
             any_macros,
             default_clones: BTreeSet::new(),
+            hosted: BTreeSet::new(),
+            views: Default::default(),
             tests: Default::default(),
             replay: None,
-        })
+        }
     }
 
     // Re-export checks rebuild all normal metadata, including the
@@ -497,6 +509,7 @@ impl<'a> Resolver<'a> {
             (crate::linux::MANIFEST, crate::linux::NAME, crate::linux::REFERENCE),
             (crate::volatile::MANIFEST, crate::volatile::NAME, crate::volatile::REFERENCE),
             (crate::command::MANIFEST, crate::command::NAME, crate::command::REFERENCE),
+            (crate::process_inputs::MANIFEST, crate::process_inputs::NAME, crate::process_inputs::REFERENCE),
         ] {
             if !package.join(manifest).try_exists()? {
                 continue;
@@ -910,6 +923,17 @@ impl<'a> Resolver<'a> {
         checked(&mut self.staged_command(id, p, src, test, cmd)?)
     }
 
+    // A mutable UFCS argument inserts a reborrow at level zero. Let
+    // rustc remove the temporary, keeping calls visible for comparison.
+    pub fn dispatch_mir(&self, id: &str, p: &Package, src: &Path, test: bool, report: bool) -> Result<String> {
+        let scope = if report { "diagnostics,macro" } else { "diagnostics" };
+        let cmd = self.qualified_level(src, scope, 2)?;
+        // An overlay supplies its own default for metadata. Set the
+        // comparison level last on both direct and translated inputs.
+        let mut cmd = self.staged_command(id, p, src, test, cmd)?;
+        checked(cmd.args(["-Zmir-opt-level=2", "-Zinline-mir=no"]))
+    }
+
     pub fn inlined_mir(&self, id: &str, p: &Package, src: &Path, test: bool) -> Result<String> {
         let cmd = self.qualified_level(src, "diagnostics", 3)?;
         checked(&mut self.staged_command(id, p, src, test, cmd)?)
@@ -924,10 +948,20 @@ impl<'a> Resolver<'a> {
         checked(&mut self.staged_command(id, p, src, test, cmd)?)
     }
 
+    // Dependency renaming runs after the Rust representation passes.
+    // Audit against the same metadata for both spellings of the crate.
+    pub fn alias_expansion(&self, id: &str, p: &Package, src: &Path, test: bool) -> Result<String> {
+        let mut cmd = self.staged_command(id, p, src, test, Command::new("rustc"))?;
+        checked(cmd.env("RUSTC_BOOTSTRAP", "1").arg("-Zunpretty=expanded"))
+    }
+
     pub fn alias_bindings(&self, id: &str, p: &Package, src: &Path, test: bool) -> Result<String> {
-        let mut cmd = self.mir_command(src, "diagnostics", 0, "--bald-aliases")?;
-        self.configure_mode(&mut cmd, id, p, src, test)?;
-        checked(&mut cmd)
+        let cmd = self.mir_command(src, "diagnostics", 0, "--bald-aliases")?;
+        checked(&mut self.staged_command(id, p, src, test, cmd)?)
+    }
+
+    pub fn staged_mir_digest(&self, id: &str, p: &Package, src: &Path, test: bool, compared: &str) -> Result<String> {
+        Self::digest_with_remap(test, compared, |scope| self.staged_mir_with_scope(id, p, src, test, scope))
     }
 
     pub fn fingerprints(&self, id: &str, p: &Package, src: &Path, test: bool) -> Result<String> {
@@ -1404,6 +1438,12 @@ impl<'a> Resolver<'a> {
 
     pub(crate) fn test_checks(&self, id: &str, p: &Package, src: &Path) -> Result<String> {
         self.staged_inspect(id, p, src, true, "--bald-test-checks")
+    }
+
+    pub(crate) fn named_view(&self, id: &str, p: &Package, src: &Path, test: bool, target: &str) -> Result<String> {
+        let mut probe = self.driver()?;
+        probe.args(["--bald-named-view", target, "--sysroot"]).arg(&self.sysroot);
+        checked(&mut self.staged_command(id, p, src, test, probe)?)
     }
 
     pub fn borrowed(&self, id: &str, p: &Package, src: &Path, test: bool, target: &str) -> Result<String> {

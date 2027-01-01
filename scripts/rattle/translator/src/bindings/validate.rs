@@ -86,12 +86,12 @@ impl Projection {
             crate::resources::verify(user)?;
             let checks = &record["checks"];
             ensure!(
-                self.shared.contains_key(name) == checks.get("shared_records").is_some(),
+                shared::PathSet::recorded(self.shared.get(name), checks),
                 "shared binding evidence changed for {name}"
             );
             if let Some(path) = self.shared.get(name) {
                 let client = labels.contains_key(name).then_some((root, labels));
-                path.verify(graph, &checks["shared_records"], client, None)?;
+                path.verify(graph, &checks[path.key()], client, None)?;
             }
             ensure!(
                 user.deps.contains(provider) && checks["original_sha256"] == crate::emit::hash(&user.src)?,
@@ -132,15 +132,15 @@ impl Projection {
                     let dir = root.join(label.trim_start_matches("//"));
                     let mut calls: Value = serde_json::from_slice(&fs::read(dir.join(CALLS))?)?;
                     ensure!(
-                        self.shared.contains_key(name) == calls.get("shared_records").is_some(),
-                        "missing or unexpected generated record replay for {name}"
+                        shared::PathSet::recorded(self.shared.get(name), &calls),
+                        "missing or unexpected generated interface replay for {name}"
                     );
                     if let Some(path) = self.shared.get(name) {
                         path.verify(
                             graph,
-                            &consumers[name]["checks"]["shared_records"],
+                            &consumers[name]["checks"][path.key()],
                             Some((root, labels)),
-                            Some(&calls["shared_records"]),
+                            Some(&calls[path.key()]),
                         )?;
                     }
                     ensure!(

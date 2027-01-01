@@ -13,6 +13,7 @@ mod owned;
 mod platform;
 mod streams;
 mod trait_layout;
+mod unused_load;
 mod unwind;
 mod volatile;
 mod widths;
@@ -404,7 +405,7 @@ fn read_observed(
                     }
                     if kind == "R"
                         && name.starts_with("core:")
-                        && name.ends_with(":core::ptr::read_volatile")
+                        && (name.ends_with(":core::ptr::read_volatile") || name.ends_with(":std::ptr::read_volatile"))
                         && let Some(data) = by_name.get_mut(unit)
                     {
                         data.volatile.insert(line.split('\t').nth(2).context("missing volatile owner")?.into());
@@ -879,7 +880,9 @@ fn local_check(
         check_removed_functions(&before, &after, cuts)
             .with_context(|| format!("checking environment wrapper removal (test={test})"))?;
     }
-    if adapted.is_none() && cuts.iter().any(|c| matches!(c.reason, DEBUG | markers::views::IMPL)) {
+    if cuts.iter().any(|c| matches!(c.reason, unused_load::LOAD | unused_load::FORMAT))
+        || (adapted.is_none() && cuts.iter().any(|c| matches!(c.reason, DEBUG | markers::views::IMPL)))
+    {
         // unwrap() in a test, for example, can require Debug without
         // instantiating fmt in the selected application. Keep the derive
         // if we cannot check the projected tests, including dev inputs.
@@ -1131,6 +1134,7 @@ fn evaluate(
         if environment.contains(target) {
             cuts.retain(|cut| cut.reason == MUTATE_ENV);
         } else {
+            cuts.extend(unused_load::plan(src, ev)?);
             cuts.extend(
                 markers::plan(original, &ident(target), src)
                     .with_context(|| format!("checking marker impls in {target}"))?,
@@ -1254,6 +1258,13 @@ fn evaluate(
         }
         let unit = ident(n);
         let Some(ev) = data.get(&unit) else { continue };
+        if ev.volatile.len() == 1
+            && accepted.iter().any(|cut| {
+                cut.reason == unused_load::LOAD && cut.owners.iter().any(|owner| ev.volatile.contains(owner))
+            })
+        {
+            continue;
+        }
         let dir = copies.path().join(format!("layout-{unit}"));
         let projected = match crate::resources::snapshot(&graph[n], &dir) {
             Ok(projected) => projected,
@@ -1469,9 +1480,13 @@ fn evaluate(
 #[cfg(test)]
 mod allocator_exports_tests;
 #[cfg(test)]
+mod allocator_startup_tests;
+#[cfg(test)]
 mod allocator_tests;
 #[cfg(test)]
 mod crossbeam_tests;
+#[cfg(test)]
+mod executable_bindings_tests;
 
 #[cfg(test)]
 mod tests {

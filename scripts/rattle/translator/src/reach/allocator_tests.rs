@@ -37,8 +37,9 @@ pub(super) fn check(graph: &Graph, labels: &BTreeMap<String, String>) -> Result<
     };
     inputs.insert(name.into(), manifest);
     let (workspace, tools) = staging::workspace()?;
-    let (label, edits) = crate::entry::generate(&workspace, name, &inputs[name], &links, &Resolver::new(&inputs)?)?
-        .context("missing captured allocator dependency")?;
+    let (label, edits) =
+        crate::entry::generate(&workspace, name, &inputs, &links, &Resolver::new(&inputs)?, &BTreeMap::new())?
+            .context("missing captured allocator dependency")?;
     assert_eq!(edits.len(), 1);
     assert_eq!(edits[0]["rule"], "program allocator");
     assert_eq!(edits[0]["allocator_provider"], links[PROVIDER]);

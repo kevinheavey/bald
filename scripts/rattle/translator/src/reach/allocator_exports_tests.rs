@@ -20,12 +20,8 @@ fn symbols(binary: &Path, requested: &BTreeSet<String>) -> Result<BTreeSet<Strin
     Ok(result)
 }
 
-#[test]
-#[ignore = "requires the locked build dependencies, x86-64 GNU/Linux, Rattle and Bazel"]
-fn preserve_the_linkers_allocator_exports() -> Result<()> {
+pub(super) fn images(root: &Path, startup: bool) -> Result<(PathBuf, PathBuf, Value)> {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(3).unwrap();
-    let tmp = tempfile::tempdir()?;
-    let root = tmp.path();
     let app = root.join("app");
     let target = root.join("native");
     let scratch = root.join("capture");
@@ -34,6 +30,29 @@ fn preserve_the_linkers_allocator_exports() -> Result<()> {
     fs::create_dir(&scratch)?;
     fs::copy(repo.join("Cargo.lock"), app.join("Cargo.lock"))?;
     fs::copy(repo.join("crates/bald/build.rs"), app.join("build.rs"))?;
+    let mut units = vec!["cty", "mold_mimalloc_sys"];
+    let (fixture, extra) = if startup {
+        fs::create_dir(app.join("src/allocator"))?;
+        for file in ["src/allocator.rs", "src/allocator/initial.rs"] {
+            fs::copy(repo.join("crates/bald").join(file), app.join(file))?;
+        }
+        units.extend(["bald_bumpalloc", "bald_env", "bald_memory_advice", "libc", "nix"]);
+        let dependencies = format!(
+            r#"
+libc={{version="=0.2.189",features=["extra_traits"]}}
+nix={{version="0.32",default-features=false,features=["event","feature","fs","poll","process","resource","sched","signal","time","uio","user","zerocopy"]}}
+bald-memory-advice={{path={:?}}}
+bald-bumpalloc={{path={:?}}}
+bald-env={{path={:?}}}
+"#,
+            repo.join("crates/bald-memory-advice"),
+            repo.join("crates/bald-bumpalloc"),
+            repo.join("crates/bald-env")
+        );
+        ("allocator_startup.rs", dependencies)
+    } else {
+        ("allocator_exports.rs", String::new())
+    };
     let manifest = format!(
         r#"
 [workspace]
@@ -49,7 +68,7 @@ debug="line-tables-only"
 
 [dependencies]
 mold-mimalloc-sys={{version="=0.1.49",features=["override","v2","extended"]}}
-
+{extra}
 [build-dependencies]
 bald-build-runtime={{path={:?}}}
 bald-lto-build-lib={{path={:?}}}
@@ -58,10 +77,7 @@ bald-lto-build-lib={{path={:?}}}
         repo.join("crates/bald-lto-build-lib")
     );
     fs::write(app.join("Cargo.toml"), manifest)?;
-    fs::copy(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/reach/allocator_exports.rs"),
-        app.join("src/main.rs"),
-    )?;
+    fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/reach").join(fixture), app.join("src/main.rs"))?;
     let cargo = |args: &[&str]| -> Result<()> {
         let result = Command::new("cargo")
             .current_dir(&app)
@@ -76,7 +92,7 @@ bald-lto-build-lib={{path={:?}}}
     let flags = ["--release".into(), "--bin".into(), "bald".into()];
     let release = expected(repo, "bald", &flags)?;
     let selected = expected(&app, "bald", &flags)?;
-    for key in ["cty", "mold_mimalloc_sys"] {
+    for key in units {
         for field in ["package_id", "features", "profile", "original_sha256"] {
             assert_eq!(selected[key][field], release[key][field], "{key} {field}");
         }
@@ -91,7 +107,13 @@ bald-lto-build-lib={{path={:?}}}
     let label = binary["label"].as_str().context("missing application")?;
     let options = &evidence["expected_units"]["bald"]["build_inputs"]["binary_link"];
     assert_eq!(*options, binary["build_script"]["binary_link"]);
-    assert_eq!(*options, binary["transformations"][0]["options"]);
+    let link = binary["transformations"]
+        .as_array()
+        .context("missing program adaptations")?
+        .iter()
+        .find(|item| item["rule"] == "executable link options")
+        .context("missing linker flags")?;
+    assert_eq!(*options, link["options"]);
     let args: Vec<String> = serde_json::from_value(options["arguments"].clone())?;
     let requested = args
         .iter()
@@ -110,6 +132,14 @@ bald-lto-build-lib={{path={:?}}}
     let defined = symbols(&reference, &requested)?;
     ensure!(["malloc", "calloc", "realloc", "free", "aligned_alloc"].iter().all(|n| defined.contains(*n)));
     assert_eq!(symbols(&exe, &requested)?, defined);
+    Ok((reference, exe, binary.clone()))
+}
+
+#[test]
+#[ignore = "requires the locked build dependencies, x86-64 GNU/Linux, Rattle and Bazel"]
+fn preserve_the_linkers_allocator_exports() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let (reference, exe, _) = images(tmp.path(), false)?;
     for file in [&reference, &exe] {
         let result = Command::new(file).output()?;
         ensure!(

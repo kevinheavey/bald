@@ -62,6 +62,7 @@ impl Renumber {
                         | super::markers::OMITTED
                         | super::markers::BOXED
                         | super::markers::views::IMPL
+                        | super::unused_load::FORMAT
                 )
         }) {
             let owner = c.owners.first().context("missing impl owner")?;
@@ -70,7 +71,32 @@ impl Renumber {
         for unit in units {
             let original = entries(before, unit)?;
             let mut enclosing = BTreeSet::new();
-            let unsupported = super::markers::verify(before, after, unit, cuts, &mut enclosing)?;
+            // A method-bearing projection can share its crate with an
+            // omitted derive or a local impl inside an omitted function.
+            // Supply the exact impl anchors of those deleted bodies. A
+            // removed method in a retained impl never qualifies.
+            let removed_headers = original
+                .iter()
+                .filter(|e| {
+                    e.is_body
+                        && cuts.iter().any(|c| {
+                            matches!(
+                                c.reason,
+                                SLICE
+                                    | DEBUG
+                                    | UNWIND
+                                    | CONSTRUCTOR
+                                    | "private Unix extension implementations"
+                                    | "unsized trait argument"
+                                    | "unsized macro argument"
+                            ) && contains(c, &e.block)
+                                && contains(c, &e.body)
+                                && c.owners.contains(&e.owner)
+                        })
+                })
+                .map(|e| (e.scope.as_str(), e.index, e.block.as_str()))
+                .collect::<BTreeSet<_>>();
+            let unsupported = super::markers::verify(before, after, unit, cuts, &mut enclosing, &removed_headers)?;
             let mut omitted = unsupported.iter().map(|(s, n)| (s, *n)).collect::<BTreeSet<_>>();
             for e in original.iter().filter(|e| e.is_body) {
                 if cuts.iter().any(|c| {
