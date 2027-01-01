@@ -6,6 +6,7 @@ import zlib
 
 import inflate_payload_cases as cases
 import inflate_payload_inputs as inputs
+import inflate_sweep_inputs as series
 from deflate_wire import DIST, FIXED
 
 STATUS = Struct("<BBB6IBQI")
@@ -32,7 +33,12 @@ class Payload(unittest.TestCase):
         self.assertEqual({item.state.bits for item in members}, set(range(8)))
         for item in members:
             d = zlib.decompressobj()
-            self.assertEqual(d.decompress(item.wire), item.seed + b"AB" + item.seed[:258])
+            plain = d.decompress(item.wire)
+            self.assertEqual(plain, item.seed + item.data)
+            self.assertIn(len(item.data), (260, 265, 520))
+            length = 3 if len(item.data) == 265 else 258
+            suffix = b"" if len(item.data) == 260 else b"BA" + item.seed[2 + length:260 + length]
+            self.assertEqual(item.data, b"AB" + item.seed[:length] + suffix)
             self.assertTrue(d.eof)
             self.assertEqual(d.unused_data, zlib.compress(b"second member"))
 
@@ -111,7 +117,7 @@ class Payload(unittest.TestCase):
         self.assertEqual(out, cases.HISTORY[:15] + bytes([0x9d]) * 245)
 
     def test_job_admission_and_disjoint_modes(self):
-        for bits, size, room in ((8, 15, 260), (0, 14, 260), (0, 15, 259), (0, 15, 261)):
+        for bits, size, room in ((8, 15, 260), (0, 14, 260), (0, 15, 259), (0, 15, -1)):
             with self.assertRaisesRegex(ValueError, "unsafe payload"):
                 cases.Case(bits, 0, bytes(size), room).request()
         stats = Counter()
@@ -122,3 +128,44 @@ class Payload(unittest.TestCase):
         for key in ["remaining_16", "remaining_27", "remaining_28", "short_length_subtable",
                     "short_distance_subtable", "max_distance", "full", "reads_previous_chunk"]:
             self.assertGreater(stats[key], 0)
+
+    def test_one_byte_either_side_of_both_continuation_conditions(self):
+        jobs = list(series.thresholds())
+        rows, stats = decode(DEEP, jobs)
+        self.assertEqual([stats[k] for k in ("fast", "rounds", "refill", "uncached_root", "exhausted")],
+                         [64, 96, 32, 24, 2])
+        for i, (job, (row, out)) in enumerate(zip(jobs, rows, strict=True)):
+            k, cost = (5, 56) if i < 32 else (260, 50)
+            twice = i % 4 >= 2
+            bits = cost + (68 if twice else 0)
+            self.assertEqual(row[0], cases.LEN)
+            self.assertEqual(row[-1], k + (260 if twice else 0))
+            self.assertEqual(8 * row[8] + job.initial - row[9], bits)
+            self.assertEqual(out[:k], b"AB" + cases.HISTORY[:k - 2])
+            if twice:
+                self.assertEqual(out[k:k + 260], b"BA" + cases.HISTORY[k:k + 258])
+
+    def test_window_splits_and_error_after_progress(self):
+        jobs = list(series.circle())
+        rows, counts = decode(((), ()), jobs)
+        self.assertEqual(counts["wrapped"], 183)
+        self.assertEqual(counts["continued"], 360)
+        self.assertTrue(all(row[0] == cases.TYPE and out[row[-1] - 1] == 65 for row, out in rows))
+        rows, counts = decode(((), ()), list(series.errors()))
+        self.assertEqual(counts["multi_bad"], 64)
+        self.assertEqual({r[2] for r, _ in rows}, {0, 1, 2, 3})
+        self.assertTrue(all(r[-1] >= 5 for r, _ in rows))
+
+    def test_exact_piece_and_slow_remainder(self):
+        totals = Counter()
+        for lit, dist, job in series.pieces():
+            if job.room != 256 * 1024:
+                continue
+            wire = ((), ()) if lit == FIXED else (lit, dist)
+            ((row, out),), stats = decode(wire, [job])
+            n = row[-1]
+            totals[n] += 1
+            self.assertEqual(out[:n], (b"a" if job.history else b"\0") * n)
+            self.assertEqual(out[n:], bytes([0x9d]) * (job.room - n))
+            self.assertEqual(stats["rounds"], 1016 if job.history else 1020)
+        self.assertEqual(totals, {262128: 6, 262144: 3})

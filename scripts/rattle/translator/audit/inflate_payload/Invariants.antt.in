@@ -1,4 +1,4 @@
-from Rattle.inflate_bits.specs use Table, Replicas, Terminal, Root, Row, Clean, slot, at, selected, depth, width_of, Leaf, Next, child, Cell
+from Rattle.inflate_bits.specs use Table, Replicas, Terminal, Root, Row, Clean, slot, at, selected, depth, width_of, Leaf, Next, child, Cell, spent, Series
 
 abbrev pub replicas {𝓁} : given.replicas-given {𝓁, _}
 replicas = record {
@@ -51,4 +51,24 @@ walk = record {
         × (now.used ≡ 0 → c ≡ child t w x)
         × (0 < now.used → (c ≡ selected t w x) × (depth t w x ≡ now.used) × Leaf d c);
     loop-kind-measure = λ now. 16 - now.used;
+}
+
+abbrev pub sweep {𝓁} : given.sweep-given {𝓁, _}
+sweep = record {
+    loop-len = λ now.
+        let a = now.args.r.old in let b = now.r.old in let w = now.w.old in let v = now.args.w.old in
+        let x = stream a.bytes.now a.ptr a.bits_used a.bit_buffer in
+        let n = spent a.ptr a.bits_used b.ptr b.bits_used in
+        let l : Table = λ k. let c = get_or now.len.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let d : Table = λ k. let c = get_or now.dist.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        (a.bytes ≡ b.bytes) × (a.end ≡ b.end) × (b.ptr + 8 ≤ b.end)
+        × (b.ptr + 15 ≤ b.end + b.bits_used / 8) × (b.bits_used < 64)
+        × (8 * b.ptr + a.bits_used ≡ 8 * a.ptr + b.bits_used + n)
+        × (now.rounds ≤ n) × (n ≤ 68 * now.rounds)
+        × (length w.buf ≡ length v.buf) × (v.filled + now.rounds ≤ w.filled)
+        × (w.filled + 260 ≤ length w.buf)
+        × ((t : ℕ) × Window b.bytes.now (x / 2 ^ n) b.ptr b.bits_used b.bit_buffer t)
+        × Series l now.lw d now.dw now.window.now now.size now.next now.have x (a.end - a.ptr)
+            a.bits_used v.buf v.filled now.rounds n w.buf w.filled 0 0;
+    loop-len-measure = λ now. length now.w.buf - now.w.filled;
 }

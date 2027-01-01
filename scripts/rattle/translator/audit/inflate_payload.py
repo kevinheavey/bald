@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter
 from hashlib import sha256
+from itertools import chain
 import json
 from pathlib import Path
 import re
@@ -12,6 +13,8 @@ import inflate_payload_cases as cases
 import inflate_payload_inputs as inputs
 import inflate_payload_source as source
 import inflate_tables
+import inflate_sweep_inputs as series
+import inflate_payload_trace
 from ruzstd_release import execute
 
 FILE = "inflate_bits/src/lib.rt"
@@ -48,6 +51,13 @@ MUTATIONS = [
     (FILE, "if second.pending { 6 } else { 7 }", "if second.pending { 7 } else { 6 }", (SUM, STATUS)),
     (FILE, "Action::Literal => w.push(batch.value as u8)", "Action::Literal => w.push(0)", STATUS),
     (FILE, "t.error = 3", "t.error = 2", STATUS),
+    (FILE, "if remaining >= 15 &&", "if remaining > 15 &&", "goal returns-clause-bounds"),
+    (FILE, "w.remaining() >= 260", "w.remaining() > 260", "goal returns-clause-bounds"),
+    (FILE, "let remaining = r.bytes_remaining_including_buffer();", "let remaining = r.bytes_remaining();",
+     "goal returns-clause-bounds"),
+    (FILE, "fast::<32>(w, window, size, next, have, distance", "fast::<32>(w, window, size, next, 0, distance",
+     "goal fast-outcome-requires"),
+    (FILE, "let first = batch.first;", "let first = batch.bits;", "goal returns-clause-room"),
 ]
 
 
@@ -69,7 +79,8 @@ def raw_machine(program):
 
 
 def machine(program):
-    fast_code(instructions(program, "inflate_bits::payload", False))
+    fast_code("".join(instructions(program, "inflate_bits::" + method, False)
+                      for method in ("step", "write_batch")))
     code = instructions(program, "inflate_bits::symbol", False)
     if not all(re.search(pattern, code) for pattern in (r"\bshlx\s", r"\bshrx\s")):
         raise ValueError("review checked slow path")
@@ -99,7 +110,7 @@ def trace(gdb, work, programs):
 
 def exercise(programs):
     stats = Counter()
-    for name, l, d, jobs in inputs.groups():
+    for name, l, d, jobs in chain(inputs.groups(), series.groups()):
         request, expected, counts = cases.group(l, d, jobs)
         stats.update(counts)
         for variant, path in programs.items():
@@ -120,6 +131,7 @@ def run(report, gdb):
         exercise(programs)
         if gdb:
             trace(gdb, work, programs)
+            inflate_payload_trace.trace(gdb, work, programs)
     print("checked payload walks and raw unproved calls to inflate_fast_help and len_and_friends")
 
 

@@ -2,7 +2,7 @@ from std.Bool use Bool, true, false, cond
 from native.Bool use ltb, eqb
 from RattleGenerated.Prelude use inl, inr, bit_and
 from Rattle.inflate_bits.specs use Table, Replicas, Terminal, Root, Leaf, Cell, Usable, Next, Row, Clean,
-    slot, at, via, child, selected, depth, width_of, more_bits, used, value, ahead, leading, doubles, two, kept_bits, amount
+    slot, at, via, child, selected, depth, width_of, more_bits, used, value, ahead, leading, doubles, two, kept_bits, amount, spent, Series, Emit
 
 pub leaf-add-allowed {𝓁} : needs.leaf-add-allowed-goal {𝓁}
 leaf-add-allowed k = grind (limit (k.args.c.op - 16) 13 grind)
@@ -396,3 +396,87 @@ stalled-returns-clause-cursor k =
             ]
         ]
     ]
+
+pub turn-returns-clause-output {𝓁} : needs.turn-returns-clause-output-goal {𝓁}
+turn-returns-clause-output k x m win =
+    let first = k.step-batch.ensures.literal x m win in
+    let second = k.step-batch.ensures.distance x m win in
+    let w = k.write_batch-status.ensures.bytes in
+    (w.0, λ i lt. grind (w.1 i grind), grind, grind, grind, λ low high.
+        let pair = k.step-batch.ensures.pair (first.4.1 (low, high)) in
+        let valid = second pair.0 pair.1 pair.2 in
+        let status = k.write_batch-status.ensures.status in
+        (grind, λ bad. grind only (first, pair.2, valid, bad, status.3 pair.1),
+         λ lower upper. (grind only (first, valid, lower, upper, pair.2, status.4 pair.1),
+                         grind only (first, valid, lower, upper, pair.2, status.4 pair.1,
+                                     w.2 pair.1))))
+
+continued : (l : Table) (lw : ℕ) (d : Table) (dw : ℕ) (win : List ℕ)
+    (size next have x avail start : ℕ) (old : List ℕ) (initial i k : ℕ)
+    (buf : List ℕ) (p n : ℕ) (out : List ℕ) (q m e : ℕ) →
+    Series l lw d dw win size next have x avail start old initial i k buf p 0 0 →
+    needed start k + 15 ≤ avail → p + 260 ≤ length old → k < n →
+    Emit l lw d dw win size next have (x / 2 ^ k) (n - k) buf p out q m e →
+    Series l lw d dw win size next have x avail start old initial (suc i) n out q m e
+continued l lw d dw win size next have x avail start old initial i k buf p n out q m e chain input room progress writes =
+    (k, buf, p, chain, input, room, progress, writes)
+
+pub sweep-loop-len-init {𝓁} : needs.sweep-loop-len-init-goal {𝓁}
+sweep-loop-len-init k =
+    let a = k.args.r.old in let xs = a.bytes.now in let x = stream xs a.ptr a.bits_used a.bit_buffer in
+    let fresh = stream_ready xs a.ptr a.bits_used a.bit_buffer grind grind in
+    let w = k.if-bits_in_buffer-lt10.r in
+    let ready : Window w.bytes.now x w.ptr w.bits_used w.bit_buffer 64 =
+        grind (refilled xs x a.ptr a.bits_used a.bit_buffer a.bits_used k.ranges.r-bytes-items fresh grind) in
+    (grind, grind, grind, grind, grind, grind, grind, grind, grind, grind, grind, (64, grind), grind)
+
+pub sweep-loop-len-preserved {𝓁} : needs.sweep-loop-len-preserved-goal {𝓁}
+sweep-loop-len-preserved k =
+    let a = k.args.r.old in let xs = a.bytes.now in let x = stream xs a.ptr a.bits_used a.bit_buffer in
+    let b = k.loop-len.r in let inv = k.loop-len.invariant in let out = k.loop-len.w in
+    let n = spent a.ptr a.bits_used b.ptr b.bits_used in let y = x / 2 ^ n in
+    let turn = k.turn-status in let s = turn.result in let v = k.args.w.old in
+    let done = k.borrow-turn.new in let w = k.borrow-turn-2.new in
+    let steps = n + s.2 in
+    let exact = turn.ensures.state y inv.11.0 inv.11.1 in
+    let t = kept_bits b.bits_used s.1 s.2 in
+    let tail : Window done.bytes.now (x / 2 ^ steps) done.ptr done.bits_used done.bit_buffer t =
+        grind only (exact, jumps x n s.2) in
+    let l : Table = λ j. let c = get_or k.args.len.now j (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+    let d : Table = λ j. let c = get_or k.args.dist.now j (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+    let result = continued l k.args.lw d k.args.dw k.args.window.now k.args.size k.args.next k.args.have x
+        (a.end - a.ptr) a.bits_used v.buf v.filled k.loop-len.rounds n out.buf out.filled steps w.buf w.filled
+        s.0.mode s.0.error inv.12 grind grind grind (grind (turn.ensures.output y inv.11.0 inv.11.1)) in
+    (grind, grind, grind, grind, grind, grind, grind, grind, grind, grind, grind,
+     (t, grind only (tail, inv.5, turn.ensures.room.3)),
+     grind only (result, inv.5, turn.ensures.room, k.rounds.is, k.if-mode-eq0.is))
+
+pub sweep-returns-clause-cursor {𝓁} : needs.sweep-returns-clause-cursor-goal {𝓁}
+sweep-returns-clause-cursor k =
+    let a = k.args.r.old in let xs = a.bytes.now in let x = stream xs a.ptr a.bits_used a.bit_buffer in
+    let b = k.loop-len.r in let inv = k.loop-len.invariant in let out = k.loop-len.w in
+    let n = spent a.ptr a.bits_used b.ptr b.bits_used in let y = x / 2 ^ n in
+    let turn = k.turn-status in let s = turn.result in let v = k.args.w.old in
+    let done = k.borrow-turn.new in let w = k.borrow-turn-2.new in
+    let steps = n + s.2 in
+    let exact = turn.ensures.state y inv.11.0 inv.11.1 in
+    let t = kept_bits b.bits_used s.1 s.2 in
+    let tail : Window done.bytes.now (x / 2 ^ steps) done.ptr done.bits_used done.bit_buffer t =
+        grind only (exact, jumps x n s.2) in
+    let j = done.bits_used % 8 in
+    grind (low (x / 2 ^ steps) t j grind, mod-lt done.bit_buffer (positive j))
+
+pub sweep-returns-clause-output {𝓁} : needs.sweep-returns-clause-output-goal {𝓁}
+sweep-returns-clause-output k =
+    let a = k.args.r.old in let xs = a.bytes.now in let x = stream xs a.ptr a.bits_used a.bit_buffer in
+    let b = k.loop-len.r in let inv = k.loop-len.invariant in let out = k.loop-len.w in
+    let n = spent a.ptr a.bits_used b.ptr b.bits_used in let y = x / 2 ^ n in
+    let turn = k.turn-status in let s = turn.result in let v = k.args.w.old in
+    let done = k.borrow-turn.new in let w = k.borrow-turn-2.new in
+    let steps = n + s.2 in
+    let l : Table = λ j. let c = get_or k.args.len.now j (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+    let d : Table = λ j. let c = get_or k.args.dist.now j (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+    let result = continued l k.args.lw d k.args.dw k.args.window.now k.args.size k.args.next k.args.have x
+        (a.end - a.ptr) a.bits_used v.buf v.filled k.loop-len.rounds n out.buf out.filled steps w.buf w.filled
+        s.0.mode s.0.error inv.12 grind grind grind (grind (turn.ensures.output y inv.11.0 inv.11.1)) in
+    grind only (result, inv.5, turn.ensures.room.3, k.end-w, k.rounds.is, k.return_unused_bytes.ensures.cursor)

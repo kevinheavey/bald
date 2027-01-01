@@ -16,6 +16,7 @@ CASE = Path(__file__).with_name("inflate_payload")
 
 
 def validate(src):
+    match.writer.validate(src)
     bits.validate(src)
     tables.validate(src)
     # release.inputs checks the only differences in guest inflate.rs,
@@ -24,6 +25,7 @@ def validate(src):
 
 def additions():
     return {
+        "inflate/window.rs": (CASE / "window.rs").read_text(),
         "lib.rs": "pub use self::inflate::payload;\n",
         "inflate.rs": (CASE / "shared.rs").read_text() + "\n" + (CASE / "observe.rs").read_text(),
     }
@@ -150,7 +152,7 @@ def stage(root, src):
     fixture = (CASE / "shared.rs").read_text() + "\n" + (CASE / "Checked.rt").read_text()
     fixture = once(fixture, "t: &Status) {", "t: &Status)\n"
                    "    requires { r.now.ptr ≤ r.now.end × r.now.end ≡ length r.now.bytes.now }\n{")
-    library_src = library(src) + "\n" + fixture
+    library_src = library(src) + "\n" + fixture + "\n" + (CASE / "Run.rt").read_text()
     target = inflate_check.library(root, bits.CASE, library_src, (writer.name, match.CASE.name))
     project = target.parent.parent
     tables.files(project, src)

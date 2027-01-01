@@ -1,0 +1,105 @@
+#[total]
+fn turn(
+    r: &mut BitReader, len: &[Code], lw: u8, dist: &[Code], dw: u8,
+    w: &mut Writer, window: &[u8], size: usize, next: usize, have: usize,
+) -> (Status, u8, u8)
+    requires {
+        let l : specs.Table = λ k. let c = get_or len.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let d : specs.Table = λ k. let c = get_or dist.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let a = r.old in
+        specs.Usable false l (length len.now) lw × specs.Usable true d (length dist.now) dw
+        × a.ptr + 8 ≤ a.end × a.end ≡ length a.bytes.now × a.bits_used < 64
+        × a.ptr + 15 ≤ a.end + a.bits_used / 8
+        × specs.History window.now size next have × w.old.filled + 260 ≤ length w.old.buf
+    }
+    ensures room {
+        let a = r.old in let b = r.new in let t = result.0 in let first = result.1 in let bits = result.2 in
+        b.bytes ≡ a.bytes × b.end ≡ a.end × b.ptr ≤ b.end
+        × b.ptr * 8 + a.bits_used ≡ a.ptr * 8 + b.bits_used + bits
+        × b.bits_used < 64 × 0 < first × first ≤ 40 × first ≤ bits × bits ≤ first + 28
+        × length w.new.buf ≡ length w.old.buf × w.old.filled ≤ w.new.filled
+        × w.new.filled ≤ w.old.filled + 260
+        × (t.mode ≡ 0 → w.old.filled < w.new.filled × t.error ≡ 0)
+        × t.mode ≤ 2 × t.rc ≡ 0 × t.length ≡ 0 × t.offset ≡ 0
+        × t.was ≡ 0 × t.extra ≡ 0 × t.back ≡ 0
+    }
+    ensures state {
+        let a = r.old in let b = r.new in
+        (x m : ℕ) → specs.Window a.bytes.now x a.ptr a.bits_used a.bit_buffer m →
+            specs.Window b.bytes.now (x / 2 ^ result.2) b.ptr b.bits_used b.bit_buffer
+                (specs.kept_bits a.bits_used result.1 result.2)
+    }
+    ensures output {
+        let l : specs.Table = λ k. let c = get_or len.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let d : specs.Table = λ k. let c = get_or dist.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let a = r.old in
+        (x m : ℕ) → specs.Window a.bytes.now x a.ptr a.bits_used a.bit_buffer m →
+            specs.Emit l lw d dw window.now size next have x result.2 w.old.buf w.old.filled
+                w.new.buf w.new.filled result.0.mode result.0.error
+    }
+{
+    let batch = step(r, len, lw, dist, dw);
+    let first = batch.first;
+    let bits = batch.bits;
+    let status = write_batch(w, batch, window, size, next, have);
+    (status, first, bits)
+}
+
+#[total]
+pub fn sweep(
+    r: &mut BitReader, len: &[Code], lw: u8, dist: &[Code], dw: u8,
+    w: &mut Writer, window: &[u8], size: usize, next: usize, have: usize,
+) -> (Status, usize)
+    requires {
+        let l : specs.Table = λ k. let c = get_or len.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let d : specs.Table = λ k. let c = get_or dist.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let a = r.old in
+        specs.Usable false l (length len.now) lw × specs.Usable true d (length dist.now) dw
+        × a.ptr + 15 ≤ a.end × a.end ≡ length a.bytes.now
+        × a.bits_used < 8 × a.bit_buffer < 2 ^ a.bits_used
+        × specs.History window.now size next have × w.old.filled + 260 ≤ length w.old.buf
+    }
+    ensures bounds {
+        let a = r.old in let b = r.new in let t = result.0 in
+        b.bytes ≡ a.bytes × b.end ≡ a.end × b.ptr ≤ b.end × a.ptr ≤ b.ptr × b.bits_used < 8
+        × length w.new.buf ≡ length w.old.buf × w.old.filled ≤ w.new.filled × w.new.filled ≤ length w.old.buf
+        × 0 < result.1 × w.old.filled + result.1 ≤ w.new.filled + 1
+        × (t.mode ≡ 0 → t.error ≡ 0 × ((b.end < b.ptr + 15) ⊎ (length w.new.buf < w.new.filled + 260)))
+        × t.mode ≤ 2 × t.rc ≡ 0 × t.length ≡ 0 × t.offset ≡ 0
+        × t.was ≡ 0 × t.extra ≡ 0 × t.back ≡ 0
+    }
+    ensures cursor {
+        let a = r.old in let b = r.new in let n = specs.spent a.ptr a.bits_used b.ptr b.bits_used in
+        let x = specs.stream a.bytes.now a.ptr a.bits_used a.bit_buffer in
+        b.ptr ≡ a.ptr + specs.needed a.bits_used n
+        × b.bits_used + n ≡ a.bits_used + 8 * (b.ptr - a.ptr)
+        × result.1 ≤ n × n ≤ 68 * result.1
+        × b.bit_buffer ≡ x / 2 ^ n % 2 ^ b.bits_used × b.bit_buffer < 2 ^ b.bits_used
+    }
+    ensures output {
+        let l : specs.Table = λ k. let c = get_or len.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let d : specs.Table = λ k. let c = get_or dist.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let a = r.old in let b = r.new in let n = specs.spent a.ptr a.bits_used b.ptr b.bits_used in
+        let x = specs.stream a.bytes.now a.ptr a.bits_used a.bit_buffer in
+        specs.Series l lw d dw window.now size next have x (a.end - a.ptr) a.bits_used
+            w.old.buf w.old.filled result.1 n w.new.buf w.new.filled result.0.mode result.0.error
+    }
+{
+    if r.bits_in_buffer() < 10 {
+        r.refill();
+    }
+    let mut rounds = 0;
+    let status = loop {
+        let (status, _, _) = turn(r, len, lw, dist, dw, w, window, size, next, have);
+        rounds += 1;
+        if status.mode == 0 {
+            let remaining = r.bytes_remaining_including_buffer();
+            if remaining >= 15 && w.remaining() >= 260 {
+                continue;
+            }
+        }
+        break status;
+    };
+    r.return_unused_bytes();
+    (status, rounds)
+}

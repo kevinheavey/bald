@@ -23,8 +23,12 @@ pub fn payload(l: &[u16], d: &[u16], mut src: &[u8], out: &mut Vec<u8>) {
         let job = next_job(&mut src);
         let end = 1 + job.prefix.len() + job.room;
         let mut bytes = vec![0x9d; end + 1];
+        let mut area = job.window.to_vec();
         let mut s = State::new(job.input, Writer::new(&mut bytes[1..end]));
         install(&mut s, l, d);
+        if job.size > 0 {
+            s.window = window::payload_window(&mut area, job.size, job.next, job.have);
+        }
         s.mode = Mode::Len;
         s.writer.extend(job.prefix);
         s.bit_reader.prime(job.initial, job.hold);
@@ -38,7 +42,7 @@ pub fn payload(l: &[u16], d: &[u16], mut src: &[u8], out: &mut Vec<u8>) {
         } else {
             // SAFETY: 15 bytes in, 260 out, fewer than 8 buffered bits.
             // One iteration writes at least one byte or changes the mode.
-            assert!(job.input.len() >= 15 && job.room == 260 && job.initial < 8);
+            assert!(job.input.len() >= 15 && job.room >= 260 && job.initial < 8);
             unsafe { inflate_fast_help(&mut s, 0) };
             0
         };
@@ -64,6 +68,7 @@ pub fn payload(l: &[u16], d: &[u16], mut src: &[u8], out: &mut Vec<u8>) {
             Status { mode, rc, error, length: s.length, offset: s.offset, was: s.was, extra: s.extra, back: s.back };
         let filled = s.writer.len();
         record_job(out, &job, &s.bit_reader, &t);
+        assert_eq!(area.as_slice(), job.window);
         assert_eq!(bytes[0], 0x9d);
         assert_eq!(bytes[end], 0x9d);
         record_writer(out, &job, filled, &bytes[1..end]);

@@ -27,11 +27,26 @@ class Case:
     data: bytes
     room: int
     prefix: bytes = b""
+    history: bytes = b""
+    size: int = 0
+
+    def window(self):
+        size = self.size
+        if size == 0 and not self.history:
+            return 0, 0, bytes(64)
+        if size not in (256, 512, 1024, 2048, 4096, 8192, 16384, 32768):
+            raise ValueError("invalid window")
+        head = len(self.history) % size
+        tail = self.history[-size:]
+        split = len(tail) - head
+        return head, len(tail), tail[split:] + tail[:split] + bytes([0x73]) * (size + 64 - len(tail))
 
     def request(self):
-        if self.initial not in range(8) or (self.room != 0 and (self.room != 260 or len(self.data) < 15)):
+        if self.initial not in range(8) or (self.room != 0 and (self.room < 260 or len(self.data) < 15)):
             raise ValueError("unsafe payload probe")
-        return pack("<5I", self.room, self.initial, self.hold, len(self.prefix), len(self.data)) + self.prefix + self.data
+        head, have, area = self.window()
+        fields = pack("<8I", self.room, self.initial, self.hold, len(self.prefix), len(self.data), self.size, head, have)
+        return fields + area + self.prefix + self.data
 
 
 @lru_cache(maxsize=32)
@@ -137,9 +152,37 @@ def stalled(r, l, d, lw, dw, stats):
     return finish(MATCH)
 
 
-def quick(job, r, l, d, lw, dw, stats):
-    start = p = len(job.prefix)
-    output = bytearray(job.prefix + bytes([0x9d]) * job.room)
+def expand(job, output, p, distance, size, stats):
+    # A logical periodic match never reads padding. The chunk operations
+    # can read and write up to 31 spare bytes. Check both views.
+    start = p
+    head, have, area = job.window()
+    linear = job.history[-have:] + output[:p]
+    period = linear[-distance:]
+    logical = (period * (size // distance + 1))[:size]
+    if distance > p:
+        past = min(distance - p, size)
+        begin = (head - (distance - p)) % job.size
+        first = min(past, job.size - begin)
+        p = writer.apply(output, p, area, writer.WINDOW, writer.AVX2, begin, first, stats)
+        stats["window"] += 1
+        if past > first:
+            p = writer.apply(output, p, area, writer.WINDOW, writer.AVX2, 0, past - first, stats)
+            stats["wrapped"] += 1
+        if past < size:
+            stats["continued"] += 1
+    left = size - (p - start)
+    if left:
+        p = writer.apply(output, p, b"", writer.MATCH, writer.AVX2, distance, left, stats)
+    if p != start + size or output[start:p] != logical:
+        raise ValueError("window copy differs from logical history")
+    return p
+
+
+def turn(job, r, l, d, lw, dw, output, p, have, stats):
+    start = p
+    start_bits = r.used
+    after = None
     leads = 0
     mode = LEN
     error = 0
@@ -159,32 +202,67 @@ def quick(job, r, l, d, lw, dw, stats):
             stats["literal"] += 1
         else:
             size = LENGTHS[code - 257] + r.read(length_extra(code))
-            bits = 56 + job.initial - r.used
+            bits = 56 + (job.initial - start_bits) % 8 - (r.used - start_bits)
             stats["refill" if bits < 28 else "prefetched"] += 1
             if bits in (16, 27, 28):
                 stats[f"remaining_{bits}"] += 1
+            after = r.used
             code = r.symbol(d, stats, "distance", dw)
             if code < 0 or code > 29:
                 error = DISTANCE_CODE
             else:
                 distance = DISTANCES[code] + r.read(distance_extra(code))
-                if distance > p:
+                if distance > p + have:
                     error = TOO_FAR
                 else:
-                    p = writer.apply(output, p, b"", writer.MATCH, writer.AVX2, distance, size, stats)
+                    p = expand(job, output, p, distance, size, stats)
                     stats["match"] += 1
                     if distance == 32768:
                         stats["max_distance"] += 1
         break
+    n = r.used - start_bits
+    # This tracks the original fast implementation's speculative window
+    # only to classify coverage. Reads use the independent canonical tree.
+    cached = 56 + (job.initial - start_bits) % 8 - n
+    if after is not None and bits < 28:
+        cached = 56 + (job.initial - after) % 8 - (r.used - after)
     if error:
         mode = BAD
         stats[f"fast_error_{error}"] += 1
-    if r.used > 68 or p > len(output):
+    if n > 68 or p > len(output) or (mode == LEN and p <= start):
         raise ValueError("payload bounds")
     stats[f"fast_{MODES[mode]}"] += 1
     stats[f"prefix_{leads}"] += 1
-    stats["max_bits"] += r.used == 68
+    stats["max_bits"] += n == 68
     stats["full"] += p - start == 260
+    return p, mode, error, cached
+
+
+def quick(job, r, l, d, lw, dw, stats):
+    start = p = len(job.prefix)
+    output = bytearray(job.prefix + bytes([0x9d]) * job.room)
+    have = min(job.size, len(job.history))
+    rounds = 0
+    while True:
+        p, mode, error, cached = turn(job, r, l, d, lw, dw, output, p, have, stats)
+        rounds += 1
+        if mode != LEN:
+            break
+        remaining = (r.available - r.used) // 8
+        room = len(output) - p
+        if remaining < 15 or room < 260:
+            if rounds > 1:
+                stats["stop_input"] += remaining < 15
+                stats["stop_output"] += room < 260
+            break
+        stats["again"] += 1
+        stats["input_15"] += remaining == 15
+        stats["output_260"] += room == 260
+        stats["uncached_root"] += cached < lw
+        stats["exhausted"] += cached == 0
+    stats["rounds"] += rounds
+    if rounds > 1:
+        stats["multi_" + MODES[mode]] += 1
     return (pack("<BBB", mode, CONTINUE, error) + bytes(20)
             + r.state(False) + pack("<I", p - start) + output[start:])
 

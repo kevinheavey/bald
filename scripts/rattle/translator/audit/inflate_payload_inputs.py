@@ -129,6 +129,17 @@ def groups():
     yield "one-distance", (0,) * 256 + (1, 1), (1,), degenerate()
 
 
+def cached_pair(code):
+    # Two initial 10-bit literals and a full 28-bit distance. Depending
+    # on the first length code, the reader consumes 56 or 50 bits.
+    a = token(DEEP_LIT, DEEP_DIST, (65, 66), code, 0, 29, 8191)
+    b = token(DEEP_LIT, DEEP_DIST, (66, 65), 284, 31, 29, 8191)
+    if (a.n, b.n) != (56 if code == 257 else 50, 68):
+        raise ValueError("unexpected header widths")
+    a.put(b.x, b.n)
+    return a.symbol(DEEP_LIT, 256)
+
+
 def members():
     # Split the code-length run at different points to move the DATA
     # start to every possible bit position without changing either tree.
@@ -146,3 +157,9 @@ def members():
         w.put(payload.x, payload.n)
         w.symbol(256, DEEP_LIT)
         yield Member(f"68-bits-{n}", w.build(), b"AB" + seed[:258], seed)
+        for code, size in ((257, 3), (285, 258)):
+            v = header(DEEP_LIT, DEEP_DIST, operations=operations)
+            q = cached_pair(code)
+            v.put(q.x, q.n)
+            data = b"AB" + seed[:size] + b"BA" + seed[size + 2:size + 260]
+            yield Member(f"cached-{size}-{n}", v.build(), data, seed)

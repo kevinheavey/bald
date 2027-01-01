@@ -11,6 +11,10 @@ struct Job<'a> {
     hold: u64,
     prefix: &'a [u8],
     input: &'a [u8],
+    window: &'a [u8],
+    size: usize,
+    next: usize,
+    have: usize,
 }
 
 fn next_job<'a>(src: &mut &'a [u8]) -> Job<'a> {
@@ -19,11 +23,16 @@ fn next_job<'a>(src: &mut &'a [u8]) -> Job<'a> {
     let hold = payload_word(src);
     let history = payload_word(src);
     let n = payload_word(src);
-    let (prefix, bytes) = src.split_at(history);
+    let size = payload_word(src);
+    let next = payload_word(src);
+    let have = payload_word(src);
+    assert!(size <= 32768);
+    let (window, rest) = src.split_at(size + 64);
+    let (prefix, bytes) = rest.split_at(history);
     let (input, rest) = bytes.split_at(n);
     *src = rest;
-    assert!(initial < 8 && (room == 0 || (room == 260 && n >= 15)));
-    Job { room, initial: initial as u8, hold: hold as u64, prefix, input }
+    assert!(initial < 8 && (room == 0 || (room >= 260 && n >= 15)));
+    Job { room, initial: initial as u8, hold: hold as u64, prefix, input, window, size, next, have }
 }
 
 #[derive(Default)]
