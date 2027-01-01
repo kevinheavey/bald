@@ -12,6 +12,7 @@ use syn::{spanned::Spanned, visit::Visit};
 mod companions;
 mod comparisons;
 mod consumer;
+mod imports;
 mod macros;
 pub(crate) mod overlay;
 #[cfg(test)]

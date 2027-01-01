@@ -144,6 +144,8 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
     let dir = tmp.path().join("client");
     fs::create_dir(&dir)?;
     let input = r#"
+        pub mod handles;
+        pub mod constructors;
         use renamed::{Packet,Buffer};
         use std::boxed::Box as Parcel;
         pub fn read<'a>(input:&'a [u8])->&'a Packet { Packet::read(input) }
@@ -182,6 +184,24 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
         }
 "#;
     fs::write(dir.join("lib.rs"), input)?;
+    fs::write(
+        dir.join("handles.rs"),
+        r#"
+        #![deny(unused_imports, unused_parens)]
+        use renamed::{Packet, Buffer};
+        pub fn select<'a>(x: &Option<&'a Packet>, y: &'a Packet, _: &Buffer) -> &'a Packet {
+            match x { Some(word) => word, None => y }
+        }
+    "#,
+    )?;
+    fs::write(
+        dir.join("constructors.rs"),
+        r#"
+        use renamed::{Buffer, Packet};
+        pub fn bytes(_: &Packet, _: &Buffer) {}
+        #[cfg(test)] pub fn read(v:&[u8]) -> &Packet { Packet::read(v) }
+    "#,
+    )?;
     let q = Package {
         src: dir.clone(),
         edition: p.edition.clone(),
@@ -206,7 +226,13 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
     let (client, changes) = crate::emit::generate(tmp.path(), "reader", &g["reader"], &labels, &r)?;
     ensure!(changes.iter().any(|e| e["rule"] == "borrowed byte string consumers"), "missing view consumer");
     let file = tmp.path().join(client.trim_start_matches("//")).join("src/lib.rs");
+    let handles = fs::read_to_string(file.with_file_name("handles.rs"))?;
+    assert!(handles.contains("use renamed::{        Buffer};"), "{handles}");
+    assert!(handles.contains("Some(word) => *(word),"), "{handles}");
+    let constructors = fs::read_to_string(file.with_file_name("constructors.rs"))?;
+    assert!(constructors.contains("use renamed::{Buffer, Packet};"));
     let result = fs::read_to_string(file)?;
+    assert!(result.contains("use renamed::{Packet,Buffer};"));
     assert!(result.contains("::renamed::__BaldSharedPacket<'a>"));
     assert!(result.contains("::renamed::__BaldOwnedPacket"));
     assert!(result.contains("T: ::renamed::__bald_borrows::__BaldBorrowPacket"));

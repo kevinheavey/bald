@@ -1422,6 +1422,27 @@ impl<'a> Resolver<'a> {
         checked(&mut self.staged_command(id, p, src, test, probe)?)
     }
 
+    pub(crate) fn byte_unused(
+        &self,
+        id: &str,
+        p: &Package,
+        src: &Path,
+        test: bool,
+        projected: bool,
+    ) -> Result<Vec<serde_json::Value>> {
+        let mut cmd = Command::new("rustc");
+        cmd.env("RUSTC_BOOTSTRAP", "1");
+        if projected {
+            cmd = self.overlay(&self.dir.path().join("byte_strings"), id, p, src, None)(cmd, test)?;
+            if src.parent().context("missing byte stage")?.join(crate::forward::MANIFEST).try_exists()? {
+                self.support(&mut cmd);
+            }
+        } else {
+            cmd = self.staged_command(id, p, src, test, cmd)?;
+        }
+        self.unused_diagnostics(cmd)
+    }
+
     pub(crate) fn byte_test_helpers(
         &self,
         id: &str,

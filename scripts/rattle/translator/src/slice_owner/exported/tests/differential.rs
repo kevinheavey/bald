@@ -304,6 +304,7 @@ fn application_metadata() -> Result<()> {
     ensure!(graph.values().filter(|p| p.deps.contains(&provider)).count() == 47, "review direct byte clients");
     let mut checked = graph.clone();
     let mut changed = BTreeSet::new();
+    let mut imports = BTreeMap::new();
     let mut provider_info: Option<(String, vector::Queries)> = None;
     let mut inputs = BTreeMap::new();
     // Resolve against one unmodified release graph, then build all the
@@ -327,10 +328,13 @@ fn application_metadata() -> Result<()> {
                 .with_context(|| format!("checking original {name}"))?;
             plan.add(&stage.src, &rows, family, keys).with_context(|| format!("inspecting {name}"))?;
             let alias = p.deps.contains(&provider).then(|| p.extern_name(&provider));
+            let prior =
+                plan.imports(family, alias.as_deref(), false, |test| r.byte_unused(&id, p, &stage.src, test, false))?;
             let files =
                 plan.rewrite(&stage.src, family, alias.as_deref()).with_context(|| format!("projecting {name}"))?;
             if !files.is_empty() {
                 changed.insert(name.clone());
+                imports.insert(name.clone(), (prior, files));
                 eprintln!("projected {name}");
             }
         }
@@ -340,6 +344,9 @@ fn application_metadata() -> Result<()> {
     let after = Resolver::new(&checked)?;
     for (i, name) in order.iter().enumerate() {
         let p = &checked[name];
+        if let Some((prior, mut files)) = imports.remove(name) {
+            prior.clean(&p.src, &mut files, |test| after.byte_unused(&ident(name), p, &p.src, test, false))?;
+        }
         after.check_lints(&ident(name), p, &p.src, false).with_context(|| format!("checking projected {name}"))?;
         crate::resources::verify(p)?;
         if (i + 1).is_multiple_of(100) {

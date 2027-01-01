@@ -51,6 +51,7 @@ pub(crate) fn apply(
     let imported = imported(root, p.deps.iter().map(|d| labels[d].as_str()))?;
     let mut scope = TestScope::default();
     let mut files = Vec::new();
+    let mut pending = super::imports::Inventory::default();
     let family = if let Some(edit) = local {
         ensure!(imported.is_none(), "multiple public byte families");
         let mut provider: Provider = serde_json::from_value(edit["details"].clone())?;
@@ -69,6 +70,10 @@ pub(crate) fn apply(
         if let Some(rows) = other {
             plan.add(src, &rows, &family.family, &family.keys)?;
         }
+        if scope.missing.is_empty() {
+            pending =
+                plan.imports(&family.family, alias.as_deref(), true, |test| r.byte_unused(id, p, src, test, false))?;
+        }
         files = plan.rewrite(src, &family.family, alias.as_deref())?;
         family
     } else {
@@ -81,6 +86,7 @@ pub(crate) fn apply(
         let alias = imports.iter().find_map(|(k, v)| (v == name).then_some(k.as_str()));
         plan.rewrite(path, &family.family, alias)
     })?;
+    pending.clean(src, &mut files, |test| r.byte_unused(id, p, src, test, true))?;
     let dispatch = r.check_overlay(Layer::ByteStrings, id, p, src, &scope)?;
     if let (Some(before), slices) = previous {
         before.recheck_slices(p, src, &dispatch, slices)?;

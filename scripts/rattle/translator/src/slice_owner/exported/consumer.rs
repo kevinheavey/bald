@@ -168,6 +168,17 @@ impl Plan {
         Ok(())
     }
 
+    pub(super) fn imports(
+        &self,
+        provider: &str,
+        alias: Option<&str>,
+        tests: bool,
+        lint: impl Fn(bool) -> Result<Vec<Value>>,
+    ) -> Result<super::imports::Inventory> {
+        let sources = self.files.iter().filter(|(_, f)| !f.types.is_empty()).map(|(p, _)| p);
+        super::imports::Inventory::capture(sources, provider, alias, tests, lint)
+    }
+
     pub(super) fn rewrite(self, src: &Path, provider: &str, alias: Option<&str>) -> Result<Vec<Value>> {
         let name = provider.rsplit("::").next().context("missing slice name")?;
         let mut edits = Vec::new();
@@ -399,10 +410,14 @@ impl Consumer<'_> {
                     self.changes.0.push((hi..hi, suffix.into()));
                     continue;
                 }
-                "copy_inner" | "copy_bytes" => {
-                    let suffix = if kind == "copy_bytes" { ")).__bald_as_ref()" } else { "))" };
-                    self.changes.0.push((lo..lo, "(*(".into()));
-                    self.changes.0.push((hi..hi, suffix.into()));
+                "copy_inner" | "copy_arm" | "copy_bytes" => {
+                    let (open, close) = match kind.as_str() {
+                        "copy_arm" => ("*(", ")"),
+                        "copy_bytes" => ("(*(", ")).__bald_as_ref()"),
+                        _ => ("(*(", "))"),
+                    };
+                    self.changes.0.push((lo..lo, open.into()));
+                    self.changes.0.push((hi..hi, close.into()));
                     continue;
                 }
                 "compared_borrow" | "compared_receiver" | "compared_place" => {
@@ -572,6 +587,16 @@ impl<'ast> Visit<'ast> for Consumer<'_> {
             self.file.types.remove(&coords(&*q.ty));
         }
         syn::visit::visit_expr_path(self, path);
+    }
+
+    fn visit_arm(&mut self, arm: &'ast syn::Arm) {
+        // An entire match arm needs no outer precedence parentheses.
+        if let Some(kind) = self.file.projections.get_mut(&coords(&*arm.body))
+            && kind == "copy_inner"
+        {
+            *kind = "copy_arm".into();
+        }
+        syn::visit::visit_arm(self, arm)
     }
 
     fn visit_expr_match(&mut self, expr: &'ast syn::ExprMatch) {
