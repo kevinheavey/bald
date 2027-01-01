@@ -14,6 +14,7 @@ const CASES: &[(&str, &[&str], usize)] = &[
     ("byte_ranges", &["bstr"], 256),
     ("byte_records", &["bstr"], 600),
     ("byte_inputs", &["bstr"], 640),
+    ("byte_arguments", &["bstr"], 320),
     ("symbol_patterns", &["bald_symbol_pattern"], 3010),
     ("version_scripts", &["bald_version_script", "bald_version_script_lex"], 939),
     (
@@ -209,6 +210,7 @@ fn application_metadata() -> Result<()> {
     let mut checked = graph.clone();
     let mut changed = BTreeSet::new();
     let mut details = Value::Null;
+    let mut inputs = BTreeMap::new();
     // Resolve against one unmodified release graph, then build all the
     // new metadata in a fresh graph. This test covers only the library
     // configuration. Full generation still checks the test configuration.
@@ -219,8 +221,9 @@ fn application_metadata() -> Result<()> {
         if *name == provider {
             let edits = provider_edits(&stage.src, &id, p, &r)?;
             details = edits[0]["details"].clone();
+            inputs = serde_json::from_value(edits[1]["shared_inputs"].clone())?;
         } else {
-            let mut plan = consumer::Plan::default();
+            let mut plan = consumer::Plan::with_inputs(inputs.clone());
             let family = details["family"].as_str().context("missing byte provider")?;
             let rows = r
                 .byte_strings(&id, p, &stage.src, false, "client")

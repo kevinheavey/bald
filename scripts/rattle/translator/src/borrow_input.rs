@@ -223,6 +223,14 @@ impl<'a> Bytes<'a> for {name}<'a> {{
             }
         }
     }
+    let mut shared_inputs = BTreeMap::new();
+    if carrier.is_some() {
+        for input in chosen.values().filter(|v| !v.mutable && !v.from) {
+            let relative: String = serde_json::from_str(&input.owner)?;
+            ensure!(relative.starts_with("::"), "unqualified byte input");
+            ensure!(shared_inputs.insert(format!("{id}{relative}"), input.index).is_none(), "duplicate byte input");
+        }
+    }
     let sites = write(src, &mut edits, &helper)?;
     let mut after = vec![];
     for test in [false, true] {
@@ -242,6 +250,7 @@ impl<'a> Bytes<'a> for {name}<'a> {{
         "forwarded":chosen.values().map(|i|i.forwarded.len()).sum::<usize>(),
         "from":chosen.values().filter(|i|i.from).count(),"tracked_references":tracked,
         "mutable":mutable,"helper_sha256":digest_bytes(helper.as_bytes()), "shared_carrier":carrier,
+        "shared_inputs":shared_inputs,
         "verification":"rustc checked the view trait, each conversion site and each forwarding edge before and after translation in both library and test builds.",
         "limit":"The generic parameter becomes the borrow itself. Shared inputs support str, byte slices and sized AsRef values. A single AsMut conversion consumes a fresh mutable borrow. Check explicit generic arguments, implicit reborrows and other unsized callers separately."
     })))

@@ -18,6 +18,8 @@ const MANIFEST: &str = "byte_strings.json";
 struct Provider {
     family: String,
     query_key: Option<String>,
+    #[serde(default)]
+    shared_inputs: BTreeMap<String, usize>,
 }
 
 fn imported<'a>(root: &Path, labels: impl Iterator<Item = &'a str>) -> Result<Option<Provider>> {
@@ -50,12 +52,16 @@ pub(crate) fn apply(
     let mut files = Vec::new();
     let family = if let Some(edit) = local {
         ensure!(imported.is_none(), "multiple public byte families");
-        serde_json::from_value(edit["details"].clone())?
+        let mut provider: Provider = serde_json::from_value(edit["details"].clone())?;
+        if let Some(inputs) = changes.iter().find(|v| v["rule"] == "borrowed byte inputs") {
+            provider.shared_inputs = serde_json::from_value(inputs["shared_inputs"].clone())?;
+        }
+        provider
     } else if let Some(family) = imported {
         let provider = family.family.split_once("::").context("invalid byte provider")?.0;
         let alias = p.deps.iter().find(|dep| ident(dep) == provider).map(|dep| p.extern_name(dep));
         let observe = |test| r.byte_strings(id, p, src, test, "client");
-        let mut plan = Plan::default();
+        let mut plan = Plan::with_inputs(family.shared_inputs.clone());
         plan.add(src, &observe(p.test)?, &family.family, family.query_key.as_deref())?;
         let (other, seen) = TestScope::inspect(id, p, r, || observe(!p.test))?;
         scope = seen;
@@ -71,7 +77,8 @@ pub(crate) fn apply(
     if let (Some(before), slices) = previous {
         before.recheck_slices(p, src, &dispatch, slices)?;
     }
-    let report = json!({"family":family.family,"query_key":family.query_key, "local":local.is_some(),"files":files,"missing_test_dependencies":scope.missing});
+    let report = json!({"family":family.family,"query_key":family.query_key,"shared_inputs":family.shared_inputs,
+        "local":local.is_some(),"files":files,"missing_test_dependencies":scope.missing});
     crate::save_json(&src.parent().context("missing byte consumer stage")?.join(MANIFEST), &report)?;
     if files.is_empty() {
         return Ok(None);
@@ -92,7 +99,7 @@ pub(crate) fn driver(
     let name = family.family.split_once("::").context("invalid byte provider")?.0;
     let alias = libraries.iter().find_map(|(id, _)| (*id == name).then_some(*id));
     let main = src.join("main.rs");
-    let mut plan = Plan::default();
+    let mut plan = Plan::with_inputs(family.shared_inputs);
     plan.add(src, &r.byte_string_client(externs, search, &main)?, &family.family, family.query_key.as_deref())?;
     let files = plan.rewrite(src, &family.family, alias)?;
     if !files.is_empty() {

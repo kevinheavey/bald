@@ -82,7 +82,7 @@ impl<'tcx> intravisit::Visitor<'tcx> for Uses<'tcx> {
             && self.selected(id)
             && !t.span.from_expansion()
             && !matches!(self.tcx.parent_hir_node(t.hir_id),hir::Node::Expr(e)
-               if matches!(e.kind,ExprKind::Path(hir::QPath::TypeRelative(..))))
+               if matches!(e.kind,ExprKind::Path(hir::QPath::TypeRelative(receiver,_)) if receiver.hir_id==t.hir_id))
         {
             println!(
                 "nominal\t{}\t{}\t{}",
@@ -214,6 +214,77 @@ impl<'tcx> Calls<'_, 'tcx> {
             && self.returned_range(parent)
     }
 
+    // A provider may move a single ?Sized type parameter from behind
+    // a reference to the argument itself. Report the original definition,
+    // including the impl disambiguator. Only a selected conversion in
+    // that provider's report can authorize changing a use.
+    fn input_sites(&self, e: &'tcx hir::Expr<'tcx>) {
+        let tcx = self.uses.tcx;
+        let ck = self.ck;
+        if !e.span.from_expansion() {
+            let segment = match e.kind {
+                ExprKind::Path(hir::QPath::Resolved(_, p)) => p.segments.last(),
+                ExprKind::Path(hir::QPath::TypeRelative(_, s)) | ExprKind::MethodCall(s, ..) => Some(s),
+                _ => None,
+            };
+            if let Some(s) = segment
+                && let [hir::GenericArg::Type(t)] = s.args().args
+                && !t.span.from_expansion()
+            {
+                let target = match e.kind {
+                    ExprKind::MethodCall(..) => ck.type_dependent_def_id(e.hir_id),
+                    _ => match *ck.expr_ty(e).kind() {
+                        ty::FnDef(d, _) => Some(d),
+                        _ => None,
+                    },
+                };
+                if let Some(d) = target
+                    && !d.is_local()
+                    && matches!(tcx.def_kind(d), DefKind::Fn | DefKind::AssocFn)
+                    && tcx
+                        .generics_of(d)
+                        .own_params
+                        .iter()
+                        .filter(|p| matches!(p.kind, ty::GenericParamDefKind::Type { .. }))
+                        .count()
+                        == 1
+                {
+                    println!(
+                        "input_type\t{}\t{}\t{}",
+                        path(tcx, d),
+                        location(tcx, t.span),
+                        location(tcx, t.span.shrink_to_hi())
+                    );
+                }
+            }
+        }
+        if matches!(*ck.expr_ty(e).kind(), ty::Ref(_, _, hir::Mutability::Mut))
+            && let ty::Ref(_, t, hir::Mutability::Not) = *ck.expr_ty_adjusted(e).kind()
+            && self.uses.view(t).is_none()
+            && !e.span.from_expansion()
+            && let hir::Node::Expr(parent) = tcx.parent_hir_node(e.hir_id)
+        {
+            let (target, args, offset) = match parent.kind {
+                ExprKind::Call(f, args) if let ty::FnDef(d, _) = *ck.expr_ty(f).kind() => (d, args, 0),
+                ExprKind::MethodCall(_, _, args, _) if let Some(d) = ck.type_dependent_def_id(parent.hir_id) => {
+                    (d, args, 1)
+                }
+                _ => return,
+            };
+            if !target.is_local()
+                && let Some(i) = args.iter().position(|a| a.hir_id == e.hir_id)
+            {
+                println!(
+                    "input_loan\t{}\t{}\t{}\t{}",
+                    path(tcx, target),
+                    location(tcx, e.span),
+                    location(tcx, e.span.shrink_to_hi()),
+                    offset + i
+                );
+            }
+        }
+    }
+
     fn projections(&self, e: &'tcx hir::Expr<'tcx>) {
         let tcx = self.uses.tcx;
         let ck = self.ck;
@@ -330,6 +401,7 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
         let as_bytes = matches!(*ck.expr_ty_adjusted(e).kind(),
             ty::Ref(_, t, hir::Mutability::Not) if t == ty::Ty::new_slice(tcx,tcx.types.u8));
         if self.uses.local.is_none() {
+            self.input_sites(e);
             self.projections(e);
             self.comparisons(e);
             if as_bytes && let Some(view) = self.uses.shared(ck.expr_ty(e)) {

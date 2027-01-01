@@ -115,6 +115,13 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
         pub fn copy(input:&[u8])->Buffer { Packet::read(input).to_owned() }
         pub fn read_field<'a>(field:&&'a Packet)->&'a Packet { field }
         pub fn storage(input:&[u8])->&[u8] { renamed::search(Packet::read(input)) }
+        pub fn explicit(input:&[u8])->&[u8] { renamed::search::<Packet>(Packet::read(input)) }
+        pub fn twice(input:&mut [u8])->usize {
+            let first=renamed::search(input).len();
+            let second=renamed::search::<[u8]>(input).len();
+            input.reverse();
+            first+second
+        }
         pub fn copied(input:Option<&Packet>)->Option<Buffer> { input.map(Packet::to_owned) }
         pub fn copied_via_trait(input:Option<&Packet>)->Option<Buffer> { input.map(ToOwned::to_owned) }
         pub fn ordinary<'a>(input:&&'a Packet)->&'a Packet { ToOwned::to_owned(input) }
@@ -148,6 +155,9 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
     assert!(result.contains("::renamed::__BaldOwnedPacket"));
     assert_eq!(result.matches("input.map(::renamed::__BaldSharedPacket::to_owned)").count(), 2);
     assert!(result.contains("ToOwned::to_owned(input)"));
+    assert!(result.contains("renamed::search::<::renamed::__BaldSharedPacket<'_>>"));
+    assert!(result.contains("renamed::search::<&[u8]>"));
+    assert_eq!(result.matches("(&*(input))").count(), 2);
     assert_eq!(fs::read_to_string(dir.join("lib.rs"))?, input);
     let fake = tmp.path().join("fake");
     fs::create_dir(&fake)?;

@@ -17,11 +17,13 @@ type Span = (usize, usize);
 #[derive(Default)]
 pub(super) struct Plan {
     files: BTreeMap<PathBuf, File>,
+    shared_inputs: BTreeMap<String, usize>,
 }
 
 #[derive(Default)]
 struct File {
     types: BTreeSet<Span>,
+    input_types: BTreeSet<Span>,
     wrappers: BTreeMap<Span, String>,
     bindings: BTreeSet<Span>,
     dereferences: BTreeSet<Span>,
@@ -44,6 +46,9 @@ fn record<T: Eq>(sites: &mut BTreeMap<Span, T>, pos: Span, v: T) -> Result<()> {
 }
 
 impl Plan {
+    pub(super) fn with_inputs(shared_inputs: BTreeMap<String, usize>) -> Self {
+        Self { shared_inputs, ..Self::default() }
+    }
     pub(super) fn add(&mut self, src: &Path, rows: &str, provider: &str, query_key: Option<&str>) -> Result<()> {
         let mut complete = false;
         for row in rows.lines() {
@@ -54,7 +59,15 @@ impl Plan {
             }
             let fields = row.split('\t').collect::<Vec<_>>();
             let [kind, path, lo, hi, extra @ ..] = fields.as_slice() else { bail!("invalid byte consumer record") };
-            if *path != provider {
+            if matches!(*kind, "input_type" | "input_loan") {
+                let Some(&index) = self.shared_inputs.get(*path) else { continue };
+                if *kind == "input_loan" {
+                    let [position] = extra else { bail!("missing byte input position") };
+                    if position.parse::<usize>()? != index {
+                        continue;
+                    }
+                }
+            } else if *path != provider {
                 continue;
             }
             let (file, start) = at(src, lo)?;
@@ -63,6 +76,10 @@ impl Plan {
             let f = self.files.entry(file).or_default();
             let span = (start, end);
             match (*kind, extra) {
+                ("input_type", []) => {
+                    f.input_types.insert(span);
+                }
+                ("input_loan", [_]) => record(&mut f.projections, span, "input_loan".to_owned())?,
                 ("nominal", []) => {
                     f.types.insert(span);
                 }
@@ -185,12 +202,18 @@ impl Consumer<'_> {
     }
 
     fn finish(mut self) -> Result<String> {
+        ensure!(self.file.input_types.is_empty(), "unhandled byte input type");
         ensure!(self.file.types.is_empty(), "unsupported explicit unsized byte type");
         ensure!(self.file.wrappers.is_empty(), "unhandled byte wrapper");
         ensure!(self.file.bindings.is_empty(), "unsupported mutable byte binding");
         ensure!(self.file.indexing.is_empty(), "unsupported borrowed byte range");
         for (&(lo, hi), kind) in &self.file.projections {
             let value = match kind.as_str() {
+                "input_loan" => {
+                    self.changes.0.push((lo..lo, "&*(".into()));
+                    self.changes.0.push((hi..hi, ")".into()));
+                    continue;
+                }
                 "into_shared" | "into_shared_bytes" | "into_unique_bytes" => {
                     let suffix = match kind.as_str() {
                         "into_shared" => ").__bald_freeze()",
@@ -355,6 +378,18 @@ impl<'ast> Visit<'ast> for Consumer<'_> {
     }
 
     fn visit_type(&mut self, t: &'ast Type) {
+        if self.file.input_types.remove(&coords(t)) {
+            if self.file.types.remove(&coords(t)) {
+                self.changes.set(t, format!("{}<'_>", self.carrier("Shared")));
+                return;
+            }
+            // Only the selected parameter becomes the reference. The
+            // pointed-to type can itself contain an explicit byte view.
+            if !matches!(t, Type::Infer(_)) {
+                let start = coords(t).0;
+                self.changes.0.push((start..start, "&".into()));
+            }
+        }
         match t {
             Type::Reference(r) if self.file.types.remove(&coords(&*r.elem)) => {
                 let lifetime = r.lifetime.as_ref().map_or("'_", |l| part(self.text, l));
