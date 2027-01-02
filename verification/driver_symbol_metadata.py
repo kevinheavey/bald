@@ -24,19 +24,21 @@ export CHARON_TOOLCHAIN_IS_IN_PATH=1 CARGO_TARGET_DIR="$out/target"
 export CARGO_PROFILE_DEV_OVERFLOW_CHECKS=$3 CARGO_PROFILE_DEV_DEBUG_ASSERTIONS=$3
 source scripts/aeneas-control.sh
 control_environment
-for pk in bald-layout-records bald-output-build bald-layout-types bald-par bald-output; do
+for pk in bald-layout-records bald-layout-locals bald-output-build bald-layout-types bald-par bald-output; do
     frontend --ullbc --dest "$out" -- --locked --no-default-features --lib -p "$pk"
 done
 cd "$out"
 function extract_control(){ local file=$1;shift;local args=();while [ "$#" -gt 0 ];do args+=(-control-data "$1" -control-function "$1=$2");if [ "$3" != - ];then args+=(-control-source "$1=$3");fi;shift 3;done;"$aeneas" -backend lean -lean-control -dest . "${args[@]}" "$file.ullbc"; }
 extract_control bald_layout_records create 'GlobalSymbols*::new' 'local_count <= records.len()' prefix 'GlobalSymbols*::local_count' - records 'GlobalSymbols*::deref' 'self.records'
-extract_control bald_output_build gather 'symbol_metadata::symbol_metadata' - lengths 'symbol_metadata::{impl * for *::{closure*}*}::call_mut' 'chunk.len()' localSum 'symbol_metadata::{impl * for *::{closure#1}*}::call_mut' 'chunk.iter().map' localBody 'symbol_metadata::{impl * for *::{closure#1}*}::call' 'chunk.iter().map' globalSum 'symbol_metadata::{impl * for *::{closure#2}*}::call' 'chunk.iter().map' localName 'symbol_metadata::{closure#1}::{impl * for *::{closure*}*}::call_mut' 'name.len() + 1' globalName 'symbol_metadata::{closure#2}::{impl * for *::{closure*}*}::call_mut' 'name.len() + 1'
+extract_control bald_output_build gather 'symbol_metadata::symbol_metadata' - lengths 'symbol_metadata::{impl * for *::{closure*}*}::call_mut' 'chunk.len()' localSum 'symbol_metadata::{impl * for *::{closure#1}*}::call_mut' 'chunk.name_bytes()' localBody 'symbol_metadata::{impl * for *::{closure#1}*}::call' 'chunk.name_bytes()' globalSum 'symbol_metadata::{impl * for *::{closure#2}*}::call' 'chunk.iter().map' globalName 'symbol_metadata::{closure#2}::{impl * for *::{closure*}*}::call_mut' 'name.len() + 1'
 extract_control bald_layout_types globals globals 'self.global_syms.local_count()'
 extract_control bald_par chunks chunks 'x.par_chunks(size)'
 extract_control bald_output caller write_inner - fold 'write_inner::{impl * for *::{closure*}*}::call_mut' 'count.checked_add(chunk.len())' cap 'write_inner::{closure}::{impl * for *::{closure*}*}::call_once' 'count <= 16' job 'write_inner::{impl * for *::{closure*}*}::call' 'symbol_metadata(par'
+
+extract_control bald_layout_locals localCount 'LocalChunk*::len' 'f.rows.len()' localBytes 'LocalChunk*::name_bytes' 'f.name_bytes' localName 'LocalChunk*::name_bytes::{impl * for *::{closure*}*}::call_mut' 'name.len() + 1' selectionNew 'Selection*::new' 'arena.slice_uninit' selectionPush 'Selection*::push' 'self.written += 1' selectionEnd 'Selection*::finish' 'self.written == 0'
 """
 
-CRATES = ["layout_records", "layout_types", "output_build", "par", "output"]
+CRATES = ["layout_records", "layout_locals", "layout_types", "output_build", "par", "output"]
 
 
 def require(ok, why):
@@ -107,7 +109,7 @@ def startup(g):
     expect(job[0], '&(*(*_1)._0).symbols.symtab', 'copy (*(*_1)._1)',
            '::symbol_metadata::symbol_metadata', '(move _4, move _5, move _7)')
     fold = path(g["fold"])
-    expect(fold[0], 'move _2.0', 'move _2.1', 'copy _3', '&(*(*_4))', '.call "_7"', '::len')
+    expect(fold[0], 'move _2.0', 'move _2.1', 'copy _3', 'copy (*_4)', '.call "_7"', '::LocalChunk', '::len', '(move _8)')
     expect(fold[1], '.call "_5" "core::num::{usize}::checked_add(move _6, move _7)"')
     expect(fold[2], '::{closure}::{closure}', '.call "_0"', '::filter', '(move _5, move _9)')
     cap = path(g["cap"])[0]
@@ -134,15 +136,64 @@ def backing(g):
     expect(path(g["chunks"])[0], '&(*_2)', 'copy _3', '.call "_0"', '::par_chunks<', '(move _4, move _5)')
 
 
+def selected(g, arithmetic):
+    """Project the two counters of the selected input rows on a successful run."""
+    initial = path(g["selectionNew"])
+    expect(initial[1], 'Selection { rows: move _3, written: const 0usize, bytes: const 0usize }')
+    rows = g["selectionPush"]
+    for grow in ["true", "false"]:
+        branch = path(rows, 0, 13, {1: grow})
+        expect(branch[0], 'copy (*_1).written', '(*_1).rows', '::len')
+        expect(branch[1], 'move _8 == move _9')
+        require((2 in branch) == (grow == "true"), "wrong growth branch")
+        if grow == "true":
+            expect(branch[4], "copy (*_1).written", "RangeTo")
+            expect(branch[5], "(*_1).rows", "::copy_from_slice")
+            expect(branch[6], '.assign "(*_1).rows"')
+        expect(branch[10], "copy _5", "::try_from")
+        expect(branch[11], "::unwrap_or", "core::num::{u16}::MAX")
+        expect(branch[12], 'copy (*_1).written', '(*_1).rows', '::Row { index:', '::write')
+    increment = rows[13]
+    if arithmetic == "panic":
+        expect(increment, '"_37" "copy (*_1).written panic.+ const 1usize"', '"(*_1).written" "move _37"',
+               '"_39" "copy _5"', '"_40" "copy _39 panic.+ const 1usize"', '"_38" "move _40"',
+               '"_41" "copy (*_1).bytes panic.+ copy _38"', '"(*_1).bytes" "move _41"')
+    else:
+        expect(increment, '"(*_1).written" "copy (*_1).written wrap.+ const 1usize"', '"_37" "copy _5"',
+               '"_36" "move _37 wrap.+ const 1usize"', '"(*_1).bytes" "copy (*_1).bytes wrap.+ move _36"')
+    finish = g["selectionEnd"]
+    empty = path(finish, arms={0: "true"})
+    expect(empty[0], 'copy _1.written', 'move _9 == const 0usize')
+    expect(empty[1], 'promoted_const', '::LocalChunk::Full')
+    nonempty = path(finish, arms={0: "false"})
+    expect(nonempty[2], '"_18" "copy _1.written"', 'RangeTo', 'end: move _18', '::index')
+    expect(nonempty[3], '::assume_init_ref')
+    expect(nonempty[4], '"_23" "&(*_13)', '"_24" "copy _1.bytes"', 'rows: move _23, name_bytes: move _24')
+    expect(nonempty[5], '::LocalChunk::Indexed')
+
+
 def closures(g, arithmetic):
-    expect(path(g["lengths"])[0], 'move _2.0', '&(*(*_3))', '.call "_0"', '::len', '(move _4)')
+    expect(path(g["lengths"])[0], 'move _2.0', 'copy (*_3)', '.call "_0"', '::LocalChunk', '::len', '(move _4)')
     expect(path(g["localSum"])[0], '{closure#1}', '::call', '(move _3, move _2)')
+    expect(path(g["localBody"])[0], 'move _2.0', 'copy (*_3)', '.call "_0"', '::LocalChunk', '::name_bytes', '(move _4)')
+    count = g["localCount"]
+    expect(count[0], '.variant "_1"', 'LocalChunk::Full", 1', 'LocalChunk::Indexed", 3')
+    expect(path(count, 1)[1], 'LocalChunk::Full', 'read _2.metadata', '::len', '(move _3)')
+    expect(path(count, 3)[3], 'LocalChunk::Indexed', 'read (*_4).rows.metadata', '::len', '(move _5)')
+    sizes = g["localBytes"]
+    expect(sizes[0], '.variant "_1"', 'LocalChunk::Full", 1', 'LocalChunk::Indexed", 6')
+    expect(path(sizes, 6)[6], 'LocalChunk::Indexed', '"_0" "copy (*_7).name_bytes"')
+    selected(g, arithmetic)
+    local = path(sizes, 1)
+    expect(local[1], 'LocalChunk::Full', 'read _2.metadata', '.call "_4"', '::iter', '(move _5)')
+    expect(local[2], '::name_bytes::{closure}', '.call "_3"', '::map', '(move _4, move _6)')
+    expect(local[3], '.call "_0"', '::sum', '(move _3)')
+    loop = path(g["globalSum"])
+    expect(loop[0], 'move _2.0', 'read', '.call "_5"', '::iter', '(move _6)')
+    expect(loop[1], '{closure#2}::{closure}', '.call "_4"', '::map', '(move _5, move _7)')
+    expect(loop[2], '.call "_0"', '::sum', '(move _4)')
     increments = []
-    for i, (body, item) in enumerate([("localBody", "localName"), ("globalSum", "globalName")], 1):
-        loop = path(g[body])
-        expect(loop[0], 'move _2.0', 'read', '.call "_5"', '::iter', '(move _6)')
-        expect(loop[1], f'{{closure#{i}}}::{{closure}}', '.call "_4"', '::map', '(move _5, move _7)')
-        expect(loop[2], '.call "_0"', '::sum', '(move _4)')
+    for item in ["localName", "globalName"]:
         name = path(g[item])
         expect(name[0], 'move _2.0', '"_4" "&(*_3).1"', '&(*(*_4))', '.call "_5"', '::len', '(move _6)')
         expect(name[1], f'_5 {arithmetic}.+ const ')
@@ -233,6 +284,13 @@ def tiny (locals : List (List Sym)) (records : Slice Sym) : Bool :=
   decide (locals.length ≤ {chunks}) && decide (records.val.length ≤ {globals_}) &&
     (locals.foldlM step records.val.length).isSome
 
+/-- The selected-row counter updates on the success edge of Selection.push.
+The full input name length enters bytes even when name_len saturates. -/
+def pushed (counts : Nat × Nat) (s : Sym) : Nat × Nat :=
+  (counts.1 + 1,counts.2 + (s.2.val.length + 1))
+
+def indexed (chunk : List Sym) := chunk.foldl pushed (0,0)
+
 def localSize (chunk : List Sym) := (chunk.map fun s => s.2.val.length + {local}).sum
 def globalSize (chunk : Slice Sym) := (chunk.val.map fun s => s.2.val.length + {global_name}).sum
 
@@ -263,11 +321,13 @@ SHARED = {
 }
 PINS = {
     "checked": dict(SHARED,
-                    output="778afbddf9f37304ca358ff1aca5b63a74dd989b7b4b742ce9b5f8b4a6281465",
-                    output_build="0df4492d2f4c286f319ef02ea9dd37745a776e26ead85674933eee4c75566360"),
+                    layout_locals="618bf22333b4400618b0fa3965c084a60717e98c2dfddc42ff37ff844b25afc2",
+                    output="1f51db72a643adb5867d3670783e877d440ff84a436a8c205185d1f74abc1cfb",
+                    output_build="c5828086a30e6b61ead067eafc88dc95afb6ef48bf6f944cab9918e5fd0625ba"),
     "unchecked": dict(SHARED,
-                      output="8b80dd0f007260bfdfd50b1427e40b0164bd93d5553b1e4f5373fbe4cdc55015",
-                      output_build="8364a115aa0bf8b8148c842260e9bdd2c15b71963f4c4ae12d1884ad694b9181"),
+                    layout_locals="b020452f5ae89cccca2634af9028fdda3a1e08caa1ab6b70b75c0b9740a9d182",
+                    output="d81fbff060fddebdef53ebfbac79d0b360bb410a725d9686be621974c5a56914",
+                    output_build="d9982ba14177c4c3ac8e1452ee3297454a212fa5d3614e12b00526c2a31177e5"),
 }
 
 
@@ -278,7 +338,12 @@ def check(out, mode):
     # Test the lowering itself, without the complete control fingerprints.
     for crate, old, new, index in [
             ("output_build", ".+ const 1usize", ".+ const 0usize", 0),
-            ("output_build", ".+ const 1usize", ".+ const 0usize", 1),
+            ("layout_locals", ".+ const 1usize", ".+ const 0usize", 0),
+            ("layout_locals", ".+ const 1usize", ".+ const 0usize", 1),
+            ("layout_locals", ".+ const 1usize", ".+ const 0usize", 2),
+            ("layout_locals", "copy _1.bytes", "copy _1.written", 0),
+            ("layout_locals", "copy (*_7).name_bytes", "const 0usize", 0),
+            ("layout_locals", "read (*_4).rows.metadata", "read (*_4).symbols.metadata", 0),
             ("output_build", "const 1024usize", "const 1usize", 0),
             ("output_build", "const 2usize", "const 3usize", 0),
             ("output_build", '("true", 5), ("false", 10)', '("true", 10), ("false", 5)', 0),

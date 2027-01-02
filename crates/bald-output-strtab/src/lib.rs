@@ -5,12 +5,14 @@
 //! read all of it back. Here each 1 MiB digest chunk of the table gathers
 //! its names into a cache-resident staging buffer, is hashed there, and is
 //! copied out with non-temporal stores. The units write only the entries.
+#[cfg(test)]
 use bald_elf_abi::Sym;
+use bald_layout_locals::LocalChunk;
 use bald_output_digest::{DIGEST_CHUNK, DigestPartial, digest_chunk_partial};
 use rayon::prelude::*;
 
 /// A symbol unit's names: where they start in `.strtab`, and the entries.
-pub type NameUnit<'a, 'link> = (usize, &'a [(Sym, &'link [u8])]);
+pub type NameUnit<'link> = (usize, LocalChunk<'link>);
 
 thread_local! {
     static STAGING: std::cell::RefCell<Vec<u128>> = const { std::cell::RefCell::new(Vec::new()) };
@@ -21,7 +23,7 @@ thread_local! {
 /// when `hash`; the rest of the table is written with ordinary stores.
 pub fn write(
     par: &bald_par::Par,
-    units: &[NameUnit<'_, '_>],
+    units: &[NameUnit<'_>],
     strings: &mut [u8],
     offset: usize,
     hash: bool,
@@ -59,7 +61,7 @@ pub fn write(
 
 /// Fill `out` with the table bytes from table offset `lo`: each entry's
 /// name and NUL, the leading NUL at offset zero.
-fn gather(units: &[NameUnit<'_, '_>], lo: usize, out: &mut [u8]) {
+fn gather(units: &[NameUnit<'_>], lo: usize, out: &mut [u8]) {
     let hi = lo + out.len();
     let mut at = 0;
     if lo == 0 && !out.is_empty() {
@@ -73,11 +75,12 @@ fn gather(units: &[NameUnit<'_, '_>], lo: usize, out: &mut [u8]) {
             break;
         }
         let mut position = start;
-        for (index, &(_, name)) in entries.iter().enumerate() {
+        for index in 0..entries.len() {
+            let name = entries.name(index).unwrap();
             let next = position + name.len() + 1;
             if next > lo + at {
-                if let Some((_, ahead)) = entries.get(index + 16) {
-                    bald_parallel_write::prefetch_read(*ahead);
+                if let Some(ahead) = entries.name(index + 16) {
+                    bald_parallel_write::prefetch_read(ahead);
                 }
                 // The overlap of this entry's bytes with what is still wanted.
                 let from = (lo + at).max(position);
@@ -216,7 +219,7 @@ mod tests {
     #[test]
     fn partial_chunks_leave_the_surrounding_file_untouched() {
         let entries = [(Sym::zeroed(), b"abc".as_slice()), (Sym::zeroed(), b"def".as_slice())];
-        let units = [(1, entries.as_slice())];
+        let units = [(1, LocalChunk::Full(&entries))];
         for offset in [0, 17, DIGEST_CHUNK - 9, DIGEST_CHUNK - 3, DIGEST_CHUNK] {
             let mut image = [0xaa; 11];
             let (chunks, partials) =
@@ -242,7 +245,7 @@ mod tests {
                 break;
             }
             let end = (at + size).min(entries.len());
-            units.push((expected.len(), &entries[at..end]));
+            units.push((expected.len(), LocalChunk::Full(&entries[at..end])));
             for (_, name) in &entries[at..end] {
                 expected.extend_from_slice(name);
                 expected.push(0);

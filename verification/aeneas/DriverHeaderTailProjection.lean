@@ -1,6 +1,5 @@
 import HeaderHandover
 import DriverProductionExtentPlan
-import DriverStaticRowsAdapter
 
 /-! One static x86-64 specialization of the field copies in bald-output
 and bald-output-content. The source is the layout passed to the translated
@@ -12,7 +11,7 @@ variable {δ : Type} [bald_output_header_layout.Foreign δ]
 
 abbrev Symbol := bald_output_header_layout.bald_elf_abi.Sym × Slice Std.U8
 
-/-- GlobalSymbols is opaque in OutputHeaderLayout. Expose its records
+/-- GlobalSymbols is abstract in OutputHeaderLayout. Expose its records
 in the chunks used by symbol_metadata and the bounded prefix from
 bald-layout-records::GlobalSymbols::new. The chunk boundaries do not
 affect the length of either table. -/
@@ -31,9 +30,16 @@ theorem chunkBytes (cs : List (List Symbol)) :
 
 #print axioms chunkBytes
 
-abbrev GlobalsOf (δ : Type) [bald_output_header_layout.Foreign δ] :=
-  bald_output_header_layout.bald_layout_records.GlobalSymbols (σ := δ)
-    Symbol → Globals
+/-- The output layout exposes full locals directly. An indexed chunk
+and the global table each have a separate private backing store. -/
+structure GlobalsOf (δ : Type) [bald_output_header_layout.Foreign δ] where
+  globalRows : bald_output_header_layout.bald_layout_records.GlobalSymbols (σ := δ) Symbol → Globals
+  indexed : bald_output_header_layout.bald_layout_locals.Indexed (σ := δ) → List Symbol
+
+def localRecords (indexed : bald_output_header_layout.bald_layout_locals.Indexed (σ := δ) → List Symbol) :
+    bald_output_header_layout.bald_layout_locals.LocalChunk (σ := δ) → List Symbol
+  | .Full s => s.val
+  | .Indexed file => indexed file
 
 /-- Copy the layout architecture into both independent translations. -/
 def arches : From.Arch → bald_output_section_headers.bald_elf_types.Arch ×
@@ -101,15 +107,15 @@ def notes (p : Payload δ) : bald_output_notes.NoteLayout :=
 
 def own : Slice NoteBytes.Own := l.sections.linker_contents.slice
 
-/-- All local chunks are visible in the layout. Each name occupies
+/-- In either form of a local chunk each name occupies
 its own bytes plus one NUL, as in bald-output-build::symbol_metadata. -/
 def requestFrom (tail : bald_output_section_headers.TailLayout) (read : GlobalsOf δ)
     (strip : Bool) : Request :=
-  let localChunks := l.symbols.symtab.local_chunks.val
-  let globals := read l.symbols.symtab.global_syms
+  let localChunks := l.symbols.symtab.local_chunks.val.map (localRecords (δ := δ) read.indexed)
+  let globals := read.globalRows l.symbols.symtab.global_syms
   { tail, dataEnd := l.image.file_data_end, strip
-    locals := (localChunks.map fun c => c.val.length).sum
-    localNames := localChunks.map fun c => nameBytes c.val
+    locals := (localChunks.map List.length).sum
+    localNames := localChunks.map nameBytes
     globals := globals.chunks.flatten.length, localGlobals := globals.locals, globalNames := globals.chunks.map nameBytes }
 
 theorem coordinates (a : BaldStage.Addresses) (same : a.outputs = (sections l).val)

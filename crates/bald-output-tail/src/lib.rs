@@ -4,8 +4,8 @@ use rayon::prelude::*;
 
 use bald_elf_abi::{Elf32RangeError, Sym, Sym32};
 use bald_elf_types::SHN_XINDEX;
+use bald_layout_locals::LocalChunk;
 use bald_layout_placement::sym_size;
-use bald_layout_types::SymChunk;
 use bald_output_digest::{DIGEST_CHUNK, DigestPartial, digest_chunk_partial};
 use bald_output_section_headers::{SectionHeaderPlan, SymbolTables, TailLayout};
 
@@ -16,9 +16,9 @@ const LOCAL_RUN: usize = 1 << 15;
 /// The layout keeps the original units for symbol ownership and indices.
 fn split_locals<'link>(
     par: &bald_par::Par,
-    chunks: &[SymChunk<'link>],
+    chunks: &[LocalChunk<'link>],
     sizes: &[usize],
-) -> Option<(Vec<SymChunk<'link>>, Vec<usize>)> {
+) -> Option<(Vec<LocalChunk<'link>>, Vec<usize>)> {
     if !chunks.iter().any(|entries| entries.len() >= 2 * LOCAL_RUN) {
         return None;
     }
@@ -27,11 +27,16 @@ fn split_locals<'link>(
     for (&entries, &size) in chunks.iter().zip(sizes) {
         // A run made up of unnamed section symbols could change the
         // interpretation of st_name. Keep those units intact.
+        let LocalChunk::Full(entries) = entries else {
+            units.push(entries);
+            bytes.push(size);
+            continue;
+        };
         if entries.len() < 2 * LOCAL_RUN
             || size == entries.len()
             || entries.chunks(LOCAL_RUN).any(|run| run.iter().all(|(_, name)| name.is_empty()))
         {
-            units.push(entries);
+            units.push(LocalChunk::Full(entries));
             bytes.push(size);
             continue;
         }
@@ -40,14 +45,14 @@ fn split_locals<'link>(
         if lengths.iter().sum::<usize>() != size {
             return None;
         }
-        units.extend(entries.chunks(LOCAL_RUN));
+        units.extend(entries.chunks(LOCAL_RUN).map(LocalChunk::Full));
         bytes.extend(lengths);
     }
     Some((units, bytes))
 }
 
 pub struct SymbolTablePlan<'a, 'link> {
-    pub local_chunks: &'a [SymChunk<'link>],
+    pub local_chunks: &'a [LocalChunk<'link>],
     pub global_syms: &'a [(Sym, &'link [u8])],
     pub local_meta: &'a [usize],
     pub global_meta: &'a [usize],
@@ -199,7 +204,9 @@ pub fn write_tail(
             && strtab_size >= bald_output_strtab::MIN
             && cfg!(target_os = "linux")
             && !bald_execution::embedded();
-        let staged = background && !class32 && shndx_region.is_none();
+        // Without a digest we can write names and symbols together. Avoid
+        // revisiting input symbols and staging a second copy of the names.
+        let staged = background && hash_id && !class32 && shndx_region.is_none();
         // A large local table can outlast the other section writers.
         // Recount names only when the tables outweigh the file prefix.
         // This also bounds the repeated scans for staged string chunks.
@@ -250,11 +257,38 @@ pub fn write_tail(
             start: 1,
         };
         let big_endian = layout.arch.big_endian();
-        let write_units = |out: &mut Output<'_>, chunks: &[SymChunk<'_>], sizes: &[usize]| {
+        let write_units = |out: &mut Output<'_>, chunks: &[LocalChunk<'_>], sizes: &[usize]| {
             // Keep the three slice cursors local across the whole group.
             let mut job = std::mem::take(out);
             for (&entries, &size) in chunks.iter().zip(sizes) {
                 let Output { symbols, strings, mut indices, start } = job.take(entries.len(), stride, size);
+                let entries = match entries {
+                    LocalChunk::Full(s) => s,
+                    LocalChunk::Indexed(f) => {
+                        // Only ordinary little-endian ELF64 files with direct section
+                        // indices can use this representation.
+                        assert!(!class32 && !big_endian);
+                        if let Some(ix) = indices {
+                            ix.fill(0);
+                        }
+                        let mut names = strings;
+                        let mut offset = start;
+                        let symbols: &mut [Sym] = bytemuck::cast_slice_mut(symbols);
+                        for ((mut symbol, name), dest) in f.records().zip(symbols) {
+                            symbol.st_name = offset as u32;
+                            *dest = symbol;
+                            if !staged {
+                                let (out, rest) = names.split_at_mut(name.len() + 1);
+                                names = rest;
+                                bald_output_symbols64::copy_name(name, &mut out[..name.len()]);
+                                out[name.len()] = 0;
+                            }
+                            offset += name.len() + 1;
+                        }
+                        debug_assert_eq!(offset, start + size);
+                        continue;
+                    }
+                };
                 // Only generated section-symbol units use the leading NUL.
                 // Empty FILE scope markers retain their allocated string offset.
                 let unnamed = strings.len() == entries.len()
@@ -312,7 +346,7 @@ pub fn write_tail(
         if rayon::current_num_threads() == 1 {
             write_units(&mut output, local_chunks, local_meta)?;
             for (entries, &bytes) in global_syms.chunks(gchunk).zip(global_meta) {
-                write_units(&mut output, std::slice::from_ref(&entries), &[bytes])?;
+                write_units(&mut output, &[LocalChunk::Full(entries)], &[bytes])?;
             }
         } else {
             // Amortize slice setup across small files. Close the group at a
@@ -343,7 +377,7 @@ pub fn write_tail(
                 },
                 |par| {
                     par.iter_mut(&mut globals).zip(par.chunks(global_syms, gchunk)).with_max_len(1).try_for_each(
-                        |(job, entries)| write_units(job, std::slice::from_ref(&entries), &[job.strings.len()]),
+                        |(job, entries)| write_units(job, &[LocalChunk::Full(entries)], &[job.strings.len()]),
                     )
                 },
             );
@@ -363,7 +397,7 @@ pub fn write_tail(
                     .iter()
                     .copied()
                     .zip(local_meta)
-                    .chain(global_syms.chunks(gchunk).zip(global_meta))
+                    .chain(global_syms.chunks(gchunk).map(LocalChunk::Full).zip(global_meta))
                     .map(|(entries, &bytes)| {
                         let start = offset;
                         offset += bytes;

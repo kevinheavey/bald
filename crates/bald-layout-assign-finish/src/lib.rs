@@ -15,7 +15,7 @@ use bald_layout_placement::Deletions;
 use bald_layout_records::NoteSegment;
 use bald_layout_types::{
     DynamicState, ImageLayout, Layout, OutputRelocationSection, RelocationLayout, ScriptLayout, SectionLayout,
-    SymChunk, SymbolLayout, SymtabPlan, SyntheticLayout, TargetLayout,
+    SymbolLayout, SymtabPlan, SyntheticLayout, TargetLayout,
 };
 use bald_resolve_types::{Definition, Resolution};
 
@@ -45,7 +45,7 @@ pub struct FinishInputs<'a, 'link> {
     /// The removed sections of `folds`.
     pub icf_folded: bald_folded_sections::FoldedSections,
     pub prepared: PreparedLayout<'link>,
-    pub local_chunks: Vec<SymChunk<'link>>,
+    pub local_chunks: Vec<bald_layout_locals::LocalChunk<'link>>,
     pub global_syms: Vec<(Sym, &'link [u8])>,
     /// Leading `global_syms` made local (hidden or script-localized).
     pub local_globals: usize,
@@ -240,7 +240,7 @@ pub fn finish<'link>(par: &bald_par::Par, inputs: FinishInputs<'_, 'link>) -> Re
         use rayon::prelude::*;
         let gnu = |(sym, _): &(Sym, &[u8])| sym.sym_type() == STT_GNU_IFUNC || sym.binding() == STB_GNU_UNIQUE;
         let static_gnu = par.iter(&symtab.global_syms[..]).with_min_len(4096).any(gnu)
-            || par.iter(&symtab.local_chunks).any(|chunk| chunk.iter().any(gnu));
+            || par.iter(&symtab.local_chunks).any(|chunk| chunk.records().any(|x| gnu(&x)));
         // .dynsym may retain an exported IFUNC resolver after .symtab was
         // canonicalized to its callable stub (notably GCC LTO on AArch64).
         let dynamic_gnu = !static_gnu

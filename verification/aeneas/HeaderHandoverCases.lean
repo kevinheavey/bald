@@ -26,18 +26,19 @@ instance : Foreign Unit where
   type18 := Unit
   type19 := Unit
   type20 := Unit
-  type21 _ := Unit
+  type21 := Unit
   type22 _ := Unit
-  type23 := Unit
+  type23 _ := Unit
   type24 := Unit
-  type25 _ := Unit
-  type26 := Unit
+  type25 := Unit
+  type26 _ := Unit
   type27 := Unit
   type28 := Unit
   type29 := Unit
   type30 := Unit
   type31 := Unit
   type32 := Unit
+  type33 := Unit
 instance : Calls Unit where
 
 private def output (flags : Std.U64) : bald_layout_merge_types.OutputSection :=

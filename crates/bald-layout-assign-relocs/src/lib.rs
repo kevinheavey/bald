@@ -16,9 +16,10 @@ use bald_elf_types::{
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileId, FileRef, InputSectionId, InputSymbolId, ObjectFile, SymbolId};
 use bald_layout_emit_relocs::ordered::Records;
+use bald_layout_locals::LocalChunk;
 use bald_layout_merge_types::{FragMap, OutputSection, OutputSectionId};
 use bald_layout_placement::{DROPPED, Deletions, MERGE_SEC, Placements};
-use bald_layout_types::{OutputRelocationPlan, OutputRelocationSection, SymChunk};
+use bald_layout_types::{OutputRelocationPlan, OutputRelocationSection};
 use bald_resolve_types::Resolution;
 use bald_riscv_encoding::AbsolutePairs;
 
@@ -33,7 +34,7 @@ pub struct EmitRelocInputs<'a, 'link> {
     pub outsecs: &'a [OutputSection],
     pub order: &'a [OutputSectionId],
     pub sec_shndx: &'a [u32],
-    pub local_chunks: &'a [SymChunk<'link>],
+    pub local_chunks: &'a [LocalChunk<'link>],
     pub local_idxs: &'a [&'link [u32]],
     /// Per resolved global: 0 absent from `.symtab`, 1 global, 2 made local
     /// (written first among the global records).

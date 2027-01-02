@@ -383,7 +383,9 @@ pub fn symbol_prelude(
     use std::io::Write as _;
     let mut records = Vec::new();
     writeln!(records, "$$ {name}\r")?;
-    for (symbol, name) in symbols.local_chunks.iter().flat_map(|chunk| chunk.iter()).chain(symbols.global_syms.iter()) {
+    for (symbol, name) in
+        symbols.local_chunks.iter().flat_map(|chunk| chunk.records()).chain(symbols.global_syms.iter().copied())
+    {
         if !name.is_empty()
             && !name.starts_with(b".")
             && !matches!(symbol.sym_type(), bald_elf_types::STT_FILE | bald_elf_types::STT_SECTION)

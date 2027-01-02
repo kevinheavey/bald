@@ -56,7 +56,7 @@ theorem pc (ν : Type) [bald_output_notes.Foreign ν] (h : Inputs strip x s a l 
     intro no
     change strip = false at no
     obtain ⟨count,bytes⟩ := h.gather (by rw [stripMode h.same,no]; rfl)
-    exact ⟨count,(g l.symbols.symtab.global_syms).bounded,bytes⟩
+    exact ⟨count,(g.globalRows l.symbols.symtab.global_syms).bounded,bytes⟩
   have arch : r.tail.arch = .X86_64 := (x86 _).mpr h.src.arch
   obtain ⟨z,call,exact_,dir,rest⟩ := DriverHeaderShape.pc (r := r) row hosts sites retain
     keep copied arch plain h.loaded h.small gather

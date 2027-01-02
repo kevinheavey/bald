@@ -16,7 +16,7 @@ private abbrev view := DriverHeaderTail.Controls.globals
 
 -- One local "ab" and one global "foo" in the three-host layout.
 private def sample : Measured :=
-  { globals := .from (view pcLayout.symbols.symtab.global_syms).chunks.flatten
+  { globals := .from (view.globalRows pcLayout.symbols.symtab.global_syms).chunks.flatten
       (by change 1 ≤ Std.Usize.max; scalar_tac)
     localPrefix := 0#usize, count := 1#usize
     localBytes := .from [3#usize] (by scalar_tac)

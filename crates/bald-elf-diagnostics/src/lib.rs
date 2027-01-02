@@ -287,9 +287,9 @@ fn check_tls_symbols(
     let static_tls = symtab
         .local_chunks
         .iter()
-        .flat_map(|chunk| chunk.iter())
-        .chain(symtab.global_syms.iter())
-        .any(|(symbol, _)| is_tls(symbol));
+        .flat_map(|chunk| chunk.records())
+        .chain(symtab.global_syms.iter().copied())
+        .any(|(symbol, _)| is_tls(&symbol));
     let dynamic_tls = dynamic.is_some_and(|info| {
         info.metadata.dynsyms.iter().any(|&index| {
             if let bald_resolve_types::Definition::Section(origin) = resolution.globals[index.index()].def {

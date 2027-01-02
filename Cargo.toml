@@ -734,6 +734,7 @@ bald-layout-insert-contract = { path = "crates/bald-layout-insert-contract", ver
 bald-layout-insert-order = { path = "crates/bald-layout-insert-order", version = "2.0.0" }
 bald-layout-insert-projection = { path = "crates/bald-layout-insert-projection", version = "17.0.0" }
 bald-layout-linker-names = { path = "crates/bald-layout-linker-names", version = "1.0.0" }
+bald-layout-locals = { path = "crates/bald-layout-locals", version = "1.0.0" }
 bald-layout-local-value = { path = "crates/bald-layout-local-value", version = "4.0.0" }
 bald-layout-mbind = { path = "crates/bald-layout-mbind", version = "24.0.0" }
 bald-large-folio-output = { path = "crates/bald-large-folio-output", version = "2.0.0" }

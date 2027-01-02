@@ -4104,6 +4104,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-layout-locals"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-abi",
+ "bald-elf-types",
+ "bald-input-name",
+ "bald-input-storage",
+ "bald-input-types",
+ "bald-par",
+ "bald-rayon",
+]
+
+[[package]]
 name = "bald-layout-merge-types"
 version = "17.0.0"
 dependencies = [
@@ -4275,6 +4288,7 @@ dependencies = [
  "bald-layout-address-dependence",
  "bald-layout-control",
  "bald-layout-dynamic-inputs",
+ "bald-layout-locals",
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-records",

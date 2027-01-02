@@ -93,7 +93,7 @@ pub(super) fn rewrite<'link>(
         .symtab
         .local_chunks
         .iter()
-        .flat_map(|chunk| chunk.iter())
+        .flat_map(|chunk| chunk.records())
         .enumerate()
         .filter(|(_, (symbol, _))| symbol.sym_type() == STT_SECTION)
         .map(|(index, (symbol, _))| ((index + 1) as u32, symbol.st_value));

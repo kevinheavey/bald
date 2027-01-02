@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-layout-locals.workspace = true
 bald-execution.workspace = true
 bald-output-unmap.workspace = true
 bald-elf-abi.workspace = true

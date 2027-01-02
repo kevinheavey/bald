@@ -33,6 +33,7 @@ fn render_tables(
     let locals: Vec<_> = local_sizes.iter().map(|&n| globals.split_off(..n).unwrap()).collect();
     let totals = |entries: &[(Sym, &[u8])]| entries.iter().map(|(_, name)| name.len() + 1).sum();
     let local_meta: Vec<_> = locals.iter().copied().map(totals).collect();
+    let locals: Vec<_> = locals.into_iter().map(bald_layout_locals::LocalChunk::Full).collect();
     let global_meta: Vec<_> = globals.chunks(2).map(totals).collect();
     bald_test_support_par::par(|par| {
         write_tail(

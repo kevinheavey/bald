@@ -12,7 +12,7 @@ pub struct SymbolMetadata {
 
 pub fn symbol_metadata(par: &bald_par::Par, symtab: &SymtabPlan<'_>, serial: bool) -> SymbolMetadata {
     let n_locals = symtab.local_chunks.iter().map(|chunk| chunk.len()).sum();
-    let local_size = |chunk: &bald_layout_types::SymChunk<'_>| chunk.iter().map(|(_, name)| name.len() + 1).sum();
+    let local_size = |chunk: &bald_layout_locals::LocalChunk<'_>| chunk.name_bytes();
     let (local_bytes, global_chunk, global_bytes) = {
         let local_bytes = if serial {
             symtab.local_chunks.iter().map(local_size).collect()
@@ -86,14 +86,14 @@ pub fn record_slots<'link>(
 /// The `.symtab` entry a patch tells the object by, the first of its
 /// local symbols' that [`record_slots`] records (`u32::MAX` for none):
 /// `entry` is where its locals start, `indices` their origins.
-pub fn owner<T>(
+pub fn owner(
     object: bald_input_types::FileRef<'_>,
     indices: &[u32],
-    chunk: &[(bald_elf_abi::Sym, T)],
+    first: Option<bald_elf_abi::Sym>,
     entry: u32,
 ) -> u32 {
     let named = |symbol: &bald_elf_abi::Sym| symbol.sym_type() == bald_elf_types::STT_FILE;
-    let synthesized = chunk.first().is_some_and(|(symbol, _)| symbol.st_info == bald_elf_types::STT_FILE)
+    let synthesized = first.is_some_and(|symbol| symbol.st_info == bald_elf_types::STT_FILE)
         && !object.symbols[..object.first_global.min(object.symbols.len())].iter().any(named);
     if object.cache_record.is_some() && (!indices.is_empty() || synthesized) { entry } else { u32::MAX }
 }
@@ -145,7 +145,8 @@ pub fn folds<'link>(
         let symbols: Vec<u32> = locals.map(|(k, _)| entry + k as u32).collect();
         // The globals `.symtab` leaves out with their folded sections, each
         // where its section's representative is.
-        let owner = owner(object, indices, local_chunks.get(file).map_or(&[][..], |chunk| chunk), entry);
+        let owner =
+            owner(object, indices, local_chunks.get(file).and_then(|chunk| chunk.first().map(|(s, _)| s)), entry);
         // (Not one that loses to another object's: the name means that one, even if the link collected it.)
         let globals = resolution.file_globals.get(file).map_or(&[][..], |globals| globals);
         let wins = |index: usize| {

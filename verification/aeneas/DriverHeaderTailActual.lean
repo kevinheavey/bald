@@ -13,10 +13,10 @@ open scoped DriverStaticRows
 set_option maxRecDepth 12000
 set_option maxHeartbeats 3000000
 
-private def totals : GlobalsOf Unit := fun _ =>
+private def totals : GlobalsOf Unit := ⟨fun _ =>
   let sym : bald_output_header_layout.bald_elf_abi.Sym := ⟨0#u32,16#u8,0#u8,1#u16,0#u64,0#u64⟩
   ⟨[[(sym,.from [102#u8,111#u8,111#u8] (by scalar_tac)),
-     (sym,.from [98#u8,97#u8,114#u8] (by scalar_tac))]],0,Nat.zero_le _⟩
+     (sym,.from [98#u8,97#u8,114#u8] (by scalar_tac))]],0,Nat.zero_le _⟩,fun _ => []⟩
 private def absent : Payload Unit := ⟨fun _ => Slice.new _,fun _ => 0#usize⟩
 
 private def settings (b : Bool) : BaldStage.Settings :=

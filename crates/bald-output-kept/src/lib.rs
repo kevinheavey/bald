@@ -131,10 +131,15 @@ fn owners(files: &[FileRef<'_>], layout: &Layout<'_>) -> Vec<u32> {
     let symtab = &layout.symbols.symtab;
     let mut entry = 1u32;
     let owner = |(file, &object): (usize, &FileRef<'_>)| {
-        let chunk = symtab.local_chunks.get(file).map_or(&[][..], |chunk| chunk);
+        let chunk = symtab.local_chunks.get(file);
         let indices = symtab.local_indices(file);
-        let owner = bald_output_build::symbol_metadata::owner(object, indices, chunk, entry);
-        entry += chunk.len() as u32;
+        let owner = bald_output_build::symbol_metadata::owner(
+            object,
+            indices,
+            chunk.and_then(|c| c.first().map(|(s, _)| s)),
+            entry,
+        );
+        entry += chunk.map_or(0, |c| c.len() as u32);
         owner
     };
     files.iter().enumerate().map(owner).collect()

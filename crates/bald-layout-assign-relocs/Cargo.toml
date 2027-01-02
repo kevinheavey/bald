@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-layout-locals.workspace = true
 bald-layout-placement-rules.workspace = true
 bald-layout-emit-relocs.workspace = true
 bald-iplt-table.workspace = true

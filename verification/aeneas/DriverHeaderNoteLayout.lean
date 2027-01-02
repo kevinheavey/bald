@@ -97,13 +97,13 @@ theorem fields {disk args} {p : Program μ} {a : Layout (δ := δ)} {l}
     rw [opts.1] at e
     contradiction
 
-/-- The nested placements vector has one row per object and a cell for
-each physical section. Projection may drop cells but cannot invent one. -/
+/-- The placements vector has one row per object and a cell for
+each physical section in its compact slots. Projection may drop cells but cannot invent one. -/
 structure Indexed (p : Program μ) (s : Sections) (a : Layout (δ := δ)) : Prop where
-  rows : List.Forall₂ (fun u r => u.file.sections.val.length = r.val.length)
+  rows : List.Forall₂ (fun u r => u.file.sections.val.length = r.slots.val.length)
     p.files a.sections.placements.val
   lookup : ∀ f i v, s.placements f i = some v →
-    ∃ r, a.sections.placements.val[f]? = some r ∧ ∃ cell, r.val[i]? = some cell
+    ∃ r, a.sections.placements.val[f]? = some r ∧ ∃ cell, r.slots.val[i]? = some cell
 
 theorem physical {p : Program μ} {s} {a : Layout (δ := δ)}
     (ix : Indexed p s a) : Physical p s := by

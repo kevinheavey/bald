@@ -274,8 +274,6 @@ DriverGlobalFlagsExtractControls
 DriverGlobalFlagsExtractRun
 DriverGlobalFlagsExtractScan
 DriverGlobalsViewControls
-DriverGlobalsViewLayout
-DriverGlobalsViewRequest
 DriverGotFallback
 DriverGotFallbackGather
 DriverGotFallbackMerge
@@ -335,7 +333,6 @@ DriverHeaderTailControls
 DriverHeaderTailInputs
 DriverHeaderTailLayout
 DriverHeaderTailPass
-DriverHeaderTailProjection
 DriverHeaderTailRetained
 DriverHeaderTailRows
 DriverHeaderTailSupply
@@ -979,11 +976,6 @@ DriverStubRouteSource
 DriverSuccessGates
 DriverSuccessGatesControls
 DriverSuccessGatesDisk
-DriverSymbolMetadata
-DriverSymbolMetadataArithmetic
-DriverSymbolMetadataControls
-DriverSymbolMetadataExtracted
-DriverSymbolMetadataTables
 DriverTypedHeader
 DriverTypedHeaderLayout
 DriverUndefinedCopy

@@ -13,22 +13,22 @@ come from the very inputs used by the dispatched metadata job. -/
 theorem tablesAt (l : HeaderHandover.Layout (σ := δ)) (decode : Decode δ)
     (tail : TailLayout) (strip : Bool) (arch : tail.arch = .X86_64)
     (data : l.image.file_data_end.val ≤ 2^30)
-    (few : (chunks l).length ≤ 16)
-    (total : (decode l.symbols.symtab.global_syms).val.1.val.length + (chunks l).flatten.length ≤ 16)
-    (short : ∀ s ∈ (chunks l).flatten ++ (decode l.symbols.symtab.global_syms).val.1.val,
+    (few : (chunks l decode).length ≤ 16)
+    (total : (decode.globalRows l.symbols.symtab.global_syms).val.1.val.length + (chunks l decode).flatten.length ≤ 16)
+    (short : ∀ s ∈ (chunks l decode).flatten ++ (decode.globalRows l.symbols.symtab.global_syms).val.1.val,
       s.2.val.length < 2^26) :
-    let v := (decode l.symbols.symtab.global_syms).val.1
+    let v := (decode.globalRows l.symbols.symtab.global_syms).val.1
     let r := requestFrom l tail (read 1 decode) strip
     let t := tables r (word r.start) 24#u64
-    direct 1 (chunks l) v = some ⟨r.locals,r.localNames,1024,r.globalNames⟩ ∧
+    direct 1 (chunks l decode) v = some ⟨r.locals,r.localNames,1024,r.globalNames⟩ ∧
     bald_layout_placement.sym_size r.tail.arch = ok 24#u64 ∧
     bald_output_notes.bald_arithmetic.align_up_pow2 r.dataEnd 8#u64 = ok t.symtab_off ∧
     t.symtab_off.val = r.start ∧
-    t.symtab_size.val = (if strip then 0 else (1 + (chunks l).flatten.length + v.val.length) * 24) ∧
+    t.symtab_size.val = (if strip then 0 else (1 + (chunks l decode).flatten.length + v.val.length) * 24) ∧
     t.strtab_off.val = t.symtab_off.val + t.symtab_size.val ∧
-    t.strtab_size.val = (if strip then 0 else 1 + nameBytes ((chunks l).flatten ++ v.val)) ∧
-    t.first_global.val = (if strip then 0 else 1 + (chunks l).flatten.length +
-      (decode l.symbols.symtab.global_syms).val.2) ∧
+    t.strtab_size.val = (if strip then 0 else 1 + nameBytes ((chunks l decode).flatten ++ v.val)) ∧
+    t.first_global.val = (if strip then 0 else 1 + (chunks l decode).flatten.length +
+      (decode.globalRows l.symbols.symtab.global_syms).val.2) ∧
     t.strtab_off + t.strtab_size = ok (word r.last) ∧
     (word r.last).val = r.last ∧ r.last + 4 * r.symbols < 2^62 := by
   let r := requestFrom l tail (read 1 decode) strip

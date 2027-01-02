@@ -9,6 +9,7 @@ use bald_layout_assign_state::PreparedLayout;
 use bald_layout_assign_symbols::{prep::GlobalPrep, section_sym_value};
 use bald_layout_local_value::tables::{Deferred, record_capacity, relaxing_machine};
 use bald_layout_local_value::{eager, ordinary_address};
+use bald_layout_locals::{LocalChunk, Selection, collect::Records};
 use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement, Placements, symbol_section};
 use bald_par::{Par, ParIteratorExt};
 use bald_parallel_write::{prefetch_ahead, prefetch_read};
@@ -19,11 +20,21 @@ use rustc_hash::FxHashSet;
 pub struct FileSymbols<'link> {
     pub values: &'link [SymbolValue],
     pub symbol_flags: &'link [u8],
-    pub local_symbols: &'link [(Sym, &'link [u8])],
+    pub local_symbols: LocalChunk<'link>,
     pub local_indices: &'link [u32],
 }
 
-const _: () = assert!(size_of::<FileSymbols<'_>>() == 4 * size_of::<&[u8]>());
+/// Indexed output reuses the input records. Other links may add a FILE
+/// marker, rename locals, require origin slots or use extended indices.
+pub fn can_index(prep: &GlobalPrep, unique_locals: bool) -> bool {
+    prep.lld
+        && prep.emit_symtab
+        && !unique_locals
+        && !prep.emit_relocs
+        && !prep.record_origins
+        && matches!(prep.arch, bald_elf_types::Arch::X86_64 | bald_elf_types::Arch::Aarch64)
+        && prep.sec_shndx.iter().all(|i| *i < u32::from(bald_elf_types::SHN_LORESERVE))
+}
 
 pub struct FileSymbolContext<'a, 'link, 'retain> {
     pub storage: &'link LinkStorage,
@@ -31,6 +42,7 @@ pub struct FileSymbolContext<'a, 'link, 'retain> {
     pub resolution: &'a Resolution<'link>,
     pub layout: &'a PreparedLayout<'link>,
     pub prep: &'a GlobalPrep,
+    pub compact: bool,
     pub discard_locals: bool,
     /// The assembler temporaries `.symtab` keeps (GNU ld's discard mode).
     pub temporaries: bald_args_common::Temporaries,
@@ -600,7 +612,7 @@ fn build_object_symbols_inner<
         return FileSymbols {
             values,
             symbol_flags: eager::single_flags::<WIDE>(file_local, &file_value, &value),
-            local_symbols: records,
+            local_symbols: LocalChunk::Full(records),
             local_indices: if origins && record.is_some() { &[1] } else { &[] },
         };
     }
@@ -611,19 +623,27 @@ fn build_object_symbols_inner<
             .is_none_or(|state| !state.tags.has_file(file_index))
     {
         let (values, symbol_flags) = blanks.prefix(object.symbols.len());
-        return FileSymbols { values, symbol_flags, local_symbols: &[], local_indices: &[] };
+        return FileSymbols { values, symbol_flags, local_symbols: LocalChunk::Full(&[]), local_indices: &[] };
     }
     let local_record_capacity = record_capacity(names, object.e_machine, local_capacity);
     let split = !CURSOR && local_capacity >= 2 * SYMBOL_CHUNK && rayon::current_num_threads() > 1;
-    let (values, symbol_flags, mut local_symbols, mut local_indices) = context.storage.with_arena(|arena| {
+    let compact = names
+        && !split
+        && !origins
+        && !IFUNCS
+        && !CURSOR
+        && !context.deletions.moves_symbols()
+        && context.compact
+        && matches!(context.stripped_debug, StrippedDebug::Off)
+        && local_capacity <= u32::MAX as usize;
+    let (values, symbol_flags, mut records, mut selected) = context.storage.with_arena(|arena| {
         let values = arena.slice_zeroed::<SymbolValue>(object.symbols.len());
         let symbol_flags = arena.slice_zeroed::<u8>(object.symbols.len());
-        let local_symbols =
-            if names && !split { arena.slice_uninit::<(Sym, &'link [u8])>(local_record_capacity) } else { &mut [] };
-        let local_indices = if origins && !split { arena.slice_zeroed::<u32>(local_record_capacity) } else { &mut [] };
-        (values, symbol_flags, local_symbols, local_indices)
+        let capacity = if names && !split && !compact { local_record_capacity } else { 0 };
+        let records = Records::new(arena, capacity, origins);
+        let selected = Selection::new(arena, if compact { local_record_capacity } else { 0 });
+        (values, symbol_flags, records, selected)
     });
-    let mut local_count = 0usize;
     let file_placements: &Placements = &placements[file_index];
     let ahead_on = prefetch_ahead();
     let prefetch = |index: usize| {
@@ -642,7 +662,7 @@ fn build_object_symbols_inner<
     };
     if split {
         // Collect each run independently, then concatenate in symbol order.
-        let mut parts: Vec<_> = par
+        let parts: Vec<_> = par
             .chunks_mut(&mut values[..local_capacity], SYMBOL_CHUNK)
             .zip(par.chunks_mut(&mut symbol_flags[..local_capacity], SYMBOL_CHUNK))
             .enumerate()
@@ -673,66 +693,39 @@ fn build_object_symbols_inner<
                 (records, indices)
             })
             .collect();
-        local_count = parts.iter().map(|(records, _)| records.len()).sum();
-        if local_count != 0 {
-            // The synthesized FILE marker owns origin zero. Reserve its
-            // place now so adding it never recopies the entire table.
-            if let Some(file) = file_symbol() {
-                parts.insert(0, (vec![file], vec![0; usize::from(origins)]));
-                local_count += 1;
-            }
-            local_symbols = context.storage.slice_uninit(local_count);
-            if origins {
-                local_indices = context.storage.slice_zeroed(local_count);
-            }
-            // Filtering can leave different numbers of records in each run.
-            // Reserve in symbol order, then copy records and origins together.
-            let (mut syms, mut ids) = (&mut *local_symbols, &mut *local_indices);
-            let jobs: Vec<_> = parts
-                .into_iter()
-                .map(|(records, indices)| {
-                    let output = syms.split_off_mut(..records.len()).unwrap();
-                    let slots = ids.split_off_mut(..indices.len()).unwrap();
-                    (records, indices, output, slots)
-                })
-                .collect();
-            debug_assert!(syms.is_empty() && ids.is_empty());
-            par.into_iter(jobs).for_each(|(records, indices, output, slots)| {
-                output.write_copy_of_slice(&records);
-                slots.copy_from_slice(&indices);
-            });
-        }
+        records.join(par, context.storage, parts, file_symbol);
     } else {
         let mut ordinary_section = None;
-        // The ELF symbol table is already partitioned at first_global.
-        // Keep locals and globals in separate hot loops.
         (0..LOCAL_AHEAD).for_each(prefetch);
-        let visit = |index, value: &mut SymbolValue, flag: &mut u8| {
+        // Keep the choice of representation outside the loop.
+        let mut next = |index: usize, value: &mut SymbolValue, flag: &mut u8| {
             prefetch(index + LOCAL_AHEAD);
-            let Some(record) = local(index, value, flag, &mut ordinary_section) else {
-                return;
-            };
-            if local_count == local_symbols.len() {
-                let tail = &object.symbols[index..local_capacity];
-                let capacity = local_count + remaining(context, object, tail);
-                context.storage.with_arena(|arena| {
-                    let grown = arena.slice_uninit::<(Sym, &'link [u8])>(capacity);
-                    grown[..local_count].copy_from_slice(&local_symbols[..local_count]);
-                    local_symbols = grown;
-                    if origins {
-                        let grown = arena.slice_zeroed::<u32>(capacity);
-                        grown[..local_count].copy_from_slice(&local_indices[..local_count]);
-                        local_indices = grown;
-                    }
-                });
-            }
-            local_symbols[local_count].write(record);
-            if origins {
-                local_indices[local_count] = index as u32;
-            }
-            local_count += 1;
+            local(index, value, flag, &mut ordinary_section)
         };
-        eager::assign(local_capacity, values, symbol_flags, visit);
+        let rest = |index| remaining(context, object, &object.symbols[index..local_capacity]);
+        if compact {
+            eager::assign(
+                local_capacity,
+                values,
+                symbol_flags,
+                |index: usize, value: &mut SymbolValue, flag: &mut u8| {
+                    if let Some((symbol, name)) = next(index, value, flag) {
+                        selected.push(context.storage, index as u32, symbol.st_shndx, name.len(), || rest(index));
+                    }
+                },
+            );
+        } else {
+            eager::assign(
+                local_capacity,
+                values,
+                symbol_flags,
+                |index: usize, value: &mut SymbolValue, flag: &mut u8| {
+                    if let Some(record) = next(index, value, flag) {
+                        records.push(context.storage, index as u32, record, || rest(index));
+                    }
+                },
+            );
+        }
     }
     // Overlap scattered resolution reads by fetching a few globals ahead.
     const AHEAD: usize = 16;
@@ -772,23 +765,13 @@ fn build_object_symbols_inner<
         let file = (file_index, object);
         assign_globals::<WIDE, MIXED_TLS>(context, file, local_capacity, values, symbol_flags, prefetch);
     }
-    // SAFETY: only the initialized prefix below local_count is exposed.
-    let mut local_symbols = unsafe { local_symbols[..local_count.min(local_symbols.len())].assume_init_ref() };
-    let mut indices: &'link [u32] = if origins { &local_indices[..local_count] } else { &[] };
-    if !split
-        && !local_symbols.is_empty()
-        && let Some(file) = file_symbol()
-    {
-        context.storage.with_arena(|arena| {
-            local_symbols = arena.slice_with(local_count + 1, |i| if i == 0 { file } else { local_symbols[i - 1] });
-            if origins {
-                let grown = arena.slice_zeroed::<u32>(local_count + 1);
-                grown[1..].copy_from_slice(indices);
-                indices = grown;
-            }
-        });
-    }
-    FileSymbols { values, symbol_flags, local_symbols, local_indices: indices }
+    let (local_symbols, local_indices) = if compact {
+        let p = context.prep;
+        (selected.finish(context.storage, object, values, p.tls_vaddr, p.other_mask, context.gnu_unique), &[][..])
+    } else {
+        records.finish(context.storage, || if split { None } else { file_symbol() })
+    };
+    FileSymbols { values, symbol_flags, local_symbols, local_indices }
 }
 
 /// A null local, optionally one FILE local, and one ordinary nonzero global.

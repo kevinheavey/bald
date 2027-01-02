@@ -77,3 +77,7 @@ modules = { DriverScanDirectStep = [], DriverScanSeeds = [], DriverScanSeedsSect
 [driver-scan-uses]
 uses = ["elf/resolve-bind-undefined", "elf/reloc", "elf/reloc-scan-x86-64"]
 modules = { DriverProductionFlags = [], DriverScanUsesFlags = [], DriverScanDirectStep = [], DriverScanSeeds = [], DriverProductionFlagsScan = [], DriverScanDirectRows = [], DriverScanDirect = [], DriverScanUsesTable = [], DriverResolvedHomeSlots = [], DriverResolvedHomeWalk = [], DriverResolvedHomeSettle = [], DriverResolvedHomeSources = [], DriverResolvedHome = [], DriverResolvedStrongWalk = [], DriverResolvedStrongVisits = [], DriverResolvedStrongFinish = [], DriverResolvedStrongOwner = [], DriverResolvedStrongHomes = [], DriverResolvedStrong = [], DriverScanUsesRows = [], DriverScanUsesReference = [], DriverScanUses = ["fromWalk", "forScan", "pc32"] }
+
+[driver-symbol-metadata]
+uses = ["elf/layout-types", "elf/output-header-layout"]
+modules = { ParModel = [], ParLaws = [], AlignUp = [], DriverProductionExtentPlan = [], DriverHeaderTailProjection = [], DriverHeaderRowsBase = [], DriverGlobalsViewLayout = [], DriverGlobalsViewRequest = ["supply"], DriverSymbolMetadataExtracted = [], DriverSymbolMetadataArithmetic = ["selected"], DriverSymbolMetadata = ["gather"], DriverSymbolMetadataTables = ["tablesAt"], DriverSymbolMetadataControls = [] }

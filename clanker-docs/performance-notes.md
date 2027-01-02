@@ -4,6 +4,28 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Collecting local symbols without copying them twice (2027-01-02)
+
+Auld and Yauld can read local symbols from the input again at write time.
+Yauld also remembers name lengths. For an ordinary x86-64 or AArch64 link
+in LLD mode, Bald now keeps the input index, output section and name
+length in eight bytes per emitted local. The writer has the original
+symbol, its name and the resolved value available. The selector still
+does the TLS checks. Changed sizes, extended output indexes, IFUNC
+rewrites and callers needing origin arrays use the full records.
+
+A first version kept larger rows. It saved little time. With eight-byte
+rows, staging the names separately still cost another traversal of the
+input symbols. Write the names with their symbols when there is no build
+ID to hash. Keep the staged path for a large string table with a digest.
+
+In three x86-64 and four AArch64 Chromium pairs against `b85e2c9aaf`,
+the median time spent writing fell by 5 and 6 ms. Peak RSS fell by 34
+and 127 MiB. These were warm eight-thread links on a Ryzen 9 7950X3D,
+using small pages and no build ID. Whole-link times moved by more than
+the writer alone on x86-64. The short run gives a better estimate of
+the change in memory use than of its effect on total elapsed time.
+
 ## Which lazy names a version script can ask for (2026-12-31)
 
 A version script can require an exact name to be defined even when

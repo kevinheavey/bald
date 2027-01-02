@@ -629,7 +629,7 @@ pub type SymChunk<'link> = &'link [(Sym, &'link [u8])];
 pub type SymOrigins<'link> = bald_layout_records::RecordedOrigins<'link, InputSymbolId>;
 #[derive(Default)]
 pub struct SymtabPlan<'link> {
-    pub local_chunks: Vec<SymChunk<'link>>,
+    pub local_chunks: Vec<bald_layout_locals::LocalChunk<'link>>,
     pub global_syms: bald_layout_records::GlobalSymbols<(Sym, &'link [u8])>,
     /// Recorded for incremental output or --emit-relocs.
     pub origins: Option<SymOrigins<'link>>,

@@ -20,6 +20,13 @@ def tiny (locals : List (List Sym)) (records : Slice Sym) : Bool :=
   decide (locals.length ≤ 16) && decide (records.val.length ≤ 16) &&
     (locals.foldlM step records.val.length).isSome
 
+/-- The selected-row counter updates on the success edge of Selection.push.
+The full input name length enters bytes even when name_len saturates. -/
+def pushed (counts : Nat × Nat) (s : Sym) : Nat × Nat :=
+  (counts.1 + 1,counts.2 + (s.2.val.length + 1))
+
+def indexed (chunk : List Sym) := chunk.foldl pushed (0,0)
+
 def localSize (chunk : List Sym) := (chunk.map fun s => s.2.val.length + 1).sum
 def globalSize (chunk : Slice Sym) := (chunk.val.map fun s => s.2.val.length + 1).sum
 

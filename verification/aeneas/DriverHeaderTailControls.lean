@@ -27,11 +27,11 @@ private def layout : HeaderHandover.Layout (σ := Unit) :=
       order := ⟨.from [0#u32,1#u32,2#u32] (by scalar_tac)⟩}
     image := {base.image with file_data_end := 8194#u64}
     symbols := {base.symbols with symtab.local_chunks :=
-      ⟨.from [.from [(sym,.from [97#u8,98#u8] (by scalar_tac))] (by scalar_tac)] (by scalar_tac)⟩} }
+      ⟨.from [.Full (.from [(sym,.from [97#u8,98#u8] (by scalar_tac))] (by scalar_tac))] (by scalar_tac)⟩} }
 
-private def globals : GlobalsOf Unit := fun _ =>
+private def globals : GlobalsOf Unit := ⟨fun _ =>
   ⟨[[(⟨0#u32,16#u8,0#u8,1#u16,0#u64,0#u64⟩,.from [102#u8,111#u8,111#u8] (by scalar_tac))]],0,
-    Nat.zero_le _⟩
+    Nat.zero_le _⟩,fun _ => []⟩
 private def payload : Payload Unit := ⟨fun _ => Slice.new _,fun _ => 0#usize⟩
 
 private def config (b : Bool) : BaldStage.Settings :=

@@ -3,7 +3,7 @@ import LayoutTypes
 open Aeneas Aeneas.Std Result bald_layout_types bald_layout_types.bald_layout_records
 namespace DriverGlobalsViewCases
 
-scoped instance : Foreign Unit := ⟨Unit,Unit,fun _ => Unit⟩
+scoped instance : Foreign Unit := ⟨Unit,Unit,Unit,fun _ => Unit⟩
 
 def rows : alloc.vec.Vec (bald_elf_abi.Sym × Slice Std.U8) :=
   ⟨.from [(⟨0#u32,0#u8,0#u8,1#u16,0#u64,0#u64⟩,.from [97#u8] (by scalar_tac)),

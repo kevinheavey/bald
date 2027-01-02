@@ -2,7 +2,7 @@ import DriverSymbolMetadataArithmetic
 import DriverHeaderTailProjection
 
 /-! Close the gather fields of the PC header request at the actual
-layout. The Layout translation makes GlobalSymbols opaque. Its owner
+layout. The Layout translation makes GlobalSymbols abstract. Its owner
 must expose the records and the local prefix produced by new (or the
 empty default). No count of globals, chunking, or name totals are
 parameters of the projection. -/
@@ -38,13 +38,14 @@ theorem back (w : Nat) (g : Final) :
   exact ParLaws.pieces_flatten _ (by omega) _
 
 variable {δ : Type} [bald_output_header_layout.Foreign δ]
-abbrev Decode (δ : Type) [bald_output_header_layout.Foreign δ] :=
-  bald_output_header_layout.bald_layout_records.GlobalSymbols (σ := δ) Symbol → Final
+structure Decode (δ : Type) [bald_output_header_layout.Foreign δ] where
+  globalRows : bald_output_header_layout.bald_layout_records.GlobalSymbols (σ := δ) Symbol → Final
+  indexed : bald_output_header_layout.bald_layout_locals.Indexed (σ := δ) → List Sym
 
-def read (w : Nat) (decode : Decode δ) : GlobalsOf δ := globals w ∘ decode
+def read (w : Nat) (decode : Decode δ) : GlobalsOf δ := ⟨globals w ∘ decode.globalRows,decode.indexed⟩
 
-def chunks (l : HeaderHandover.Layout (σ := δ)) : List (List Sym) :=
-  l.symbols.symtab.local_chunks.val.map (·.val)
+def chunks (l : HeaderHandover.Layout (σ := δ)) (d : Decode δ) : List (List Sym) :=
+  l.symbols.symtab.local_chunks.val.map (localRecords (δ := δ) d.indexed)
 
 variable (l : HeaderHandover.Layout (σ := δ)) (decode : Decode δ)
   (tail : bald_output_section_headers.TailLayout) (strip : Bool) (workers : Nat)
@@ -53,24 +54,24 @@ variable (l : HeaderHandover.Layout (σ := δ)) (decode : Decode δ)
 symbol_metadata, including zero-length local chunks. In particular an
 empty global list does not introduce a spurious zero-byte chunk. -/
 theorem returns
-    (few : (chunks l).length ≤ 16)
-    (total : (decode l.symbols.symtab.global_syms).val.1.val.length + (chunks l).flatten.length ≤ 16) :
-    let g := decode l.symbols.symtab.global_syms
+    (few : (chunks l decode).length ≤ 16)
+    (total : (decode.globalRows l.symbols.symtab.global_syms).val.1.val.length + (chunks l decode).flatten.length ≤ 16) :
+    let g := decode.globalRows l.symbols.symtab.global_syms
     let r := requestFrom l tail (read workers decode) strip
-    tiny (chunks l) g.val.1 = true ∧
-    direct workers (chunks l) g.val.1 = some ⟨r.locals,r.localNames,1024,r.globalNames⟩ ∧
-    r.locals = (chunks l).flatten.length ∧ r.globals = g.val.1.val.length ∧
+    tiny (chunks l decode) g.val.1 = true ∧
+    direct workers (chunks l decode) g.val.1 = some ⟨r.locals,r.localNames,1024,r.globalNames⟩ ∧
+    r.locals = (chunks l decode).flatten.length ∧ r.globals = g.val.1.val.length ∧
     r.localGlobals = g.val.2 ∧ r.localGlobals ≤ r.globals ∧
     r.globalNames = (if g.val.1.val = [] then [] else [nameBytes g.val.1.val]) := by
-  let g := decode l.symbols.symtab.global_syms
+  let g := decode.globalRows l.symbols.symtab.global_syms
   have small : g.val.1.val.length ≤ 16 := Nat.le_trans (Nat.le_add_right _ _) total
-  have yes : tiny (chunks l) g.val.1 = true := tiny_iff.mpr ⟨few,total⟩
+  have yes : tiny (chunks l decode) g.val.1 = true := tiny_iff.mpr ⟨few,total⟩
   have parts : (globals workers g).chunks.map nameBytes =
       if g.val.1.val = [] then [] else [nameBytes g.val.1.val] := by
     simp only [globals,width small,pieces small]
     split <;> rfl
   refine ⟨yes,?_,?_,congrArg List.length (back workers g),rfl,(globals workers g).bounded,parts⟩
-  · change direct workers (chunks l) g.val.1 = _
+  · change direct workers (chunks l decode) g.val.1 = _
     simp only [direct,yes,ite_true]
     simp only [serial,requestFrom,read,Function.comp_apply,chunks,globals,List.map_map]
     unfold g at small ⊢
@@ -83,25 +84,25 @@ theorem returns
 serial and Rayon reductions. Rust does this work even if stripped. -/
 theorem gather
     (threads : workers ≤ Std.Usize.max / 2)
-    (few : (chunks l).length ≤ 16)
-    (total : (decode l.symbols.symtab.global_syms).val.1.val.length + (chunks l).flatten.length ≤ 16)
-    (short : ∀ s ∈ (chunks l).flatten ++ (decode l.symbols.symtab.global_syms).val.1.val,
+    (few : (chunks l decode).length ≤ 16)
+    (total : (decode.globalRows l.symbols.symtab.global_syms).val.1.val.length + (chunks l decode).flatten.length ≤ 16)
+    (short : ∀ s ∈ (chunks l decode).flatten ++ (decode.globalRows l.symbols.symtab.global_syms).val.1.val,
       s.2.val.length < 2^26) :
-    let g := decode l.symbols.symtab.global_syms
+    let g := decode.globalRows l.symbols.symtab.global_syms
     let r := requestFrom l tail (read workers decode) strip
-    direct workers (chunks l) g.val.1 = some ⟨r.locals,r.localNames,1024,r.globalNames⟩ ∧
+    direct workers (chunks l decode) g.val.1 = some ⟨r.locals,r.localNames,1024,r.globalNames⟩ ∧
     r.locals + r.globals ≤ 2^24 ∧ r.localGlobals ≤ r.globals ∧
     r.localNames.sum + r.globalNames.sum ≤ 2^30 ∧
-    r.strings = (if strip then 0 else 1 + nameBytes ((chunks l).flatten ++ g.val.1.val)) ∧
-    r.symbols * 24 = (if strip then 0 else (1 + (chunks l).flatten.length + g.val.1.val.length) * 24) ∧
+    r.strings = (if strip then 0 else 1 + nameBytes ((chunks l decode).flatten ++ g.val.1.val)) ∧
+    r.symbols * 24 = (if strip then 0 else (1 + (chunks l decode).flatten.length + g.val.1.val.length) * 24) ∧
     r.first < 2^32 ∧ r.strings ≤ Std.Usize.max ∧
     workers * 2 ≤ Std.Usize.max ∧ 0 < min (max (workers * 2) 16) 64 := by
-  let g := decode l.symbols.symtab.global_syms
+  let g := decode.globalRows l.symbols.symtab.global_syms
   let r := requestFrom l tail (read workers decode) strip
   obtain ⟨_,actual,loc,glob,_,bound,_⟩ := returns l decode tail strip workers few total
   have all : r.localNames.sum + r.globalNames.sum =
-      nameBytes ((chunks l).flatten ++ g.val.1.val) := by
-    have eq : r.localNames = (chunks l).map nameBytes := by
+      nameBytes ((chunks l decode).flatten ++ g.val.1.val) := by
+    have eq : r.localNames = (chunks l decode).map nameBytes := by
       simp only [r,requestFrom,chunks,List.map_map]; rfl
     change r.localNames.sum + ((globals workers g).chunks.map nameBytes).sum = _
     rw [eq,chunkBytes,chunkBytes,back]
@@ -110,7 +111,7 @@ theorem gather
     rw [all]
     have := byteCap _ short
     rw [List.length_append] at this
-    change localSize ((chunks l).flatten ++ (decode l.symbols.symtab.global_syms).val.1.val) ≤ _
+    change localSize ((chunks l decode).flatten ++ (decode.globalRows l.symbols.symtab.global_syms).val.1.val) ≤ _
     omega
   have size : r.locals + r.globals ≤ 16 := by
     rw [loc,glob,Nat.add_comm]

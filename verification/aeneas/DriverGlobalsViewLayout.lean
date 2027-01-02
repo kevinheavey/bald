@@ -2,9 +2,8 @@ import DriverGlobalsView
 import OutputHeaderLayout
 import ParLaws
 
-/-! OutputHeaderLayout leaves GlobalSymbols opaque. Interpret that one
-foreign type by the bounded records from LayoutTypes, retaining the
-existing interpretation of every other foreign field. -/
+/-! OutputHeaderLayout leaves GlobalSymbols abstract. Use its bounded records from LayoutTypes and interpret an indexed
+local chunk by its selected input records in order. -/
 namespace DriverGlobalsView
 open Aeneas Aeneas.Std Result bald_layout_types.bald_layout_records
 
@@ -13,10 +12,11 @@ structure WithGlobals (δ : Type) where
 
 variable {δ : Type} [bald_output_header_layout.Foreign δ]
 
-abbrev layout (δ : Type) [f : bald_output_header_layout.Foreign δ] : bald_output_header_layout.Foreign (WithGlobals δ) :=
-  { f with type21 := Bounded }
-
 abbrev HeaderSymbol := bald_output_header_layout.bald_elf_abi.Sym × Slice Std.U8
+
+abbrev layout (δ : Type) [f : bald_output_header_layout.Foreign δ] : bald_output_header_layout.Foreign (WithGlobals δ) :=
+  { f with type18 := List HeaderSymbol, type22 := Bounded }
+
 
 /-- These are independent extractions of the same ABI record. Keep all
 six fields as well as the complete name slice, without decoding it. -/

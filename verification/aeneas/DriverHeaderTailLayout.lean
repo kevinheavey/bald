@@ -1,3 +1,4 @@
+import DriverStaticRowsAdapter
 import DriverHeaderTailProjection
 import DriverHeaderShapeLayout
 

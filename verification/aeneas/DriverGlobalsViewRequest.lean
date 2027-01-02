@@ -10,9 +10,10 @@ open bald_layout_types.bald_layout_records
 variable {δ : Type} [f : bald_output_header_layout.Foreign δ]
 
 def view (width : Nat) (pos : 0 < width) : @DriverHeaderTail.GlobalsOf (WithGlobals δ) (layout δ) :=
-  fun g => ⟨chunks width g,g.val.local_count.val,by
-    rw [ordered width pos]
-    exact g.property⟩
+  @DriverHeaderTail.GlobalsOf.mk (WithGlobals δ) (layout δ) (fun g : Bounded HeaderSymbol =>
+    ⟨chunks width g,g.val.local_count.val,by
+      rw [ordered width pos]
+      exact g.property⟩) id
 
 variable (l : @Layout (WithGlobals δ) (layout δ)) (tail : bald_output_section_headers.TailLayout)
     (strip : Bool) (width : Nat) (pos : 0 < width)
@@ -49,7 +50,7 @@ theorem supply {σ : Type} [bald_layout_types.Foreign σ] (p : bald_layout_types
     let r := DriverHeaderTail.requestFrom updated tail (@view δ f width pos) strip
     GlobalSymbols.new v n = ok (some ⟨v,n⟩) ∧
     bald_layout_types.SymtabPlan.globals {p with global_syms := ⟨v,n⟩} = ok (v.deref,n) ∧
-    (@view δ f width pos g).chunks.flatten = v.val.map symbol ∧
+    ((@view δ f width pos).globalRows g).chunks.flatten = v.val.map symbol ∧
     r.globals = (Slice.len v.deref).val ∧ r.localGlobals = n.val ∧
     r.globalNames.sum = (v.val.map fun s => s.2.val.length + 1).sum ∧
     r.symbols = (if strip then 0 else 1 + r.locals + v.val.length) ∧

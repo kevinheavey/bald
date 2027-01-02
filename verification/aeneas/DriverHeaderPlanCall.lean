@@ -44,11 +44,11 @@ theorem depths {bytes : Slice Std.Usize} {cs : List (List Symbol)} (h : Depths b
     simp only [List.map_cons,ih,eq,nameBytes,List.length_append,List.length_cons,List.length_nil]
 
 structure Observed (l : Layout (σ := δ)) (g : GlobalsOf δ) (m : Measured) : Prop where
-  records : m.globals.val = (g l.symbols.symtab.global_syms).chunks.flatten
-  localPrefix : m.localPrefix.val = (g l.symbols.symtab.global_syms).locals
-  count : m.count.val = (l.symbols.symtab.local_chunks.val.map (·.val)).flatten.length
-  locals : Depths m.localBytes (l.symbols.symtab.local_chunks.val.map (·.val))
-  globals : Depths m.globalBytes (g l.symbols.symtab.global_syms).chunks
+  records : m.globals.val = (g.globalRows l.symbols.symtab.global_syms).chunks.flatten
+  localPrefix : m.localPrefix.val = (g.globalRows l.symbols.symtab.global_syms).locals
+  count : m.count.val = (l.symbols.symtab.local_chunks.val.map (localRecords (δ := δ) g.indexed)).flatten.length
+  locals : Depths m.localBytes (l.symbols.symtab.local_chunks.val.map (localRecords (δ := δ) g.indexed))
+  globals : Depths m.globalBytes (g.globalRows l.symbols.symtab.global_syms).chunks
 
 variable {m : Measured}
 
@@ -98,7 +98,7 @@ theorem measured {a : BaldStage.Addresses} (h : Inputs strip x s a l g)
     obtain ⟨count,bytes⟩ := h.gather (by rw [stripMode h.same,no]; rfl)
     have limits : r.locals + r.globals ≤ 2^24 ∧ r.localGlobals ≤ r.globals ∧
         r.localNames.sum + r.globalNames.sum ≤ 2^30 :=
-      ⟨count,(g l.symbols.symtab.global_syms).bounded,bytes⟩
+      ⟨count,(g.globalRows l.symbols.symtab.global_syms).bounded,bytes⟩
     rw [show r = caller l strip m from (same (obs no) strip).symm] at limits
     exact limits
   obtain ⟨guarded,y,form_,run_,_,_,_,lo,hi,_⟩ := DriverHeaderFormation.pc

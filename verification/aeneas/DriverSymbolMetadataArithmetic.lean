@@ -6,6 +6,21 @@ Empty local chunks count towards the first short circuit. -/
 open Aeneas Aeneas.Std
 namespace DriverSymbolMetadata
 
+/-- The builder's running totals agree with scanning the materialized
+records, for every chunk size and all name lengths. -/
+theorem selected (xs : List Sym) : indexed xs = (xs.length,localSize xs) := by
+  have aux (ys : List Sym) (v : Nat × Nat) :
+      ys.foldl pushed v = (v.1 + ys.length, v.2 + localSize ys) := by
+    induction ys generalizing v with
+    | nil => simp [localSize]
+    | cons y ys ih =>
+      rw [List.foldl_cons,ih]
+      simp only [pushed,List.length_cons,localSize,List.map_cons,List.sum_cons]
+      congr 1 <;> omega
+  simp [indexed,aux]
+
+#print axioms selected
+
 theorem usize : 2^30 < Std.Usize.max := by
   rw [Usize.max,Usize.numBits,UScalarTy.Usize_numBits_eq]
   rcases System.Platform.numBits_eq with h|h <;> rw [h] <;> decide

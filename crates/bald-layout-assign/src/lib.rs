@@ -20,8 +20,9 @@ use bald_layout_assign_symbols::{Indexed, collect_global_records, compact_global
 use bald_layout_assign_values::{GlobalRecords, GlobalResolveContext, GlobalResolvePolicy};
 use bald_layout_bin_types::Bin;
 use bald_layout_dyn::DynShape;
+use bald_layout_locals::LocalChunk;
 use bald_layout_placement::Deletions;
-use bald_layout_types::{Layout, SymChunk};
+use bald_layout_types::Layout;
 use bald_resolve_types::{Definition, Resolution};
 use rustc_hash::FxHashSet;
 #[derive(Clone, Copy)]
@@ -665,6 +666,7 @@ pub fn assign_addresses<'link>(
         bald_layout_assign_records::imported_version_names(&mut global_records, dynamic, storage);
     }
     let file_symbol_context = FileSymbolContext {
+        compact: bald_layout_assign_locals::can_index(&prep, options.unique_locals),
         storage,
         files,
         resolution,
@@ -762,7 +764,8 @@ pub fn assign_addresses<'link>(
     prep.check_local_tls(|file| files[file].name)?;
     let mut values = Vec::with_capacity(per_file.len());
     let mut symbol_flags = Vec::with_capacity(per_file.len());
-    let mut local_chunks: Vec<SymChunk<'link>> = Vec::with_capacity(if prep.emit_symtab { per_file.len() } else { 0 });
+    let mut local_chunks: Vec<LocalChunk<'link>> =
+        Vec::with_capacity(if prep.emit_symtab { per_file.len() } else { 0 });
     let mut local_idxs: Vec<&'link [u32]> = Vec::with_capacity(if prep.record_origins { per_file.len() } else { 0 });
     for file in per_file {
         values.push(file.values);
@@ -793,18 +796,18 @@ pub fn assign_addresses<'link>(
         && (local_globals != 0 || !metadata_locals.is_empty() || !emitted.locals.is_empty())
         && file_scope()
     {
-        local_chunks.push(table::END_FILE);
+        local_chunks.push(LocalChunk::Full(table::END_FILE));
         if prep.record_origins {
             local_idxs.push(&[]);
         }
     }
     if prep.emit_symtab && !metadata_locals.is_empty() {
-        local_chunks.push(storage.retain_copy_slice(metadata_locals));
+        local_chunks.push(LocalChunk::Full(storage.retain_copy_slice(metadata_locals)));
         if prep.record_origins {
             local_idxs.push(&[]);
         }
     }
-    local_chunks.extend(emitted.locals);
+    local_chunks.extend(emitted.locals.into_iter().map(LocalChunk::Full));
     let mut global_syms = if emitted.globals.is_empty() { global_syms } else { emitted.globals };
     if prep.emit_symtab && target.arch == bald_elf_types::Arch::Sparc64 {
         bald_layout_assign_symtab_extras::registers::append(
@@ -819,10 +822,11 @@ pub fn assign_addresses<'link>(
         && matches!(target.arch, bald_elf_types::Arch::Arm | bald_elf_types::Arch::ArmBe)
         && let Some(file) = files.iter().rposition(|file| file.name == bald_arm_cmse::OBJECT_NAME)
     {
+        let LocalChunk::Full(locals) = &mut local_chunks[file] else { unreachable!("Arm locals are materialized") };
         bald_layout_assign_records::claim_veneers(
             storage,
             &mut global_syms,
-            &mut local_chunks[file],
+            locals,
             local_idxs.get_mut(file).unwrap_or(&mut &[][..]),
             options.sections.emit_relocs,
         );
@@ -869,7 +873,7 @@ pub fn assign_addresses<'link>(
         },
     )?;
     if let Some(section_syms) = section_syms {
-        local_chunks.push(storage.retain_copy_slice(section_syms));
+        local_chunks.push(LocalChunk::Full(storage.retain_copy_slice(section_syms)));
         if prep.record_origins {
             local_idxs.push(&[]);
         }

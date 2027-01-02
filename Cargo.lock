@@ -1360,6 +1360,7 @@ dependencies = [
  "bald-got-key",
  "bald-input-storage",
  "bald-input-types",
+ "bald-layout-locals",
  "bald-layout-placement",
  "bald-layout-segments",
  "bald-layout-types",
@@ -8660,6 +8661,7 @@ dependencies = [
  "bald-layout-control",
  "bald-layout-debug-unwrap",
  "bald-layout-dyn",
+ "bald-layout-locals",
  "bald-layout-placement",
  "bald-layout-script-merge",
  "bald-layout-script-state",
@@ -8752,6 +8754,7 @@ dependencies = [
  "bald-input-types",
  "bald-layout-assign-state",
  "bald-layout-assign-symbols",
+ "bald-layout-locals",
  "bald-layout-merge-types",
  "bald-layout-note-groups",
  "bald-layout-options",
@@ -8803,6 +8806,7 @@ dependencies = [
  "bald-layout-assign-state",
  "bald-layout-assign-symbols",
  "bald-layout-local-value",
+ "bald-layout-locals",
  "bald-layout-placement",
  "bald-par",
  "bald-parallel-write",
@@ -8874,6 +8878,7 @@ dependencies = [
  "bald-iplt-table",
  "bald-layout-assign-state",
  "bald-layout-emit-relocs",
+ "bald-layout-locals",
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-placement-rules",
@@ -9045,6 +9050,7 @@ dependencies = [
  "bald-input-storage",
  "bald-input-types",
  "bald-layout-assign-symbols",
+ "bald-layout-locals",
  "bald-layout-types",
  "rustc-hash",
 ]
@@ -10798,6 +10804,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-layout-locals"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-abi",
+ "bald-elf-types",
+ "bald-input-name",
+ "bald-input-storage",
+ "bald-input-types",
+ "bald-par",
+ "bald-rayon",
+]
+
+[[package]]
 name = "bald-layout-mbind"
 version = "24.0.0"
 dependencies = [
@@ -11944,6 +11963,7 @@ dependencies = [
  "bald-layout-address-dependence",
  "bald-layout-control",
  "bald-layout-dynamic-inputs",
+ "bald-layout-locals",
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-records",
@@ -17013,6 +17033,7 @@ dependencies = [
  "bald-input-cache-types",
  "bald-input-storage",
  "bald-input-types",
+ "bald-layout-locals",
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-script-types",
@@ -18714,6 +18735,7 @@ version = "8.0.0"
 dependencies = [
  "bald-elf-abi",
  "bald-execution",
+ "bald-layout-locals",
  "bald-output-digest",
  "bald-output-unmap",
  "bald-par",
@@ -18797,6 +18819,7 @@ dependencies = [
  "bald-elf-types",
  "bald-error",
  "bald-execution",
+ "bald-layout-locals",
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-types",

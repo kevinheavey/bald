@@ -24,8 +24,8 @@ def observe (strip : Bool) (d : Decode Unit) (expected : Metadata) : Option (Lis
   | _ => none
 
 def full : Metadata := ⟨2,[0,5],1024,[11]⟩
-def visible : Decode Unit := fun _ => ⟨(entries,0),entries,0,by
-  rw [constructor_iff]; exact ⟨Nat.zero_le _,rfl⟩⟩
+def visible : Decode Unit := ⟨fun _ => ⟨(entries,0),entries,0,by
+  rw [constructor_iff]; exact ⟨Nat.zero_le _,rfl⟩⟩,decode.indexed⟩
 
 -- The local prefix changes the index alone. Stripping keeps the same job.
 #guard observe false decode full == some [4120,120,17,4,4744]

@@ -161,6 +161,6 @@ fn append_symbols<'link>(
         if let Some(origins) = &mut symtab.origins {
             origins.append_synthetic();
         }
-        symtab.local_chunks.push(storage.retain_copy_slice(symbols));
+        symtab.local_chunks.push(bald_layout_locals::LocalChunk::Full(storage.retain_copy_slice(symbols)));
     }
 }

@@ -16,11 +16,11 @@ variable {δ : Type} [bald_output_header_layout.Foreign δ]
   (l : HeaderHandover.Layout (σ := δ)) (decode : Decode δ)
   (tail : TailLayout) (strip : Bool) (workers : Nat)
 
-def records := (chunks l).flatten ++ (decode l.symbols.symtab.global_syms).val.1.val
+def records := (chunks l decode).flatten ++ (decode.globalRows l.symbols.symtab.global_syms).val.1.val
 
 def symbolName (s : Sym) := s.2.val
 
-def job := direct workers (chunks l) (decode l.symbols.symtab.global_syms).val.1
+def job := direct workers (chunks l decode) (decode.globalRows l.symbols.symtab.global_syms).val.1
 
 def seed := requestFrom l tail (read workers decode) strip
 
@@ -43,8 +43,8 @@ theorem returned {m : Metadata} (call : job l decode workers = some m) :
 
 private theorem localFields (xs : Slice Section) (off : Std.U64) :
     let r := request (seed l decode tail strip workers) xs off
-    r.locals = ((chunks l).map List.length).sum ∧
-    r.localNames = (chunks l).map (DriverExtentSymbols.bytes symbolName) := by
+    r.locals = ((chunks l decode).map List.length).sum ∧
+    r.localNames = (chunks l decode).map (DriverExtentSymbols.bytes symbolName) := by
   simp only [request,seed,requestFrom,chunks,List.map_map]
   exact ⟨rfl,rfl⟩
 
@@ -59,11 +59,11 @@ theorem limits (xs : Slice Section) (off : Std.U64)
     (count : (records l decode).length ≤ 2^24)
     (short : ∀ s ∈ records l decode, (symbolName s).length < 2^26) :
     (request (seed l decode tail strip workers) xs off).Limits := by
-  let g := decode l.symbols.symtab.global_syms
+  let g := decode.globalRows l.symbols.symtab.global_syms
   let r := request (seed l decode tail strip workers) xs off
   have roomEq : r.tail.outsecs.val = xs.val.map forHeader := Slice.from_val _ _
   obtain ⟨loc,names⟩ := localFields l decode tail strip workers xs off
-  obtain ⟨_,_,_,small,machine,index⟩ := DriverExtentSymbols.limits symbolName (chunks l)
+  obtain ⟨_,_,_,small,machine,index⟩ := DriverExtentSymbols.limits symbolName (chunks l decode)
     g.val.1.val (globals workers g).chunks strip g.val.2 off.val
     (SectionNames.room (xs.val.map forHeader) tail.order.val) tail.order.val.length
     (back workers g) (bounded g) count short data few sections
@@ -88,13 +88,13 @@ theorem measuredTables {ys : Slice Section} {off : Std.U64} {p : Sized}
     p.tables.symtab_size.val = (if strip then 0 else (1 + (records l decode).length) * 24) ∧
     p.tables.strtab_size.val =
       (if strip then [] else 0#u8 :: DriverExtentSymbols.payload symbolName 0#u8 (records l decode)).length := by
-  let g := decode l.symbols.symtab.global_syms
+  let g := decode.globalRows l.symbols.symtab.global_syms
   let r := request (seed l decode tail strip workers) ys off
   obtain ⟨loc,names⟩ := localFields l decode tail strip workers ys off
   have glob : r.globals = g.val.1.val.length := congrArg List.length (back workers g)
   change Exact r p at exactPlan
   rw [exactPlan.symbols,exactPlan.names,Request.symbols,Request.strings,loc,names,glob]
-  exact DriverExtentSymbols.tables symbolName (chunks l) g.val.1.val (globals workers g).chunks
+  exact DriverExtentSymbols.tables symbolName (chunks l decode) g.val.1.val (globals workers g).chunks
     0#u8 strip (back workers g)
 
 /-- One dispatch return supplies both name vectors and the local count.
@@ -133,12 +133,12 @@ theorem placed {m : Metadata} {xs : Slice Section} {z : Std.U64} {a : BaldStage.
   refine ⟨ys,off,p,place,end_,fields,by omega,?_,ready,safe,form,run,plan,ext,
     measuredTables l decode tail strip workers plan⟩
   rw [fields]
-  let g := decode l.symbols.symtab.global_syms
+  let g := decode.globalRows l.symbols.symtab.global_syms
   have names : (seed l decode tail strip workers).localNames =
-      (chunks l).map (DriverExtentSymbols.bytes symbolName) :=
+      (chunks l decode).map (DriverExtentSymbols.bytes symbolName) :=
     (localFields l decode tail strip workers xs off).2
   simp only [names]
-  exact DriverExtentSymbols.gather symbolName (chunks l) g.val.1.val (globals workers g).chunks
+  exact DriverExtentSymbols.gather symbolName (chunks l decode) g.val.1.val (globals workers g).chunks
     (back workers g) short (Nat.mul_le_mul_right (2^26) count)
 
 #print axioms placed
