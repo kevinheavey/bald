@@ -238,7 +238,7 @@ pub fn kept_metadata_targets(
             let Ok(relocations) = object.relas_for(section) else {
                 continue;
             };
-            roots = metadata_targets(files, names, source, *relocations, discarded, roots);
+            roots = metadata_targets(files, names, source, relocations, discarded, roots);
         }
     }
     roots
@@ -272,7 +272,7 @@ pub fn metadata_section_targets(
     let Ok(relocations) = object.relas_for(section.section().index()) else {
         return Vec::new();
     };
-    metadata_targets(files, Names::of(resolution, file), (file, object), *relocations, discarded, Vec::new())
+    metadata_targets(files, Names::of(resolution, file), (file, object), relocations, discarded, Vec::new())
 }
 
 /// Add each section that these relocations of a file name, unless the link

@@ -596,10 +596,10 @@ theorem arena_yields {T : Type} {m : Result Std.Usize} {a} {n : Nat} (h : Yields
 
 omit [Calls σ] in
 theorem retained_yields {b : Slice Std.U8} {c : CrelTable} {storage} (parsed : CrelTable.parse b = ok (.Ok c)) :
-    Yields (decoded.retained (σ := σ) storage c) fun r => ∀ e, r = .Err e → Fails (LinkCrel.decode (bytes b.val)) := by
+    Yields (bald_input_relocation_rows.retained (σ := σ) storage c) fun r => ∀ e, r = .Err e → Fails (LinkCrel.decode (bytes b.val)) := by
   have head := head_of parsed
   have small := (bald_elf_crel.table_ok head).2.1
-  unfold decoded.retained
+  unfold bald_input_relocation_rows.retained
   refine Yields.next (Q := fun s => s.val.length = c.header.val / 8) ?_ fun s _ room => ?_
   · exact Yields.next (arena_yields (count_yields small)) fun p _ len => Yields.value len
   refine Yields.next (bald_elf_crel.compact_yields head room) fun r _ tells => ?_

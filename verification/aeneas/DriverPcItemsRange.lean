@@ -40,9 +40,9 @@ private theorem write_one {xs : List Shdr} {it it' : Cursor} {back : Cursor → 
 
 variable {σ : Type} [Foreign σ]
 
-private theorem step {a b slots tables e lz nm sections names lengths hints sum} {it : Cursor} {back}
+private theorem step {a b slots tables e compact lz nm sections names lengths hints sum} {it : Cursor} {back}
     (inv : Written (Slice.val sections) it back) :
-    Every (classify_range_loop.body (σ := σ) a b false slots tables e lz 0#usize nm sections names lengths it back none hints sum)
+    Every (classify_range_loop.body (σ := σ) a b false slots tables e compact lz 0#usize nm sections names lengths it back none hints sum)
       (fun z => match z with
         | .done r => ∀ s, r.1 = .Ok s → sections.val.map SectionClass.of = r.2.2.iter.slice.val.map ok
         | .cont y => Written sections.val y.1 y.2.1 ∧ y.2.2.1 = none ∧

@@ -4,6 +4,33 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Store short CREL tables together (2027-01-02)
+
+Yauld's `Binding.cpp` counts surviving relocations and decodes them
+into one array per file. Auld's `RelocsCrel` can iterate the input bytes
+directly. Bald reads relocation graphs before it knows which sections
+survive. Even when every relocation fits in eight bytes, each decoded
+table used a separate allocation and a full slice descriptor.
+
+When there are fewer than 2²⁴ input sections, each ordinary table number
+fits in the low 24 bits of a section slot. A nonzero high byte can hold
+the row count of a short table, leaving its starting row in the low bits.
+Collect those decoded rows in one array per input file. Copy just the
+used rows into link storage. Retaining spare capacity was expensive on
+Chromium.
+
+Only use this for ordinary explicit-addend CREL tables on sections
+that contribute graph edges. Keep the existing decoder for wide fields,
+long tables, ordered inputs, implicit addends and full arrays. If decoding
+the short form fails, leave the count and prefix unchanged and let the
+existing reader diagnose the input. Editing a table expands the descriptors.
+
+Against `a212052174` the median paired change in output-ready time
+was −13.9 ms on Arm64 Chromium and −0.3 ms on x86-64 Chromium, in
+five and four pairs respectively. Peak RSS fell by about 5 and 14 MiB.
+Godot and Clang changed by less than 2 ms. These are warm eight-thread
+links on a Ryzen 9 7950X3D with small pages and no build ID.
+
 ## Padding executable sections after folding (2027-01-02)
 
 Yauld assigns adjacent input sections to output ranges of about 2 MiB.

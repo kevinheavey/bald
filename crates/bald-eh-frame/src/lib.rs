@@ -311,7 +311,7 @@ fn parse_section<'link, const HEADER: bool>(
     let relas = obj.relas_for(section.section().index())?;
     if policy.lld && policy.header && !HEADER && obj.local_frames.is_some() {
         let data = obj.section_bytes(section.section().index())?;
-        if let Some(run) = obj.frame_run(section.section().index(), data, relas) {
+        if let Some(run) = obj.frame_run(section.section().index(), data, &relas) {
             return Ok(local_records(run, &placements[section.file().index()]));
         }
     }
@@ -319,7 +319,7 @@ fn parse_section<'link, const HEADER: bool>(
     let parse = |relas, found: &mut Found| {
         parse_records::<HEADER>(files, resolution, placements, section, relas, policy, found)
     };
-    if let Some((recs, keys, proof)) = parse(relas, &mut found)? {
+    if let Some((recs, keys, proof)) = parse(&relas, &mut found)? {
         return Ok((recs, keys, found, proof));
     }
     let sorted = sorted_relas(obj, section.section().index())?;

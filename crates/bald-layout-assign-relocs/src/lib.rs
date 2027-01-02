@@ -294,7 +294,7 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                         let rela = bald_riscv_emit_relocs::record(
                             (AbsolutePairs { rv64: !obj.elf32, pic, lld }, undefined_weak),
                             obj,
-                            (shndx, relas),
+                            (shndx, &relas),
                             rela,
                             (values[fi], symbol_flags[fi], sec_dels, sec_addr + p.offset),
                             &mut lui_pairs,
@@ -355,7 +355,7 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                                     != 0
                             });
                             if let Some(rewritten) =
-                                ppc64_tls.rewrite(obj, relas, relocation_index, bound, obj.section_bytes(shndx)?)
+                                ppc64_tls.rewrite(obj, &relas, relocation_index, bound, obj.section_bytes(shndx)?)
                             {
                                 rtype = rewritten.kind;
                                 r_offset = r_offset.wrapping_add(rewritten.offset.wrapping_sub(rela.r_offset));
@@ -390,14 +390,14 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                             let rewritten = if obj.big_endian {
                                 bald_ppc64_toc_setup::rewritten::<bald_elf_ppc64::V2Be>(
                                     bytes,
-                                    *relas,
+                                    relas,
                                     relocation_index,
                                     toc,
                                 )
                             } else {
                                 bald_ppc64_toc_setup::rewritten::<bald_elf_ppc64::V2>(
                                     bytes,
-                                    *relas,
+                                    relas,
                                     relocation_index,
                                     toc,
                                 )
@@ -505,7 +505,7 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                                 .filter(|&value| value != 0 || !obj.symbols[si].is_undef());
                             let place = (sec_addr + p.offset + r_offset) as i64;
                             let bytes = obj.section_bytes(shndx)?;
-                            match aarch64::relaxed_type(relas, relocation_index, bytes, value.map(|v| v as i64), place)
+                            match aarch64::relaxed_type(&relas, relocation_index, bytes, value.map(|v| v as i64), place)
                             {
                                 Some(bald_elf_types::R_AARCH64_NONE) => {
                                     output.push(Rela { r_offset: place as u64, r_info: 0, r_addend: 0 });

@@ -262,6 +262,7 @@ structure bald_input_relocations.RelaTables where
   slots : Slice Std.U32
   tables : Slice bald_reloc_records.Relocations
   deferred : Bool
+  compact : Slice bald_reloc_records.CompactRela
 
 @[rust_type "bald_input_storage::LinkStorage"]
 abbrev bald_input_storage.LinkStorage := Foreign.LinkStorage
@@ -324,7 +325,7 @@ structure bald_input_types.LocalFrames where
   data : Slice Std.U8
   symbols : Slice bald_elf_abi.Sym
   first_global : Std.Usize
-  relas : bald_input_relocations.RelaTables
+  relas : bald_reloc_records.Relocations
 
 @[rust_type "bald_input_types::ObjectFile"]
 structure bald_input_types.ObjectFile where

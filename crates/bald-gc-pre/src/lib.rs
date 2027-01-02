@@ -227,7 +227,7 @@ fn check_all_deferred(obj: &ObjectFile<'_>) -> Result<()> {
         return Ok(());
     }
     for (index, header) in obj.sections.iter().enumerate() {
-        let table = *obj.relas.get(index);
+        let table = obj.relas.get(index);
         if header.sh_flags & SHF_ALLOC != 0 && !table.is_empty() {
             Walked::scan(&table, |_| {}).check_deferred(obj.name, obj.symbols.len(), header.sh_size)?;
         }

@@ -42,7 +42,7 @@ private def file (path : Str) (rank : Std.U32) (d : Slice Std.U8) :
   shndx_ext := empty
   first_global := 0#usize
   local_frames := none
-  relas := ⟨empty,empty,false⟩
+  relas := ⟨empty,empty,false,empty⟩
   lazy_relas := empty
   storage := ()
   alloc_rela_count := 0#usize

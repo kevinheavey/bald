@@ -60,7 +60,7 @@ pub fn split(
     // ordinary objects already keep every worker busy one job each.
     const MIN: usize = 1 << 17;
     let shndx = job.section.section().index();
-    let relas = *obj.relas.get(shndx);
+    let relas = obj.relas.get(shndx);
     let n = relas.len();
     let flags = obj.sections[shndx].sh_flags;
     if n < MIN

@@ -31,8 +31,9 @@ theorem get_same : @Relocations.get = @bald_output_apply_types.bald_reloc_record
         bald_output_apply_types.bald_reloc_records.Relocations.get.closure.Insts.CoreOpsFunctionFnOnceTupleShared0CompactRelaRela.call_once,
         same]
 
-/-- A parser-side slot determines the scan-side slot, including when
-there is no slot or the one-based table index is zero. -/
+set_option linter.unusedSimpArgs false in
+/-- The scan-side getter agrees on absent slots, physical tables and
+subranges of the shared compact buffer. -/
 theorem slot_scan {t : bald_input_parse.bald_input_relocations.RelaTables} {i : Std.Usize} {r}
     (slot : bald_input_parse.bald_input_relocations.RelaTables.get t i = ok r) :
     RelaTables.get (tables t) i = ok (table r) := by
@@ -40,38 +41,60 @@ theorem slot_scan {t : bald_input_parse.bald_input_relocations.RelaTables} {i : 
       t.slots i = ok t.slots.val[i.val]? := rfl
   have scan : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U32)
       (tables t).slots i = ok t.slots.val[i.val]? := read
+  have copy (o : Option Std.U32) : core.option.Option.copied core.marker.CopyU32 o = ok o := rfl
+  have pick (v : Std.U32) : lift (core.option.Option.unwrap_or (some v) 0#u32) = ok v := rfl
   unfold RelaTables.get
-  rw [scan,bind_ok]
+  rw [scan,Std.bind_ok,copy,Std.bind_ok]
   cases at_ : t.slots.val[i.val]? with
   | none =>
     unfold bald_input_parse.bald_input_relocations.RelaTables.get at slot
-    rw [read,bind_ok,at_] at slot
-    simp [lift] at slot
-    subst r
-    simp [lift]
+    rw [read,Std.bind_ok,at_,copy,Std.bind_ok] at slot
+    have none_ : lift (core.option.Option.unwrap_or (none : Option Std.U32) 0#u32) = ok 0#u32 := rfl
+    rw [none_,Std.bind_ok,ite_eq_left rfl] at slot ⊢
+    simp only [lift,Std.bind_ok] at slot ⊢
+    cases ParseRun.same slot
     rfl
   | some v =>
+    rw [pick,Std.bind_ok]
     by_cases zero : v = 0#u32
     · subst v
       unfold bald_input_parse.bald_input_relocations.RelaTables.get at slot
-      rw [read,bind_ok,at_] at slot
-      simp [lift] at slot
-      subst r
-      simp [lift]
+      rw [read,Std.bind_ok,at_,copy,Std.bind_ok,pick,Std.bind_ok,ite_eq_left rfl] at slot
+      rw [ite_eq_left rfl]
+      simp only [lift,Std.bind_ok] at slot ⊢
+      cases ParseRun.same slot
       rfl
+    rw [ite_eq_right zero]
     have pos : v.val ≠ 0 := fun e => zero (UScalar.eq_of_val_eq e)
-    have there := bald_input_parse.DriverProductionCarry.stored slot at_ pos
     have wide := ParseRun.widened v
-    obtain ⟨n,sub,wraps,is⟩ := Straight.minusSize (UScalar.cast .Usize v) 1#usize
-      (by change 1 ≤ _; omega)
-    have idx : n.val = v.val - 1 := by rw [is,wide]; rfl
-    rw [← idx] at there
-    have get : Slice.index_usize (tables t).tables n = ok (table r) := by
-      have lt := (List.getElem?_eq_some_iff.mp there).1
-      obtain ⟨y,run,eq⟩ := Straight.result (Slice.index_usize_spec (tables t).tables n lt)
-      rw [run,eq,Option.some.inj ((List.getElem?_eq_getElem lt).symm.trans there)]
-    have nz := bne_iff_ne.mpr zero
-    simp only [*,lift,bind_ok,ite_true]
+    rcases stored slot at_ pos with ⟨le,there⟩ | ⟨big,a,b,s,first,last,slice_,eq⟩
+    · have small : UScalar.cast .Usize v ≤ (tables t).tables.len := by
+        rwa [UScalar.le_equiv,Slice.len_val,wide]
+      obtain ⟨n,sub,wraps,is⟩ := Straight.minusSize (UScalar.cast .Usize v) 1#usize
+        (by change 1 ≤ _; omega)
+      have idx : n.val = v.val - 1 := by rw [is,wide]; rfl
+      rw [← idx] at there
+      have get : Slice.index_usize (tables t).tables n = ok (table r) := by
+        have lt := (List.getElem?_eq_some_iff.mp there).1
+        obtain ⟨y,run,eq⟩ := Straight.result (Slice.index_usize_spec (tables t).tables n lt)
+        rw [run,eq,Option.some.inj ((List.getElem?_eq_getElem lt).symm.trans there)]
+      simp only [lift,Std.bind_ok,ite_eq_left small,sub,wraps,get]
+    · have large : ¬ UScalar.cast .Usize v ≤ (tables t).tables.len := by
+        rw [UScalar.le_equiv,Slice.len_val,wide]
+        exact Nat.not_le.mpr big
+      obtain ⟨m,k,sub,wrap,shr,wrapped,add,sum,start,stop⟩ := bald_input_parse.ShortTables.split_slot v
+      have ai : a = (UScalar.cast .Usize v &&& m) := UScalar.eq_of_val_eq (first.trans start.symm)
+      have bk : b = k := UScalar.eq_of_val_eq (by rw [last,first,stop])
+      subst a b
+      have range : FIRST_RANGE = bald_input_parse.bald_input_relocations.FIRST_RANGE := by
+        unfold FIRST_RANGE bald_input_parse.bald_input_relocations.FIRST_RANGE
+        unfold LENGTH_SHIFT bald_input_parse.bald_input_relocations.LENGTH_SHIFT
+        rfl
+      have shift : LENGTH_SHIFT = bald_input_parse.bald_input_relocations.LENGTH_SHIFT := by
+        unfold LENGTH_SHIFT bald_input_parse.bald_input_relocations.LENGTH_SHIFT
+        rfl
+      simp only [lift,Std.bind_ok,ite_eq_right large,range,shift,bald_input_parse.ShortTables.first_range.1,
+        sub,wrap,shr,wrapped,add,sum,slice_,eq]
 
 theorem table_count (r : bald_input_parse.bald_reloc_records.Relocations) :
     count (table r) = ((entries r).map bald_input_parse.rela).length := by

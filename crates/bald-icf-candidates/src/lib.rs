@@ -709,7 +709,7 @@ fn hash_relocation_stream(
     stream::hash(
         context.arch,
         bytes,
-        relas,
+        &relas,
         fingerprint,
         seed,
         targets,

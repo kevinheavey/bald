@@ -71,7 +71,7 @@ fn cached_frames_require_the_same_inputs() {
         let obj = bald_test_support_par::par(|par| parse_object(par, &s, "frame.o", &bytes)).unwrap();
         assert!(obj.relas.deferred_checks());
         let data = obj.section_bytes(2).unwrap();
-        let table = obj.relas_for(2).unwrap();
+        let table = &obj.relas_for(2).unwrap();
         let run = obj.frame_run(2, data, table).unwrap();
         assert_eq!(run.cie, 24);
         assert_eq!(run.rows.len(), 16);
@@ -79,7 +79,7 @@ fn cached_frames_require_the_same_inputs() {
         assert_eq!(run.bounds, (1, 392));
         assert!(obj.frame_run(1, data, table).is_none());
         assert!(obj.frame_run(2, &data[..24], table).is_none());
-        assert!(obj.frame_run(2, data, obj.relas_for(1).unwrap()).is_none());
+        assert!(obj.frame_run(2, data, &obj.relas_for(1).unwrap()).is_none());
         let old = obj.symbols;
         obj.symbols = s.copy_slice(old);
         assert!(obj.frame_run(2, data, table).is_none());

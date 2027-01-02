@@ -41,14 +41,33 @@ theorem explicit_of {c : CrelTable} {o} (h : CrelTable.explicit c = ok o) : Link
   · exact ‹(i != 0#u64) = true›
   · exact Bool.eq_false_iff.mpr ‹¬(i != 0#u64) = true›
 
+/-- Reading directly into the compact buffer and retaining a whole table
+obey the same row specification. -/
+theorem compact_listed {b : Slice Std.U8} {c : CrelTable} {buffer ir out} (parsed : CrelTable.parse b = ok (.Ok c))
+    (short : CrelTable.compact c buffer = ok (.Ok (.Complete ir),out)) :
+    ∃ t, LinkCrel.decode (bytes b.val) = .ok t ∧ t.hasAddends = LinkCrel.explicit c.header.val ∧ Highest t.rows ir.maximum.val ∧
+      ∃ l, List.Forall₂ (fun c x => CompactRela.decode c = ok x) ir.rows.val l ∧ List.Forall₂ Same l t.rows := by
+  obtain ⟨t,ref,explicit_,top,rows_⟩ := compact_ok (head_of parsed) short
+  obtain ⟨l,left,right⟩ : ∃ l, List.Forall₂ (fun c x => CompactRela.decode c = ok x) ir.rows.val l ∧ List.Forall₂ Same l t.rows := by
+    clear ref explicit_ top
+    generalize ir.rows.val = cs at rows_
+    generalize t.rows = rs at rows_
+    induction rows_ with
+    | nil => exact ⟨[],.nil,.nil⟩
+    | cons one _ ih =>
+      obtain ⟨x,a,b⟩ := one
+      obtain ⟨l,ls,rs⟩ := ih
+      exact ⟨x::l,.cons a ls,.cons b rs⟩
+  exact ⟨t,ref,explicit_,top,l,left,right⟩
+
 omit [Calls σ] in
 /-- The parser keeps the rows that the reference decodes, and their largest symbol. -/
 theorem retained_ok {b : Slice Std.U8} {c : CrelTable} {storage rows m} (parsed : CrelTable.parse b = ok (.Ok c))
-    (h : decoded.retained (σ := σ) storage c = ok (.Ok (rows,m))) :
+    (h : bald_input_relocation_rows.retained (σ := σ) storage c = ok (.Ok (rows,m))) :
     ∃ t, LinkCrel.decode (bytes b.val) = .ok t ∧ t.hasAddends = LinkCrel.explicit c.header.val ∧ Highest t.rows m.1.val ∧
       ∃ l, (match rows with | .Full s => l = s.val | .Compact s => List.Forall₂ (fun c x => CompactRela.decode c = ok x) s.val l) ∧ List.Forall₂ Same l t.rows := by
   have head := head_of parsed
-  unfold decoded.retained at h
+  unfold bald_input_relocation_rows.retained at h
   peel h with room _r
   peel h with r short
   obtain ⟨r,o⟩ := r
@@ -59,18 +78,7 @@ theorem retained_ok {b : Slice Std.U8} {c : CrelTable} {storage rows m} (parsed 
   cases v with
   | Complete ir =>
     cases same h
-    obtain ⟨t,ref,explicit_,top,rows_⟩ := compact_ok head short
-    obtain ⟨l,left,right⟩ : ∃ l, List.Forall₂ (fun c x => CompactRela.decode c = ok x) ir.rows.val l ∧ List.Forall₂ Same l t.rows := by
-      clear ref explicit_ top
-      generalize ir.rows.val = cs at rows_
-      generalize t.rows = rs at rows_
-      induction rows_ with
-      | nil => exact ⟨[],.nil,.nil⟩
-      | cons one _ ih =>
-        obtain ⟨x,a,b⟩ := one
-        obtain ⟨l,ls,rs⟩ := ih
-        exact ⟨x::l,.cons a ls,.cons b rs⟩
-    exact ⟨t,ref,explicit_,top,l,left,right⟩
+    exact compact_listed parsed short
   | NeedsFull =>
     dsimp only at h
     peel h with room _r

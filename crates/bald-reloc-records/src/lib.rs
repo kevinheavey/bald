@@ -54,6 +54,17 @@ pub enum Relocations<'a> {
 }
 
 impl<'a> Relocations<'a> {
+    /// The views use the same representation and point to the same rows,
+    /// including the length. Used to validate caches after section edits.
+    #[inline]
+    pub fn same_storage(self, other: Relocations<'_>) -> bool {
+        match (self, other) {
+            (Relocations::Full(a), Relocations::Full(b)) => std::ptr::eq(a, b),
+            (Relocations::Compact(a), Relocations::Compact(b)) => std::ptr::eq(a, b),
+            _ => false,
+        }
+    }
+
     #[inline]
     pub fn len(self) -> usize {
         match self {

@@ -406,7 +406,7 @@ fn visit(
                     ppc64.with_files(files).from_section(section).section_calls(
                         file_idx,
                         obj,
-                        obj.relas_for(shndx)?,
+                        &obj.relas_for(shndx)?,
                         |at, target, forced, short| {
                             let site = sec_addr + at;
                             push(Some(Call {

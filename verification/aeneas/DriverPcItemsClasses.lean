@@ -212,7 +212,7 @@ theorem class_witness {b : ByteArray} (pair : b = PC.first ∨ b = LinkShared.se
   let q : Object (σ := Sample.World) :=
     ⟨toStr "",⟨.from ((raw b).map toInput) (by simpa using cap),.new _,
       .from (List.replicate (raw b).length 0#u32) (by simpa using cap)⟩,62#u16,false,false,
-      ⟨.new _,.new _,false⟩,.new _⟩
+      ⟨.new _,.new _,false,.new _⟩,.new _⟩
   have sections : q.names.sections.val = (raw b).map toInput := Slice.from_val _ _
   have off : Sample.storage.gc_names_enabled = ok false := by
     simp only [LinkStorage.gc_names_enabled,alloc.rcs.arc.Arc.Insts.CoreOpsDerefDeref.deref,

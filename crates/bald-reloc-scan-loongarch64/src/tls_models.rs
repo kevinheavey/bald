@@ -36,7 +36,7 @@ pub fn merge(
                 continue;
             }
             let relas = obj.relas_for(section)?;
-            for (_, rela) in relas.iter().enumerate().filter(|(index, _)| marked_ie(relas, *index)) {
+            for (_, rela) in relas.iter().enumerate().filter(|(index, _)| marked_ie(&relas, *index)) {
                 let symbol = rela.sym() as usize;
                 let global = (symbol >= obj.first_global)
                     .then(|| context.inputs.common.resolution.file_globals[file][symbol - obj.first_global]);

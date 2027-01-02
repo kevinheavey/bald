@@ -39,7 +39,7 @@ def context (flag : Std.U8) : FileCx (σ := Toy) :=
         ⟨1#u32,16#u8,0#u8,1#u16,0#u64,0#u64⟩,⟨8#u32,16#u8,0#u8,0#u16,0#u64,0#u64⟩]
       sections := some_ [ScanHeardWitness.header 0#u32 0#u64 0#u64,ScanHeardWitness.header 1#u32 6#u64 8#u64]
       data := text.bytes
-      relas := ⟨some_ [0#u32,1#u32],some_ [table],false⟩}
+      relas := ⟨some_ [0#u32,1#u32],some_ [table],false,some_ []⟩}
     globals := some_ [0#u32,1#u32]
     global_flags := some_ [0#u8,flag] (by simp)}
 

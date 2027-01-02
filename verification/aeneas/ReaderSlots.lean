@@ -1,4 +1,5 @@
 import ParseNames
+import ReaderShort
 
 /-! The reader of relocations keeps one table for each section that has one. -/
 open Aeneas Aeneas.Std Result ControlFlow ParseRun
@@ -50,10 +51,10 @@ theorem loads_flag : bald_elf_types.SHF_ALLOC = ok 2#u64 := by
 
 /-- What a table may change: it does not count itself, and only a table of a section that is not loaded can be left for later. -/
 def Step (t : bald_input_relocations.Table) (f : Found) (l : Later (σ := σ)) (r : Later (σ := σ) × Found) : Prop :=
-  r.2.stored = f.stored ∧ ∀ z ∈ r.1.lazy.val, z ∈ l.lazy.val ∨ (z.target.val = t.target.val % 2^32 ∧ ¬Loaded t.target_header)
+  r.2.stored = f.stored ∧ r.1.ranges = l.ranges ∧ r.1.short = l.short ∧ ∀ z ∈ r.1.lazy.val, z ∈ l.lazy.val ∨ (z.target.val = t.target.val % 2^32 ∧ ¬Loaded t.target_header)
 
 omit [Calls σ] in
-theorem Step.refl {t} {f : Found} {l : Later (σ := σ)} : Step t f l (l,f) := ⟨rfl,fun _ h => .inl h⟩
+theorem Step.refl {t} {f : Found} {l : Later (σ := σ)} : Step t f l (l,f) := ⟨rfl,rfl,rfl,fun _ h => .inl h⟩
 
 theorem not_loaded {x : Shdr} {i m : Std.U64} (flag : bald_elf_types.SHF_ALLOC = ok i) (masked : lift (x.sh_flags &&& i) = ok m)
     (no : ¬(m != 0#u64) = true) : ¬Loaded x := by
@@ -106,7 +107,7 @@ theorem check_table_keeps {q : Inputs (σ := σ)} {t rows c} {f : Found} {l : La
     Every (check_table (σ := σ) q t rows c f l) fun r => Step t f l r.2 := by
   unfold check_table
   paths
-  all_goals exact ⟨rfl,fun _ h => .inl h⟩
+  all_goals exact ⟨rfl,rfl,rfl,fun _ h => .inl h⟩
 
 theorem wire_table_keeps {q : Inputs (σ := σ)} {t w} {f : Found} {l : Later (σ := σ)} :
     Every (wire_table (σ := σ) q t w f l) fun r => Step t f l r.2 := by
@@ -114,7 +115,7 @@ theorem wire_table_keeps {q : Inputs (σ := σ)} {t w} {f : Found} {l : Later (�
   paths
   all_goals try exact .refl
   rename_i i1 flag m masked no _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ counted v pushing _ _
-  refine ⟨?_,fun z mem => ?_⟩
+  refine ⟨?_,rfl,rfl,fun z mem => ?_⟩
   · obtain ⟨_,go⟩ | ⟨_,go⟩ := tested counted
     · peel go with i sum
       cases same go; rfl
@@ -130,7 +131,7 @@ theorem implicit_table_keeps {q : Inputs (σ := σ)} {t} {f : Found} {l : Later 
     Every (implicit_table (σ := σ) q t f l) fun r => Step t f l r.2 := by
   unfold implicit_table
   paths
-  all_goals first | exact ⟨rfl,fun _ h => .inl h⟩ | exact ⟨rfl,fun z mem => (pushed ‹_› ‹_› ‹_› z mem).imp_right fun e => ⟨e,not_loaded ‹_› ‹_› ‹_›⟩⟩
+  all_goals first | exact ⟨rfl,rfl,rfl,fun _ h => .inl h⟩ | exact ⟨rfl,rfl,rfl,fun z mem => (pushed ‹_› ‹_› ‹_› z mem).imp_right fun e => ⟨e,not_loaded ‹_› ‹_› ‹_›⟩⟩
 
 /-- The rows of a RELA table are its records in the file. -/
 def Records (d : Slice Std.U8) (x : Shdr) (rows : Relocations) : Prop :=
@@ -149,7 +150,7 @@ theorem crel_table_keeps {lld} {q : Inputs (σ := σ)} {t : bald_input_relocatio
   unfold crel_table
   paths
   all_goals try exact .refl
-  all_goals try exact ⟨rfl,fun z mem => (pushed ‹_› ‹_› ‹_› z mem).imp_right fun e => ⟨e,fun l => ‹¬_› (scanned l)⟩⟩
+  all_goals try exact ⟨rfl,rfl,rfl,fun z mem => (pushed ‹_› ‹_› ‹_› z mem).imp_right fun e => ⟨e,fun l => ‹¬_› (scanned l)⟩⟩
   all_goals exact check_table_keeps _ ‹_›
 
 theorem rela_table_gives {lld} {q : Inputs (σ := σ)} {t} {f f' : Found} {l l' : Later (σ := σ)} {rows}
@@ -196,7 +197,8 @@ theorem rela_table_gives {lld} {q : Inputs (σ := σ)} {t} {f f' : Found} {l l' 
 can have a REL table, of which this says nothing more. -/
 def GivesBy (lld : Bool) (q : Inputs (σ := σ)) (t : bald_input_relocations.Table) (rows : Relocations) : Prop := Loaded t.target_header →
   (t.header.sh_type.val = 4 ∧ Records (σ := σ) q.data t.header rows) ∨
-    (t.header.sh_type.val ≠ 4 ∧ t.header.sh_type.val ≠ 9 ∧ t.graph_source = true ∧ ∃ f l r, crel_table (σ := σ) lld q t f l = ok (.Ok rows,r)) ∨
+    (t.header.sh_type.val ≠ 4 ∧ t.header.sh_type.val ≠ 9 ∧ t.graph_source = true ∧
+      ((∃ f l r, crel_table (σ := σ) lld q t f l = ok (.Ok rows,r)) ∨ ShortTables.Decodes q.data t rows)) ∨
     (lld = true ∧ t.header.sh_type.val = 9)
 
 theorem wire_table_loaded {q : Inputs (σ := σ)} {t w} {f f' : Found} {l l' : Later (σ := σ)} {rows}
@@ -269,6 +271,21 @@ theorem install_ok {tables tables' : Slice (core.mem.maybe_uninit.MaybeUninit Re
   refine ⟨held,sum,by simp,i,?_,(slot_ok up).2⟩
   rw [← same cast_,← sum]; simp [UScalar.cast_val_eq]
 
+open bald_input_relocation_rows.short (ShortRows)
+
+abbrev Storage := Slice (core.mem.maybe_uninit.MaybeUninit Relocations)
+
+/-- Installation either appends a table or names the complete new suffix
+of the compact buffer. Both consume a previously vacant target. -/
+def Put (tables : Storage) (n : Std.Usize) (slots : Slice Std.U32) (v : Std.Usize)
+    (rs : Relocations) (tables' : Storage) (n' : Std.Usize) (slots' : Slice Std.U32)
+    (ranges ranges' : Bool) (buf buf' : ShortRows) : Prop :=
+  ranges' = ranges ∧
+  ((buf' = buf ∧ install tables n slots v rs = ok (tables',n',slots')) ∨
+    (ranges = true ∧ tables' = tables ∧ n' = n ∧ ∃ k rows, rs = .Compact rows ∧
+      ShortTables.Code buf.rows.val.length rows.val.length k ∧ buf'.rows.val = buf.rows.val ++ rows.val ∧
+      Slice.update slots v k = ok slots'))
+
 omit [Calls σ] in
 /-- After a table is read, it is stored. -/
 theorem stored_ok {m : Result (core.result.Result Relocations anyhow.Error × Later (σ := σ) × Found)} {f f' : Found} {l l' : Later (σ := σ)}
@@ -285,7 +302,7 @@ theorem stored_ok {m : Result (core.result.Result Relocations anyhow.Error × La
         let r1 ← core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual Unit
           (core.convert.FromSame anyhow.Error) residual
         ok (r1,tables,later1,slots,found1)) = ok (.Ok (),tables',l',slots',f')) :
-    ∃ rows f1, m = ok (.Ok rows,f1) ∧ install tables f.stored slots v rows = ok (tables',f'.stored,slots') ∧
+    ∃ rows f1, m = ok (.Ok rows,f1) ∧ Put tables f.stored slots v rows tables' f'.stored slots' l.ranges l'.ranges l.short l'.short ∧
       ∀ z ∈ l'.lazy.val, z ∈ l.lazy.val ∨ (z.target.val = t.target.val % 2^32 ∧ ¬Loaded t.target_header) := by
   peel h with p run
   obtain ⟨r,l1,f1⟩ := p
@@ -296,7 +313,8 @@ theorem stored_ok {m : Result (core.result.Result Relocations anyhow.Error × La
     obtain ⟨t1,i,s1⟩ := p2
     cases same h
     have step := keeps _ run
-    exact ⟨rows,(l',f1),run,by rw [← show f1.stored = f.stored from step.1]; exact put,step.2⟩
+    exact ⟨rows,(l',f1),run,⟨step.2.1,.inl ⟨step.2.2.1,by
+      rw [← show f1.stored = f.stored from step.1]; exact put⟩⟩,step.2.2.2⟩
   · peel h with r1 left
     cases same h
     exact (residual left).elim
@@ -330,7 +348,7 @@ theorem read_table_by {lld} {q : Inputs (σ := σ)} {x} {f f' : Found} {l l' : L
     (h : read_table (σ := σ) lld q x slots tables f l = ok (.Ok (),tables',l',slots',f')) :
     ∃ t : bald_input_relocations.Table, t.header = x ∧ t.target.val = x.sh_info.val ∧
       q.sections.val[x.sh_info.val]? = some t.target_header ∧ slots.val[t.target.val]? = some 0#u32 ∧
-      (∃ rows, GivesBy lld q t rows ∧ install tables f.stored slots t.target rows = ok (tables',f'.stored,slots')) ∧
+      (∃ rows, GivesBy lld q t rows ∧ Put tables f.stored slots t.target rows tables' f'.stored slots' l.ranges l'.ranges l.short l'.short) ∧
       ∀ z ∈ l'.lazy.val, z ∈ l.lazy.val ∨ (z.target.val = t.target.val % 2^32 ∧ ¬Loaded t.target_header) := by
   unfold read_table at h
   peel h with target named
@@ -403,8 +421,27 @@ theorem read_table_by {lld} {q : Inputs (σ := σ)} {x} {f f' : Found} {l l' : L
       obtain ⟨isRela,h⟩ | ⟨notRela,h⟩ := tested h
       · obtain ⟨rows,f1,run,put,later⟩ := stored_ok (t := ⟨x,v,y,g⟩) rela_table_keeps h
         exact ⟨⟨rows,fun _ => .inl ⟨by simp [isRela,bald_elf_types.SHT_RELA],rela_table_gives run⟩,put⟩,later⟩
-      · obtain ⟨rows,f1,run,put,later⟩ := stored_ok (t := ⟨x,v,y,g⟩) (crel_table_keeps (scanned_ok _g)) h
-        exact ⟨⟨rows,fun loaded => .inr (.inl ⟨fun e => notRela (by simp only [bald_elf_types.SHT_RELA]; scalar_tac),fun e => notRel (by simp only [bald_elf_types.SHT_REL]; scalar_tac),scanned_ok _g loaded,f,_,f1,run⟩),put⟩,later⟩
+      · have kinds : x.sh_type.val ≠ 4 ∧ x.sh_type.val ≠ 9 :=
+          ⟨fun _ => notRela (by simp only [bald_elf_types.SHT_RELA]; scalar_tac),
+           fun _ => notRel (by simp only [bald_elf_types.SHT_REL]; scalar_tac)⟩
+        peel h with p read
+        obtain ⟨o,f2,l2⟩ := p
+        dsimp only [Std.uncurry] at h
+        have spec := ShortTables.read_spec read
+        cases o with
+        | none =>
+          obtain ⟨ef,el⟩ := spec
+          subst f2 l2
+          obtain ⟨rows,f1,run,put,later⟩ := stored_ok (t := ⟨x,v,y,g⟩) (crel_table_keeps (scanned_ok _g)) h
+          exact ⟨⟨rows,fun loaded => .inr (.inl ⟨kinds.1,kinds.2,scanned_ok _g loaded,.inl ⟨_,_,f1,run⟩⟩),put⟩,later⟩
+        | some k =>
+          peel h with s update
+          cases same h
+          obtain ⟨on,on',lazy_,_,n,_,scanned,rows,decoded,code,grown⟩ := spec
+          refine ⟨⟨.Compact rows,fun _ => .inr (.inl ⟨kinds.1,kinds.2,scanned,.inr decoded⟩),
+                   ⟨on'.trans on.symm,.inr ⟨on,rfl,n,k,rows,rfl,code,grown,update⟩⟩⟩,fun z mem => .inl ?_⟩
+          rw [lazy_] at mem
+          exact mem
 
 /-- The same in GNU mode. -/
 theorem read_table_ok {q : Inputs (σ := σ)} {x} {f f' : Found} {l l' : Later (σ := σ)} {tables tables'} {slots slots'}
@@ -412,7 +449,7 @@ theorem read_table_ok {q : Inputs (σ := σ)} {x} {f f' : Found} {l l' : Later (
     (h : read_table (σ := σ) false q x slots tables f l = ok (.Ok (),tables',l',slots',f')) :
     ∃ t : bald_input_relocations.Table, t.header = x ∧ t.target.val = x.sh_info.val ∧
       q.sections.val[x.sh_info.val]? = some t.target_header ∧ slots.val[t.target.val]? = some 0#u32 ∧
-      (∃ rows, GivesBy false q t rows ∧ install tables f.stored slots t.target rows = ok (tables',f'.stored,slots')) ∧
+      (∃ rows, GivesBy false q t rows ∧ Put tables f.stored slots t.target rows tables' f'.stored slots' l.ranges l'.ranges l.short l'.short) ∧
       ∀ z ∈ l'.lazy.val, z ∈ l.lazy.val ∨ (z.target.val = t.target.val % 2^32 ∧ ¬Loaded t.target_header) := read_table_by (fun _ => gnu) h
 
 /-- The header names a table of relocations. -/
@@ -430,17 +467,53 @@ theorem is_table_ok {x : Shdr} {b} (h : is_relocation_table x.sh_type = ok b) : 
     simp only [Bool.false_eq_true,false_iff,not_or]
     exact ⟨fun e => a (UScalar.eq_of_val_eq e),fun e => b (UScalar.eq_of_val_eq e),fun e => c (UScalar.eq_of_val_eq e)⟩
 
+/-- A nonzero slot names either an initialized table or one exact interval
+of the compact prefix. Bounds on section counts separate the two cases. -/
+def Points (sections : Nat) (n : Std.Usize) (tables : Storage) (buf : ShortRows)
+    (v : Std.U32) (rows : Relocations) : Prop :=
+  (v.val ≤ n.val ∧ tables.val[v.val-1]? = some (some rows)) ∨
+  (sections < v.val ∧ ∃ (a : List CompactRela) (s : Slice CompactRela) (b : List CompactRela),
+    rows = .Compact s ∧ ShortTables.Code a.length s.val.length v ∧ buf.rows.val = a ++ s.val ++ b)
+
+theorem Put.ok {tables tables' n n' slots slots' v rows ranges ranges' buf buf' k sections}
+    (put : Put tables n slots v rows tables' n' slots' ranges ranges' buf buf')
+    (few : n.val ≤ k) (inside : k < sections) (small : sections < 2^32)
+    (limit : ranges = true → sections < 2^24) :
+    n'.val ≤ k+1 ∧ ∃ i : Std.U32, i.val ≠ 0 ∧ slots'.val = slots.val.set v.val i ∧
+      Points sections n' tables' buf' i rows ∧
+      ∀ (j : Std.U32) r, j.val ≠ 0 → Points sections n tables buf j r → Points sections n' tables' buf' j r := by
+  rcases put.2 with ⟨rfl,installed⟩ | ⟨on,rfl,rfl,i,s,rfl,code,grown,up⟩
+  · obtain ⟨room,more,set_,i,count,placed⟩ := install_ok installed
+    rw [Nat.mod_eq_of_lt (by omega)] at count
+    refine ⟨by omega,i,by omega,placed,.inl ⟨by omega,?_⟩,fun j r pos old => ?_⟩
+    · rw [set_,show i.val - 1 = n.val by omega,List.getElem?_set_self room]
+    · rcases old with ⟨le,at_⟩ | span
+      · refine .inl ⟨by omega,?_⟩
+        rw [set_,List.getElem?_set_ne (by omega)]
+        exact at_
+      · exact .inr span
+  · have size := limit on
+    have big : sections < i.val := by
+      obtain ⟨_,_,_,val⟩ := code
+      omega
+    refine ⟨by omega,i,by omega,(slot_ok up).2,.inr ⟨big,_,s,[],rfl,code,by simpa using grown⟩,
+      fun j r _ old => ?_⟩
+    rcases old with full | ⟨hi,a,t,b,rfl,oldCode,stored⟩
+    · exact .inl full
+    · exact .inr ⟨hi,a,t,b ++ s.val,rfl,oldCode,by simp [grown,stored]⟩
+
 /-- After `k` headers, the slot of a section leads to the rows of the one table that names it. -/
 structure SlotsKeptBy (lld : Bool) (q : Inputs (σ := σ)) (k : Nat) (slots : Slice Std.U32)
     (tables : Slice (core.mem.maybe_uninit.MaybeUninit Relocations)) (f : Found) (l : Later (σ := σ)) : Prop where
   few : f.stored.val ≤ k
+  limit : l.ranges = true → q.sections.val.length < 2^24
   later : ∀ z ∈ l.lazy.val, ∃ h, q.sections.val[z.target.val]? = some h ∧ ¬Loaded h
   every : ∀ (s : Nat) (v : Std.U32), slots.val[s]? = some v →
     (v.val = 0 ∧ ∀ (j : Nat) x, j < k → q.sections.val[j]? = some x → IsTable x → x.sh_info.val ≠ s) ∨
-    (v.val ≠ 0 ∧ v.val ≤ f.stored.val ∧ ∃ j x, j < k ∧ q.sections.val[j]? = some x ∧ IsTable x ∧ x.sh_info.val = s ∧
+    (v.val ≠ 0 ∧ ∃ j x, j < k ∧ q.sections.val[j]? = some x ∧ IsTable x ∧ x.sh_info.val = s ∧
       (∀ (i : Nat) y, i < k → q.sections.val[i]? = some y → IsTable y → y.sh_info.val = s → i = j) ∧
       ∃ t : bald_input_relocations.Table, ∃ rows, t.header = x ∧ q.sections.val[s]? = some t.target_header ∧
-        GivesBy lld q t rows ∧ tables.val[v.val-1]? = some (some rows))
+        GivesBy lld q t rows ∧ Points q.sections.val.length f.stored tables l.short v rows)
 
 /-- The same in GNU mode. -/
 abbrev SlotsKept (q : Inputs (σ := σ)) (k : Nat) (slots : Slice Std.U32) (tables : Slice (core.mem.maybe_uninit.MaybeUninit Relocations)) (f : Found)
@@ -448,15 +521,16 @@ abbrev SlotsKept (q : Inputs (σ := σ)) (k : Nat) (slots : Slice Std.U32) (tabl
 
 theorem SlotsKeptBy.skip {lld} {q : Inputs (σ := σ)} {k slots tables f l x} (old : SlotsKeptBy lld q k slots tables f l)
     (here : q.sections.val[k]? = some x) (other : ¬IsTable x) : SlotsKeptBy lld q (k+1) slots tables f l where
+  limit := old.limit
   later := old.later
   few := Nat.le_succ_of_le old.few
   every s v at_ := by
-    rcases old.every s v at_ with ⟨zero,none_⟩ | ⟨pos,le,j,y,lt,at1,is,dest,one,t,rows,r⟩
+    rcases old.every s v at_ with ⟨zero,none_⟩ | ⟨pos,j,y,lt,at1,is,dest,one,t,rows,r⟩
     · refine .inl ⟨zero,fun j y lt at1 is => ?_⟩
       rcases Nat.lt_succ_iff_lt_or_eq.mp lt with lt | rfl
       · exact none_ j y lt at1 is
       · cases here.symm.trans at1; exact (other is).elim
-    · refine .inr ⟨pos,le,j,y,Nat.lt_succ_of_lt lt,at1,is,dest,fun i z lt' at2 is' dest' => ?_,t,rows,r⟩
+    · refine .inr ⟨pos,j,y,Nat.lt_succ_of_lt lt,at1,is,dest,fun i z lt' at2 is' dest' => ?_,t,rows,r⟩
       rcases Nat.lt_succ_iff_lt_or_eq.mp lt' with lt' | rfl
       · exact one i z lt' at2 is' dest'
       · cases here.symm.trans at2; exact (other is').elim
@@ -465,14 +539,12 @@ theorem SlotsKeptBy.next {lld} {q : Inputs (σ := σ)} {k slots slots' tables ta
     (old : SlotsKeptBy lld q k slots tables f l)
     (here : q.sections.val[k]? = some x) (is : IsTable x) (small : q.sections.val.length < 2^32)
     (head : t.header = x) (dest : t.target.val = x.sh_info.val) (target : q.sections.val[x.sh_info.val]? = some t.target_header)
-    (gives : GivesBy lld q t rows) (vacant : slots.val[t.target.val]? = some 0#u32) (put : install tables f.stored slots t.target rows = ok (tables',f'.stored,slots'))
+    (gives : GivesBy lld q t rows) (vacant : slots.val[t.target.val]? = some 0#u32) (put : Put tables f.stored slots t.target rows tables' f'.stored slots' l.ranges l'.ranges l.short l'.short)
     (later : ∀ z ∈ l'.lazy.val, z ∈ l.lazy.val ∨ (z.target.val = t.target.val % 2^32 ∧ ¬Loaded t.target_header)) :
     SlotsKeptBy lld q (k+1) slots' tables' f' l' := by
-  obtain ⟨room,more,set_,i,count,placed⟩ := install_ok put
   have inside := (List.getElem?_eq_some_iff.mp here).1
-  have few := old.few
-  rw [Nat.mod_eq_of_lt (by omega)] at count
-  refine ⟨by omega,fun z mem => ?_,fun s v at_ => ?_⟩
+  obtain ⟨few,i,positive,placed,points,keep⟩ := put.ok old.few inside small old.limit
+  refine ⟨few,put.1.symm ▸ old.limit,fun z mem => ?_,fun s v at_ => ?_⟩
   · obtain mem | ⟨at_,no⟩ := later z mem
     · exact old.later z mem
     · rw [at_,dest,Nat.mod_eq_of_lt (show x.sh_info.val < 2^32 from x.sh_info.hBounds)]
@@ -484,26 +556,27 @@ theorem SlotsKeptBy.next {lld} {q : Inputs (σ := σ)} {k slots slots' tables ta
     rw [List.getElem?_set_self (List.getElem?_eq_some_iff.mp vacant).1] at at_
     cases at_
     have none_ := (old.every _ _ vacant).resolve_right fun no => no.1 rfl
-    refine .inr ⟨by omega,by omega,k,x,by omega,here,is,rfl,fun j y lt at1 is' dest' => ?_,t,rows,head,target,gives,?_⟩
+    refine .inr ⟨positive,k,x,by omega,here,is,rfl,fun j y lt at1 is' dest' => ?_,t,rows,head,target,gives,?_⟩
     · rcases Nat.lt_succ_iff_lt_or_eq.mp lt with lt | rfl
       · exact (none_.2 j y lt at1 is' dest').elim
       · rfl
-    · rw [set_,show i.val - 1 = f.stored.val by omega,List.getElem?_set_self room]
+    · exact points
   · rw [List.getElem?_set_ne same_] at at_
-    rcases old.every s v at_ with ⟨zero,none_⟩ | ⟨pos,le,j,y,lt,at1,is1,dest1,one,t1,rows1,h1,h2,h3,h4⟩
+    rcases old.every s v at_ with ⟨zero,none_⟩ | ⟨pos,j,y,lt,at1,is1,dest1,one,t1,rows1,h1,h2,h3,h4⟩
     · refine .inl ⟨zero,fun j y lt at1 is' => ?_⟩
       rcases Nat.lt_succ_iff_lt_or_eq.mp lt with lt | rfl
       · exact none_ j y lt at1 is'
       · cases here.symm.trans at1; exact same_
-    · refine .inr ⟨pos,by omega,j,y,by omega,at1,is1,dest1,fun i z lt' at2 is' dest' => ?_,t1,rows1,h1,h2,h3,?_⟩
+    · refine .inr ⟨pos,j,y,by omega,at1,is1,dest1,fun i z lt' at2 is' dest' => ?_,t1,rows1,h1,h2,h3,?_⟩
       · rcases Nat.lt_succ_iff_lt_or_eq.mp lt' with lt' | rfl
         · exact one i z lt' at2 is' dest'
         · cases here.symm.trans at2; exact (same_ dest').elim
-      · rw [set_,List.getElem?_set_ne (by omega)]; exact h4
+      · exact keep _ _ pos h4
 
 theorem headers_read {lld} {q : Inputs (σ := σ)} {f f' : Found} {l l' : Later (σ := σ)} {tables tables'} {slots slots'}
     (gnu : lld = false → bald_input_storage.LinkStorage.lld_input_validation (σ := σ) q.storage = ok false)
     (small : q.sections.val.length < 2^32) (zero : f.stored.val = 0) (clear : ∀ v ∈ slots.val, v.val = 0) (none_ : l.lazy.val = [])
+    (limit : l.ranges = true → q.sections.val.length < 2^24)
     (h : read_headers (σ := σ) lld q slots tables f l = ok (.Ok (),tables',l',slots',f')) :
     slots'.val.length = slots.val.length ∧ SlotsKeptBy lld q q.sections.val.length slots' tables' f' l' := by
   unfold read_headers at h
@@ -537,7 +610,7 @@ theorem headers_read {lld} {q : Inputs (σ := σ)} {f f' : Found} {l l' : Later 
       · cases same step
         obtain ⟨t,head,dest,target,vacant,⟨rows,gives,put⟩,later⟩ := read_table_by (q := q) gnu read
         refine ⟨⟨k+1,inside,rfl,?_,old.next here ((is_table_ok kind).mp yes) small head dest target gives vacant put later⟩,?_⟩
-        · obtain ⟨_,_,_,i,_,placed⟩ := install_ok put
+        · obtain ⟨_,i,_,placed,_⟩ := put.ok old.few inside small old.limit
           dsimp only
           rw [placed,List.length_set,len]
         · show q.sections.val.length - (k+1) < q.sections.val.length - k
@@ -574,7 +647,7 @@ theorem headers_read {lld} {q : Inputs (σ := σ)} {f f' : Found} {l l' : Later 
         exact (residual (e ▸ left)).elim
     · cases same step
   · exact (same first).symm
-  · refine ⟨by simp [zero],by simp [none_],fun s v at_ => .inl ⟨clear _ (List.mem_of_getElem? at_),fun j _ lt => by omega⟩⟩
+  · refine ⟨by simp [zero],limit,by simp [none_],fun s v at_ => .inl ⟨clear _ (List.mem_of_getElem? at_),fun j _ lt => by omega⟩⟩
 
 theorem written_ok {l : Slice (core.mem.maybe_uninit.MaybeUninit Relocations)} {r : Slice Relocations}
     (h : core.mem.maybe_uninit.SliceMaybeUninit.assume_init_ref l = ok r) {i : Nat} {x} (at_ : l.val[i]? = some (some x)) :
@@ -622,52 +695,108 @@ theorem wrapped_less {a c : Std.Usize} (h : lift (Std.Usize.wrapping_sub a 1#usi
 macro "less1 " h:ident " using " b:term : tactic =>
   `(tactic| first | exact minus $h | exact wrapped_less $h $b)
 
-theorem slots_lead {lld} {q : Inputs (σ := σ)} {slots l} {f : Found} {m : Later (σ := σ)} {w tables deferred}
+private theorem loaded_tables {w l : Storage} {n : Std.Usize} {tables}
+    (first : core.slice.index.Slice.index (core.slice.index.SliceIndexRangeToUsizeSlice
+      (core.mem.maybe_uninit.MaybeUninit Relocations)) l { «end» := n } = ok w)
+    (read : core.mem.maybe_uninit.SliceMaybeUninit.assume_init_ref w = ok tables) :
+    tables.val.length = n.val ∧ ∀ i rows, i < n.val → l.val[i]? = some (some rows) → tables.val[i]? = some rows := by
+  have first : core.slice.index.SliceIndexRangeToUsizeSlice.index { «end» := n } l = ok w := first
+  unfold core.slice.index.SliceIndexRangeToUsizeSlice.index at first
+  split at first
+  · rename_i room
+    have pref : w.val = l.val.take n.val := by simp [← same first,List.slice]
+    refine ⟨?_,fun i r lt at_ => written_ok read ?_⟩
+    · have length : ∀ l : List (Option Relocations), l.all (·.isSome) = true → (l.filterMap id).length = l.length := by
+        intro a
+        induction a with
+        | nil => simp
+        | cons y ys ih =>
+          cases y with
+          | none => simp
+          | some y =>
+            intro h
+            simpa using ih (by simpa using h)
+      unfold core.mem.maybe_uninit.SliceMaybeUninit.assume_init_ref at read
+      split at read
+      · rename_i all
+        cases same read
+        simp only [Slice.from_val]
+        rw [length _ all,pref,List.length_take]
+        exact Nat.min_eq_left room
+      · simp at read
+    · rw [pref,List.getElem?_take_of_lt lt]
+      exact at_
+  · simp at first
+
+set_option linter.unusedTactic false in
+set_option linter.unreachableTactic false in
+theorem pointed {sections : Nat} {n : Std.Usize} {l : Storage} {buf : ShortRows} {v : Std.U32} {rows}
+    (pos : v.val ≠ 0) (p : Points sections n l buf v rows)
+    {w tables deferred} {slots : Slice Std.U32} {compact : Slice CompactRela} {s : Std.Usize}
+    (few : n.val ≤ sections) (short : compact.val = buf.rows.val)
+    (first : core.slice.index.Slice.index (core.slice.index.SliceIndexRangeToUsizeSlice
+      (core.mem.maybe_uninit.MaybeUninit Relocations)) l { «end» := n } = ok w)
+    (read : core.mem.maybe_uninit.SliceMaybeUninit.assume_init_ref w = ok tables)
+    (here : slots.val[s.val]? = some v) :
+    bald_input_relocations.RelaTables.get {slots,tables,deferred,compact} s = ok rows := by
+  have lookup : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U32) slots s = ok (some v) := congrArg ok here
+  obtain ⟨len,reads⟩ := loaded_tables first read
+  rcases p with ⟨le,row⟩ | ⟨gt,a,t,b,rfl,code,all⟩
+  case inr =>
+    exact ShortTables.interval_ok code (short.trans all) here (by dsimp only;omega) rfl
+  have ne : v ≠ 0#u32 := fun e => pos (by rw [e]; rfl)
+  have wide : (UScalar.cast .Usize v : Std.Usize).val = v.val := by simp
+  unfold bald_input_relocations.RelaTables.get
+  refine bind_ok.mpr ⟨_,lookup,bind_ok.mpr ⟨some v,rfl,bind_ok.mpr ⟨v,rfl,?_⟩⟩⟩
+  dsimp only
+  rw [ite_eq_right ne]
+  refine bind_ok.mpr ⟨UScalar.cast .Usize v,rfl,?_⟩
+  have test : (UScalar.cast .Usize v : Std.Usize) ≤ tables.len ↔ v.val ≤ n.val := by
+    rw [UScalar.le_equiv,wide,Slice.len_val]; exact len ▸ Iff.rfl
+  · rw [ite_eq_left (test.mpr le)]
+    have found_ := reads _ _ (by show v.val - 1 < n.val; omega) row
+    have one {i : Std.Usize} (is : i.val = v.val - 1) : Slice.index_usize tables i = ok rows := by
+      unfold Slice.index_usize
+      rw [show tables[i]? = some rows by rw [← is] at found_; simpa using found_]
+    first
+      | (obtain ⟨c,run,is⟩ := Straight.result (UScalar.sub_spec (x := (UScalar.cast .Usize v : Std.Usize)) (y := 1#usize) (by simp; omega))
+         exact bind_ok.mpr ⟨_,rfl,bind_ok.mpr ⟨c,run,one (by simp at is; omega)⟩⟩)
+      | exact bind_ok.mpr ⟨_,rfl,bind_ok.mpr ⟨_,rfl,one (by rw [wrapped_less rfl (by omega),wide])⟩⟩
+
+theorem slots_lead {lld} {q : Inputs (σ := σ)} {slots l} {f : Found} {m : Later (σ := σ)} {w tables deferred} {compact : Slice CompactRela}
+    (short : compact.val = m.short.rows.val)
     (kept : SlotsKeptBy lld q q.sections.val.length slots l f m) (len : slots.val.length = q.sections.val.length)
     (first : core.slice.index.Slice.index (core.slice.index.SliceIndexRangeToUsizeSlice
       (core.mem.maybe_uninit.MaybeUninit Relocations)) l { «end» := f.stored } = ok w)
     (read : core.mem.maybe_uninit.SliceMaybeUninit.assume_init_ref w = ok tables) :
-    TablesBy lld q { slots, tables, deferred } := by
-  intro s inside rows got_
-  unfold bald_input_relocations.RelaTables.get at got_
-  peel got_ with o there
-  cases got there
-  rw [List.getElem?_eq_getElem (len ▸ inside)] at got_
-  have at_ := List.getElem?_eq_getElem (len ▸ inside : s.val < slots.val.length)
-  revert got_ at_
-  generalize slots.val[s.val] = v
-  intro got_ at_
-  dsimp only at got_
-  rcases kept.every s.val v at_ with ⟨zero,none_⟩ | ⟨pos,le,j,x,lt,here,is,dest,one,t,rows',head,target,gives,row⟩
-  · obtain ⟨no,_⟩ | ⟨_,got_⟩ := tested got_
-    · simp at no; omega
-    · peel got_ with r empty
-      cases same empty
-      cases same got_
-      exact .inl ⟨rfl,fun j x at1 => none_ j x (List.getElem?_eq_some_iff.mp at1).1 at1⟩
-  · obtain ⟨_,got_⟩ | ⟨no,_⟩ := tested got_
-    · peel got_ with i cast_
-      peel got_ with i1 less
-      have e : i.val = v.val := by rw [← same cast_]; simp
-      have e1 : i1.val = v.val - 1 := by
-        rw [← e]
-        have some_ : i.val ≠ 0 := by omega
-        less1 less using some_
-      have row' : w.val[v.val-1]? = some (some rows') := by
-        have first : core.slice.index.SliceIndexRangeToUsizeSlice.index { «end» := f.stored } l = ok w := first
-        unfold core.slice.index.SliceIndexRangeToUsizeSlice.index at first
-        split at first
-        · rw [← same first]
-          simp only [List.slice]
-          simp only [Slice.from_val,Nat.sub_zero,List.drop_zero]
-          rw [List.getElem?_take_of_lt (by omega)]
-          exact row
-        · simp at first
-      have found_ := written_ok read row'
-      rw [← e1,at_ok got_] at found_
-      cases found_
+    TablesBy lld q { slots, tables, deferred, compact } ∧
+    ∀ s : Std.Usize, s.val < q.sections.val.length → ∃ rows,
+      bald_input_relocations.RelaTables.get {slots,tables,deferred,compact} s = ok rows := by
+  have empty {s : Std.Usize} {v : Std.U32} (there : slots.val[s.val]? = some v) (zero : v.val = 0) :
+      bald_input_relocations.RelaTables.get {slots,tables,deferred,compact} s =
+        ok (.Full (Std.Array.empty _).to_slice) := by
+    have none_ : v = 0#u32 := UScalar.eq_of_val_eq zero
+    subst v
+    unfold bald_input_relocations.RelaTables.get
+    refine bind_ok.mpr ⟨some 0#u32,congrArg ok there,bind_ok.mpr ⟨some 0#u32,rfl,bind_ok.mpr ⟨0#u32,rfl,?_⟩⟩⟩
+    simp only [↓reduceIte]
+    exact bind_ok.mpr ⟨_,rfl,rfl⟩
+  have full {s : Std.Usize} {v : Std.U32} {r} (there : slots.val[s.val]? = some v)
+      (pos : v.val ≠ 0) (p : Points q.sections.val.length f.stored l m.short v r) :
+      bald_input_relocations.RelaTables.get {slots,tables,deferred,compact} s = ok r :=
+    pointed pos p kept.few short first read there
+  constructor
+  · intro s inside rows got_
+    have at_ := List.getElem?_eq_getElem (len ▸ inside : s.val < slots.val.length)
+    rcases kept.every s.val _ at_ with ⟨zero,none_⟩ | ⟨pos,j,x,lt,here,is,dest,one,t,rows',head,target,gives,row⟩
+    · exact .inl ⟨same (got_.symm.trans (empty at_ zero)),fun j x at1 => none_ j x (List.getElem?_eq_some_iff.mp at1).1 at1⟩
+    · cases same (got_.symm.trans (full at_ pos row))
       exact .inr ⟨j,x,here,is,dest,fun i y at1 => one i y (List.getElem?_eq_some_iff.mp at1).1 at1,t,head,target,gives⟩
-    · simp at no; omega
+  · intro s inside
+    have at_ := List.getElem?_eq_getElem (len ▸ inside : s.val < slots.val.length)
+    rcases kept.every s.val _ at_ with ⟨zero,_⟩ | ⟨pos,j,x,_,_,_,_,_,t,rows,_,_,_,row⟩
+    · exact ⟨_,empty at_ zero⟩
+    · exact ⟨_,full at_ pos row⟩
 
 omit [Calls σ] in
 /-- The tables that are read later are sorted by their targets. -/
@@ -679,49 +808,6 @@ theorem targets_order : core.slice.Slice.KeyOrder keep_lazy.closure.Insts.CoreOp
   · rfl
   · simp only [decide_eq_true_eq,decide_eq_false_iff_not]; omega
   · simp only [decide_eq_false_iff_not]; omega
-
-set_option linter.unusedTactic false in
-set_option linter.unreachableTactic false in
-/-- Reading the table of a section succeeds. -/
-theorem slots_there {lld} {q : Inputs (σ := σ)} {slots l} {f : Found} {m : Later (σ := σ)} {w tables deferred}
-    (kept : SlotsKeptBy lld q q.sections.val.length slots l f m) (len : slots.val.length = q.sections.val.length)
-    (first : core.slice.index.Slice.index (core.slice.index.SliceIndexRangeToUsizeSlice
-      (core.mem.maybe_uninit.MaybeUninit Relocations)) l { «end» := f.stored } = ok w)
-    (read : core.mem.maybe_uninit.SliceMaybeUninit.assume_init_ref w = ok tables) (s : Std.Usize) (inside : s.val < q.sections.val.length) :
-    ∃ rows, bald_input_relocations.RelaTables.get { slots, tables, deferred } s = ok rows := by
-  have there := List.getElem?_eq_getElem (len ▸ inside : s.val < slots.val.length)
-  generalize slots.val[s.val] = v at there
-  unfold bald_input_relocations.RelaTables.get
-  have get : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U32) slots s = ok (some v) := congrArg ok there
-  rcases kept.every s.val v there with ⟨zero,_⟩ | ⟨pos,le,j,x,_,_,_,_,_,t,rows,_,_,_,row⟩
-  · have none_ : v = 0#u32 := UScalar.eq_of_val_eq zero
-    refine ⟨.Full (Std.Array.empty _).to_slice,bind_ok.mpr ⟨_,get,?_⟩⟩
-    dsimp only
-    simp only [none_,bne_self_eq_false,Bool.false_eq_true,↓reduceIte]
-    exact bind_ok.mpr ⟨_,rfl,rfl⟩
-  · have some_ : (v != 0#u32) = true := by simpa using fun e : v = 0#u32 => pos (by rw [e]; rfl)
-    refine ⟨rows,bind_ok.mpr ⟨_,get,?_⟩⟩
-    dsimp only
-    simp only [some_,↓reduceIte]
-    have row' : w.val[v.val-1]? = some (some rows) := by
-      have first : core.slice.index.SliceIndexRangeToUsizeSlice.index { «end» := f.stored } l = ok w := first
-      unfold core.slice.index.SliceIndexRangeToUsizeSlice.index at first
-      split at first
-      · rw [← same first]
-        simp only [List.slice]
-        simp only [Slice.from_val,Nat.sub_zero,List.drop_zero]
-        rw [List.getElem?_take_of_lt (by omega)]
-        exact row
-      · simp at first
-    have found_ := written_ok read row'
-    have wide : (UScalar.cast .Usize v : Std.Usize).val = v.val := by simp
-    have reads {i : Std.Usize} (is : i.val = v.val - 1) : Slice.index_usize tables i = ok rows := by
-      unfold Slice.index_usize
-      rw [show tables[i]? = some rows by rw [← is] at found_; simpa using found_]
-    first
-      | (obtain ⟨c,run,is⟩ := Straight.result (UScalar.sub_spec (x := (UScalar.cast .Usize v : Std.Usize)) (y := 1#usize) (by simp; omega))
-         exact bind_ok.mpr ⟨_,rfl,bind_ok.mpr ⟨c,run,reads (by simp at is; omega)⟩⟩)
-      | exact bind_ok.mpr ⟨_,rfl,bind_ok.mpr ⟨_,rfl,reads (by rw [wrapped_less rfl (by omega),wide])⟩⟩
 
 omit [Calls σ] in
 /-- Sorting the tables that are read later keeps their targets. -/
@@ -776,14 +862,16 @@ theorem reader_by {lld par storage nm data sections count symtab n} {p : Parsed 
     rw [← same made]
     simp
   obtain ⟨none_,h⟩ | ⟨_,h⟩ := tested h
-  · peel h with s empty
+  · peel h with sc empty0
+    peel h with s empty
     peel h with s1 empty1
     cases same h
+    cases same empty0
     cases same empty
     cases same empty1
     let q : Inputs (σ := σ) := ⟨storage,nm,data,sections,0#u32,symtab,machine,none,false,false⟩
-    have kept : SlotsKeptBy lld q q.sections.val.length slots (.from [] (by simp)) ⟨0#usize,0#usize,false⟩ ⟨false,alloc.vec.Vec.new _,alloc.vec.Vec.new _,none⟩ := by
-      refine ⟨by simp,by simp,?_⟩
+    have kept : SlotsKeptBy lld q q.sections.val.length slots (.from [] (by simp)) ⟨0#usize,0#usize,false⟩ ⟨false,⟨alloc.vec.Vec.new _⟩,false,alloc.vec.Vec.new _,alloc.vec.Vec.new _,none⟩ := by
+      refine ⟨by simp,by simp,by simp,?_⟩
       intro s v at_
       left
       rw [blank] at at_
@@ -798,8 +886,9 @@ theorem reader_by {lld par storage nm data sections count symtab n} {p : Parsed 
     have read : core.mem.maybe_uninit.SliceMaybeUninit.assume_init_ref (T := Relocations) (.from [] (by simp)) = ok (Std.Array.empty _).to_slice := by
       unfold core.mem.maybe_uninit.SliceMaybeUninit.assume_init_ref
       simp [Std.Array.empty,Array.to_slice]
-    exact ⟨q,rfl,rfl,⟨o,cut,word⟩,slots_lead kept (by simp [q,blank]) first read,by simp [Std.Array.empty],
-      slots_there kept (by simp [q,blank]) first read⟩
+    obtain ⟨by_,there⟩ := slots_lead (compact := (Std.Array.empty _).to_slice) (deferred := false)
+      rfl kept (by simp [q,blank]) first read
+    exact ⟨q,rfl,rfl,⟨o,cut,word⟩,by_,by simp [Std.Array.empty],there⟩
   peel h with tables made1
   peel h with nsyms _n
   peel h with own _o
@@ -807,6 +896,8 @@ theorem reader_by {lld par storage nm data sections count symtab n} {p : Parsed 
   peel h with image _i
   peel h with b _b
   peel h with b1 _b1
+  peel h with lim upper
+  peel h with sr _made
   peel h with r run
   obtain ⟨pass,tables1,later,slots1,found⟩ := r
   dsimp only [Std.uncurry] at h
@@ -820,10 +911,24 @@ theorem reader_by {lld par storage nm data sections count symtab n} {p : Parsed 
   peel h with lazy_ kept_
   peel h with w first
   peel h with t2 read
+  peel h with compact finish
   cases same h
-  obtain ⟨len,kept⟩ := headers_read (q := ⟨storage,nm,data,sections,nsyms,own,machine,image,b,b1⟩) gnu small (by simp) (by simp [blank]) (by simp) run
-  exact ⟨_,rfl,rfl,⟨o,cut,word⟩,slots_lead kept (by rw [len,blank]; simp) first read,fun z mem => kept.later z (lazy_ok kept_ z mem),
-    slots_there kept (by rw [len,blank]; simp) first read⟩
+  have limit : lim.val = 2^24 := by
+    rw [← same (ShortTables.first_range.1.symm.trans upper)]
+    exact ShortTables.first_range.2
+  have wrote : compact.val = later.short.rows.val := by
+    unfold ShortRows.finish at finish
+    peel finish with b empty
+    obtain ⟨yes,finish⟩ | ⟨_,finish⟩ := tested finish
+    · cases same finish
+      cases same empty
+      simpa [alloc.vec.Vec.is_empty,Std.Array.empty,Array.to_slice] using yes
+    · cases same finish
+      simp only [alloc.vec.Vec.deref,Slice.from_val]
+  obtain ⟨len,kept⟩ := headers_read (q := ⟨storage,nm,data,sections,nsyms,own,machine,image,b,b1⟩) gnu small
+    (by simp) (by simp [blank]) (by simp) (by simp [UScalar.lt_equiv,limit]) run
+  obtain ⟨by_,there⟩ := slots_lead (deferred := later.deferred_any) wrote kept (by rw [len,blank];simp) first read
+  exact ⟨_,rfl,rfl,⟨o,cut,word⟩,by_,fun z mem => kept.later z (lazy_ok kept_ z mem),there⟩
 
 /-- The same in GNU mode. -/
 theorem reader_ok {par storage nm data sections count symtab n} {p : Parsed (σ := σ)}

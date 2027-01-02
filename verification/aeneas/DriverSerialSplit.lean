@@ -66,8 +66,16 @@ theorem stored {t : Tables} {i : Std.Usize} {slot rows}
   have hit : t.tables[k]? = some rows := by
     change t.tables.val[k.val]? = _
     simpa [value] using table
+  have step : core.option.Option.copied core.marker.CopyU32 (some slot) = ok (some slot) := rfl
+  have pick : lift (core.option.Option.unwrap_or (some slot) 0#u32) = ok slot := rfl
+  have fits : UScalar.cast .Usize slot ≤ t.tables.len := by
+    obtain ⟨lt,_⟩ := List.getElem?_eq_some_iff.mp table
+    rw [UScalar.le_equiv,Slice.len_val]
+    simp
+    omega
+  rw [Tables.get,read,bind_ok,step,bind_ok,pick,bind_ok,ite_eq_right nz]
   have both := And.intro sub wrap
-  simp only [Tables.get,read,bind_ok,bne_iff_ne,ne_eq,nz,not_false_eq_true,ite_true,lift,both,Slice.index_usize,hit]
+  simp only [lift,bind_ok,fits,ite_true,both,Slice.index_usize,hit]
 
 private theorem search {F T : Type} (cmp : core.ops.function.FnMut F T Ordering)
     (s : Slice T) (h : ∀ f x, ∃ p, cmp.call_mut f x = ok p) :

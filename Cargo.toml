@@ -618,6 +618,7 @@ bald-input-probe = { path = "crates/bald-input-probe", version = "17.0.0" }
 bald-input-probe-digests = { path = "crates/bald-input-probe-digests", version = "3.0.0" }
 bald-input-shared-digests = { path = "crates/bald-input-shared-digests", version = "4.0.0" }
 bald-input-rank = { path = "crates/bald-input-rank", version = "28.0.0" }
+bald-input-relocation-rows = { path = "crates/bald-input-relocation-rows", version = "1.0.0" }
 bald-input-relocations = { path = "crates/bald-input-relocations", version = "19.0.0" }
 bald-input-scan = { path = "crates/bald-input-scan", version = "28.0.0" }
 bald-input-script = { path = "crates/bald-input-script", version = "21.0.0" }

@@ -173,7 +173,7 @@ fn wide_eh_frame_hdr(files: &[FileRef<'_>], layout: &Layout<'_>) -> Result<bool>
             }
             Relocations::Full(sorted.as_ref().map_or(&[], |(_, relas)| relas.as_slice()))
         } else {
-            *obj.relas_for(shndx)?
+            obj.relas_for(shndx)?
         };
         // The function is pc_begin's target: a section and an offset in it.
         let at = u64::from(frag.in_off) + 8;

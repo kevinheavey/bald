@@ -47,7 +47,7 @@ fn scratch_and_retained_decodes_agree() {
     assert!(std::ptr::eq(lazy.decoded().unwrap(), kept));
     assert!(matches!(
         lazy.scratch().unwrap(),
-        ScratchRelocations::Kept(relas) if std::ptr::eq(relas, kept)
+        ScratchRelocations::Kept(relas) if relas.same_storage(*kept)
     ));
 }
 #[test]

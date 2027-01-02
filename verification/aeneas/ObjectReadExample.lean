@@ -37,7 +37,7 @@ def object : bald_input_types.ObjectFile (σ := Toy) := by
   case strtab => exact names
   case shstrtab => exact names
   case first_global => exact 1#usize
-  case relas => exact ⟨some_ [],some_ [],false⟩
+  case relas => exact ⟨some_ [],some_ [],false,Slice.new _⟩
   all_goals nothing
 
 def parsed : Parsed Toy := ⟨object,fun _ => []⟩

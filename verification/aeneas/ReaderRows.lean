@@ -18,9 +18,11 @@ def Wide (d : Slice Std.U8) : Prop := ∀ x, d.val[15]? = some x → x ≠ 1#u8
 def Decoded (q : Inputs (σ := σ)) (t : bald_input_relocations.Table) (rows : Relocations) : Prop :=
   ∃ bytes crel, bald_binary_read.slice_u64 q.data t.header.sh_offset t.header.sh_size = ok (some bytes) ∧
     bald_elf_crel.CrelTable.parse bytes = ok (.Ok crel) ∧
-    ((∃ x m, bald_elf_crel.CrelTable.explicit crel = ok (some x) ∧ decoded.retained q.storage crel = ok (.Ok (rows,m))) ∨
+    ((∃ x, bald_elf_crel.CrelTable.explicit crel = ok (some x) ∧
+      ((∃ m, bald_input_relocation_rows.retained q.storage crel = ok (.Ok (rows,m))) ∨
+       ∃ s ir buffer, bald_elf_crel.CrelTable.compact crel s = ok (.Ok (.Complete ir),buffer) ∧ rows = .Compact ir.rows)) ∨
       (bald_elf_crel.CrelTable.explicit crel = ok none ∧ ∃ lld xs m, bald_elf_crel.CrelTable.decode crel = ok (.Ok xs) ∧
-        decoded.addends q.storage q.data t.target_header q.machine lld xs = ok (.Ok (rows,m))))
+        bald_input_relocation_rows.addends q.storage q.data t.target_header q.machine lld xs = ok (.Ok (rows,m))))
 
 theorem kept_ok {α C F : Type} {i1 : anyhow.context.ext.StdError anyhow.Error} {i2 : core.fmt.Display C} {i3 : core.ops.function.FnOnce F Unit C}
     {r : core.result.Result α anyhow.Error} {f : F} {x}
@@ -134,7 +136,7 @@ theorem crel_table_gives {lld} {q : Inputs (σ := σ)} {t : bald_input_relocatio
         obtain ⟨rs,m,high⟩ := pair
         simp only [core.result.Result.map,crel_table.closure_5.Insts.CoreOpsFunctionFnOnceTupleTupleRelocationsU32U64TupleRelocationsU32OptionU64.call_once,uncurry_apply_pair,bind_tc_ok] at made
         cases same made
-        exact ⟨bytes,crel,there,parsed,.inl ⟨x,_,form,decoded⟩⟩
+        exact ⟨bytes,crel,there,parsed,.inl ⟨x,form,.inl ⟨_,decoded⟩⟩⟩
     · decoded_ h with made
       replace made := (tested made).resolve_left fun ⟨no,_⟩ => by cases no
       obtain ⟨_,made⟩ := made
@@ -147,7 +149,7 @@ theorem crel_table_gives {lld} {q : Inputs (σ := σ)} {t : bald_input_relocatio
         obtain ⟨rs,m,high⟩ := pair
         simp only [core.result.Result.map,crel_table.closure_5.Insts.CoreOpsFunctionFnOnceTupleTupleRelocationsU32U64TupleRelocationsU32OptionU64.call_once,uncurry_apply_pair,bind_tc_ok] at made
         cases same made
-        exact ⟨bytes,crel,there,parsed,.inl ⟨x,_,form,decoded⟩⟩
+        exact ⟨bytes,crel,there,parsed,.inl ⟨x,form,.inl ⟨_,decoded⟩⟩⟩
 
 open Relr.Elf (number)
 open Relr.Elf.Objects (Section FileInfo crelKind)
@@ -377,7 +379,7 @@ theorem relocations_match {lld} (layout : Casts σ bald_elf_abi.Rela.Insts.Bytem
       | some r => rw [List.mapM_cons,e] at is_; simpa using is_
     unfold LinkReference.Edited.rowsIn at is_
     cases (at_.trans index ▸ hx : q.sections.val[i.val]? = some x).symm.trans target_
-    rcases gives target with ⟨kind,records_⟩ | ⟨no4,no9,scanned,f1,l1,r1,run⟩ | ⟨yes,nine⟩
+    rcases gives target with ⟨kind,records_⟩ | ⟨no4,no9,scanned,from_⟩ | ⟨yes,nine⟩
     · rw [head_] at kind records_
       obtain ⟨l,listed,count,_,each⟩ := records_rows layout records_
       have kind : o.kind = 4 := heady.kind ▸ kind
@@ -391,7 +393,11 @@ theorem relocations_match {lld} (layout : Casts σ bald_elf_abi.Rela.Insts.Bytem
       rw [heady.start,Nat.mul_comm] at row
       simp only [List.getElem_map,List.getElem_range]
       exact as_record_row row
-    · obtain ⟨bytes,crel,cut,parsed,forms⟩ := crel_table_gives wide scanned run
+    · have decoded : Decoded q t rows := by
+        rcases from_ with ⟨f1,l1,r1,run⟩ | ⟨b,c,x,s,ir,buffer,cut,parse,form,short,eq⟩
+        · exact crel_table_gives wide scanned run
+        · exact ⟨b,c,cut,parse,.inl ⟨x,form,.inr ⟨s,ir,buffer,short,eq⟩⟩⟩
+      obtain ⟨bytes,crel,cut,parsed,forms⟩ := decoded
       rw [head_] at no4 no9 cut
       obtain ⟨_,whole⟩ := slice64_ok cut
       have kind : o.kind = crelKind := by
@@ -413,8 +419,12 @@ theorem relocations_match {lld} (layout : Casts σ bald_elf_abi.Rela.Insts.Bytem
         simp only [kind,beq_self_eq_true,ite_true] at decoded_
         obtain ⟨_,_,h⟩ := LinkObjects.bind_read decoded_
         exact h
-      rcases forms with ⟨x,m,form,kept⟩ | ⟨form,_,xs,m,raw,kept⟩
+      rcases forms with ⟨x,form,⟨m,kept⟩ | ⟨s,ir,buffer,short,rfl⟩⟩ | ⟨form,_,xs,m,raw,kept⟩
       · obtain ⟨t,same_,yes,-,l,listed,each⟩ := retained_ok parsed kept
+        cases decoded_.symm.trans same_
+        cases hold (yes.trans (explicit_of form))
+        exact ⟨l,listed,as_record_same each fun r mem => (bare same_ r mem).2⟩
+      · obtain ⟨t,same_,yes,-,l,listed,each⟩ := compact_listed parsed short
         cases decoded_.symm.trans same_
         cases hold (yes.trans (explicit_of form))
         exact ⟨l,listed,as_record_same each fun r mem => (bare same_ r mem).2⟩

@@ -337,7 +337,7 @@ fn apply_in<'link, A: Abi>(
         {
             continue;
         }
-        let mut markers = || *has_markers.get_or_insert_with(|| section_has_tls_markers(obj, relas));
+        let mut markers = || *has_markers.get_or_insert_with(|| section_has_tls_markers(obj, &relas));
         match rtype {
             R_PPC64_ADDR64 | R_PPC64_TOC => {
                 let v = s.value_of(rela, sym)?;
@@ -521,13 +521,13 @@ fn apply_in<'link, A: Abi>(
                 let form = gd_form(layout.shared, s.interposable(sym), markers());
                 if form != TlsForm::Keep {
                     relaxed_call = Some(insn as u64);
-                    tls::marker::<A>(&s, dst, relas, index, sym, Some(form))?;
+                    tls::marker::<A>(&s, dst, &relas, index, sym, Some(form))?;
                 }
             }
             R_PPC64_TLSLD => {
                 if ld_form(layout.shared, markers()) != TlsForm::Keep {
                     relaxed_call = Some(insn as u64);
-                    tls::marker::<A>(&s, dst, relas, index, sym, None)?;
+                    tls::marker::<A>(&s, dst, &relas, index, sym, None)?;
                 }
             }
             R_PPC64_GOT_TPREL16_HA
@@ -545,7 +545,7 @@ fn apply_in<'link, A: Abi>(
                         layout.shared
                             || s.interposable(sym)
                             || layout.lld
-                            || *has_ie_markers.get_or_insert_with(|| section_has_ie_markers(relas)),
+                            || *has_ie_markers.get_or_insert_with(|| section_has_ie_markers(&relas)),
                     )
                 };
                 tls::initial_exec::<A>(&s, dst, rela, sym, p, form)?;
@@ -572,7 +572,7 @@ fn apply_in<'link, A: Abi>(
                             |at: u32| s.obj.symbols.get(at as usize).is_some_and(|t| s.obj.sym_name(t) == b".TOC.");
                         if !(s.layout.lld || s.layout.pie || s.layout.shared || A::V1)
                             && i32::try_from(s.toc.wrapping_add(0x8000)).is_ok()
-                            && bald_ppc64_toc_setup::absolute_pair::<A>(dst, *relas, index, toc)
+                            && bald_ppc64_toc_setup::absolute_pair::<A>(dst, relas, index, toc)
                         {
                             s.value_of(rela, sym)?.wrapping_sub(rela.r_addend)
                         } else {

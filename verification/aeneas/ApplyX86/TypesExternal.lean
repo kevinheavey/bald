@@ -35,6 +35,7 @@ structure bald_input_name.NameHashKeys where token : Nat
 structure bald_input_origin.Origin where token : Nat
 structure bald_input_relocations.lazy.LazyRelocations where token : Nat
 structure bald_input_relocations.RelaTables where token : Nat
+abbrev bald_reloc_records.CompactRela := Aeneas.Std.U64
 structure bald_input_storage.LinkStorage where token : Nat
 structure bald_input_storage.ArenaAlloc where token : Nat
 structure bald_section_class.SectionClass where token : Nat

@@ -441,14 +441,14 @@ fn scan_section<A: RelocScan>(
         return Ok(());
     }
     let relas = cx.obj.relas_for(shndx)?;
-    let section = &mut arch.section(cx, shndx, relas)?;
+    let section = &mut arch.section(cx, shndx, &relas)?;
     let words = out.absolute.len();
     // Most links have no IFUNC: they get a copy of the loop without the
     // check, and the copy with it stays out of their way.
     if cx.has_ifuncs {
-        scan_relocations_with_ifuncs(arch, cx, shndx, *relas, alloc, section, out)?;
+        scan_relocations_with_ifuncs(arch, cx, shndx, relas, alloc, section, out)?;
     } else {
-        scan_relocations::<A, false>(arch, cx, shndx, *relas, alloc, section, out)?;
+        scan_relocations::<A, false>(arch, cx, shndx, relas, alloc, section, out)?;
     }
     // An empty section has no copy, whose bounds check would refuse its words.
     let (size, noted) = (cx.obj.sections[shndx].sh_size, out.absolute.len());

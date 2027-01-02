@@ -189,7 +189,7 @@ fn section_references(
     }
     let discarded = unallocated || is_discarded(inputs.discarded, file, section);
     let Ok(relocations) = object.relas_for(section) else { return };
-    relocated_references(inputs, (file, object), (section, discarded, has_discarded), relocations, found);
+    relocated_references(inputs, (file, object), (section, discarded, has_discarded), &relocations, found);
 }
 
 fn relocated_references(

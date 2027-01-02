@@ -250,7 +250,7 @@ theorem section_still {obj} (edges : Edges sink obj P) (seen : Keep sink.referen
         refine both (frames table now) fun x now => .step fun cf _ => ?_
         cases cf with
         | Break _ => exact .step fun _ _ => .ret now
-        | Continue _ => exact .step fun _ _ => .ret now
+        | Continue _ => exact .ret now
     | Rows =>
       refine .step fun _ _ => .step fun cf _ => ?_
       cases cf with
@@ -261,12 +261,12 @@ theorem section_still {obj} (edges : Edges sink obj P) (seen : Keep sink.referen
           dsimp only
           split
           · exact .ret now
-          · exact both (rows_still _ edges rows now) fun _ next => .step fun _ _ => .ret next
+          · exact both (rows_still _ edges rows now) fun _ next => .ret next
         | Compact rows =>
           dsimp only
           split
           · exact .ret now
-          · exact both (rows_still _ edges rows now) fun _ next => .step fun _ _ => .ret next
+          · exact both (rows_still _ edges rows now) fun _ next => .ret next
   unfold scan_section
   refine both walk fun x now => ?_
   obtain ⟨r,s⟩ := x

@@ -171,13 +171,13 @@ theorem addend_step {d : Slice Std.U8} {contents : Option (Slice Std.U8)} {targe
     (from_ : ∀ c, contents = some c → c.val = field d.val s.start s.size ∧ s.start + s.size ≤ d.val.length)
     (native : ∀ x, d.val[14]? = some x → x ≠ 2#u8) (little : ∀ x, d.val[5]? = some x → x ≠ 2#u8)
     (at_ : it.i = k) (cur : it.slice.val = l) (seen : Turns (Reads d s) l k back)
-    (h : decoded.read_addends_loop.body d contents target.sh_size target 62#u16 it back top = ok y) :
+    (h : bald_input_relocation_rows.read_addends_loop.body d contents target.sh_size target 62#u16 it back top = ok y) :
     (∃ it' back' top', y = .cont (it',back',top') ∧ it'.i = k+1 ∧ k < l.length ∧ it'.slice.val = l ∧ Turns (Reads d s) l (k+1) back') ∨
     ∃ r im, y = .done (r,im) ∧ ∀ v, r = .Ok v → List.Forall₂ (Reads d s) l im.slice.val := by
   obtain ⟨sl,i⟩ := it
   dsimp only at at_ cur
   subst at_ cur
-  unfold decoded.read_addends_loop.body core.slice.iter.IteratorIterMut.next at h
+  unfold bald_input_relocation_rows.read_addends_loop.body core.slice.iter.IteratorIterMut.next at h
   by_cases lt : i < sl.val.length
   · have lt' : i < sl.len.val := lt
     have here : sl.val[i]? = some sl[i] := List.getElem?_eq_getElem lt
@@ -381,10 +381,10 @@ theorem addends_ok {lld} {d : Slice Std.U8} {target : Shdr} {s : Section} {stora
     (plain : s.flags &&& 0x800 = 0) (nobits : s.kind ≠ 8 ∨ rs0 = [])
     (native : ∀ x, d.val[14]? = some x → x ≠ 2#u8) (little : ∀ x, d.val[5]? = some x → x ≠ 2#u8)
     (same_ : List.Forall₂ Same xs.val rs0) (bare_ : ∀ r ∈ rs0, r.addend = 0 ∧ r.code < 2^32)
-    (h : decoded.addends (σ := σ) storage d target 62#u16 lld xs = ok (.Ok (rows,m))) :
+    (h : bald_input_relocation_rows.addends (σ := σ) storage d target 62#u16 lld xs = ok (.Ok (rows,m))) :
     ∀ rs, rs0.mapM (fun r => do return {r with addend := ← implicitWord (bytes d.val) s r}) = .ok rs →
       ∃ l, rows = .Full l ∧ List.Forall₂ Same l.val rs := by
-  unfold decoded.addends at h
+  unfold bald_input_relocation_rows.addends at h
   peel h with contents cut
   peel h with i mask
   cases same ((show bald_elf_types.SHF_COMPRESSED = ok 0x800#u64 by unfold bald_elf_types.SHF_COMPRESSED; rfl).symm.trans mask)
@@ -418,14 +418,14 @@ theorem addends_ok {lld} {d : Slice Std.U8} {target : Shdr} {s : Section} {stora
     obtain ⟨fits,eq⟩ := slice64_ok cut
     rw [start,size] at fits eq
     exact ⟨eq,fits⟩
-  unfold decoded.read_addends at run
+  unfold bald_input_relocation_rows.read_addends at run
   peel run with p open2
   cases same open2
   dsimp only [Std.uncurry] at run
   peel run with q looped
   obtain ⟨r,it⟩ := q
   cases same run
-  unfold decoded.read_addends_loop at looped
+  unfold bald_input_relocation_rows.read_addends_loop at looped
   have done_ := loop_ok (fun p => ∃ k, p.1.i = k ∧ Turns (Reads d s) xs.val k p.2.1 ∧ p.1.slice.val = xs.val) (fun p => xs.val.length - p.1.i)
     (fun q => ∀ v, q.1 = .Ok v → List.Forall₂ (Reads d s) xs.val q.2.slice.val) ?_ ?_ _ _ ⟨0,rfl,fun im len => ⟨len,fun j => ⟨by omega,fun _ => rfl⟩⟩,rfl⟩ looped
   · simpa [alloc.vec.Vec.deref,alloc.vec.Vec.val] using done_ _ rfl

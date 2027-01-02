@@ -8195,6 +8195,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-input-relocation-rows"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-binary-read",
+ "bald-elf-abi",
+ "bald-elf-crel",
+ "bald-elf-types",
+ "bald-input-decompress",
+ "bald-input-storage",
+ "bald-reloc-records",
+ "bald-reloc-wire",
+]
+
+[[package]]
 name = "bald-input-relocations"
 version = "19.0.0"
 dependencies = [
@@ -8204,7 +8219,7 @@ dependencies = [
  "bald-elf-crel",
  "bald-elf-types",
  "bald-error",
- "bald-input-decompress",
+ "bald-input-relocation-rows",
  "bald-input-storage",
  "bald-par",
  "bald-rayon",

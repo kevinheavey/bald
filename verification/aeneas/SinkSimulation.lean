@@ -352,25 +352,25 @@ private theorem walk_sim [Calls σ] (obj) (si : Std.Usize) (few : si.val < 2^32)
       dsimp only at h now
       subst h
       refine .same fun cf _ => ?_
-      cases cf <;> exact .same fun _ _ => .ret ⟨rfl,now⟩
+      cases cf with
+      | Break _ => exact .same fun _ _ => .ret ⟨rfl,now⟩
+      | Continue _ => exact .ret ⟨rfl,now⟩
   | Rows =>
     refine .same fun _ _ => .same fun cf _ => ?_
     have scanned {R : Type} (row : Row R) (rows : Slice R) (table : bald_reloc_records.Relocations) :
         Sim (do
             let (maxima,sink2) ← scan_rows row a obj rows s
-            let w ← bald_reloc_records.bounds.Walked.scanned table maxima
-            ok (core.result.Result.Ok (E := anyhow.Error) (some w),sink2))
+            ok (core.result.Result.Ok (E := anyhow.Error) (some (table,maxima)),sink2))
           (do
             let (maxima,sink2) ← scan_rows row b obj rows t
-            let w ← bald_reloc_records.bounds.Walked.scanned table maxima
-            ok (core.result.Result.Ok (E := anyhow.Error) (some w),sink2)) (With rel) := by
+            ok (core.result.Result.Ok (E := anyhow.Error) (some (table,maxima)),sink2)) (With rel) := by
       refine .bind (rows_sim sinks row obj rows now) fun x y next => ?_
       obtain ⟨m,s⟩ := x
       obtain ⟨m',t⟩ := y
       obtain ⟨h,now⟩ := next
       dsimp only at h now
       subst h
-      exact .same fun _ _ => .ret ⟨rfl,now⟩
+      exact .ret ⟨rfl,now⟩
     cases cf with
     | Break _ => exact .same fun _ _ => .ret ⟨rfl,now⟩
     | Continue table =>

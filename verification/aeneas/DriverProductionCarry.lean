@@ -64,7 +64,7 @@ def file (v : Views σ τ) (a : bald_input_types.ObjectFile (σ := σ)) :
   shndx_ext := a.shndx_ext
   first_global := a.first_global
   local_frames := a.local_frames.map fun r =>
-    ⟨r.bounds,r.cie,r.kind,r.rows,across shdr r.headers,r.section,r.data,across sym r.symbols,r.first_global,tables r.relas⟩
+    ⟨r.bounds,r.cie,r.kind,r.rows,across shdr r.headers,r.section,r.data,across sym r.symbols,r.first_global,table r.relas⟩
   relas := tables a.relas
   lazy_relas := across v.deferred a.lazy_relas
   storage := v.storage a.storage
@@ -118,7 +118,7 @@ theorem stored_rows (v : Views σ τ) (layouts : Layouts σ)
     {i : Std.Usize} {x slot} (here : a.sections.val[i.val]? = some x) (loaded : Loaded x)
     (at_ : (materialize v a).file.relas.slots.val[i.val]? = some slot) (pos : slot.val ≠ 0) :
     ∃ r, bald_input_types.ObjectFile.relas_for (σ := σ) a i = ok (.Ok r) ∧
-      (materialize v a).file.relas.tables.val[slot.val-1]? = some (table r) ∧
+      Stored (materialize v a).file.relas slot (table r) ∧
       ∀ k : Std.Usize, bald_output_apply_types.bald_reloc_records.Relocations.get (table r) k =
         ok ((materialize v a).rows i.val)[k.val]? := by
   obtain ⟨r,call,found,_,each⟩ := loaded_rows layouts gnu validation run read here loaded

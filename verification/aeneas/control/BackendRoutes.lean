@@ -26,14 +26,14 @@ def packing (t : Table) := writes t [
     [.move "_27" .other,.move "_28" .u64,.move "_29" .u64])]
 
 def wide (t : Table) := writes t [
-  (194,"_296",.other "&two-phase-mut _14.symbolic"),
-  (194,"_298",.use (.copy "_156" .u64)),
-  (194,"_300",.use (.copy "_190" .u64)),
-  (194,"_299",.cast .i64 (.move "_300" .u64)),
-  (194,"_297",.construct "()<u64, u32, u32, i64>" none [
-    .move "_298" .u64, .read "core::num::{u32}::MAX" .u32,
-    .read "bald_elf_types::R_X86_64_RELATIVE64" .u32, .move "_299" .i64]),
-  (194,"_26",.call "alloc::vec::{alloc::vec::Vec<T>}::push" [.move "_296" .other,.move "_297" .other])]
+  (194,"_295",.other "&two-phase-mut _14.symbolic"),
+  (194,"_297",.use (.copy "_155" .u64)),
+  (194,"_299",.use (.copy "_189" .u64)),
+  (194,"_298",.cast .i64 (.move "_299" .u64)),
+  (194,"_296",.construct "()<u64, u32, u32, i64>" none [
+    .move "_297" .u64, .read "core::num::{u32}::MAX" .u32,
+    .read "bald_elf_types::R_X86_64_RELATIVE64" .u32, .move "_298" .i64]),
+  (194,"_26",.call "alloc::vec::{alloc::vec::Vec<T>}::push" [.move "_295" .other,.move "_296" .other])]
 
 theorem wideRecord :
     writes data_fn_routeX32 [(0,"_1",.construct "bald_elf_types::Arch" (some 22) [])] &&
@@ -101,7 +101,7 @@ def select : IO Unit := do
   for isWide in [false,true] do
     rejectExchange fn_pie 190 "Wide" "Typed" [[isWide]] outputs
       {entry := 190, stop := [191,194], choices := [[(190,arm isWide "Wide" "Typed")]]}
-  rejectChanges data_fn_pie wide [(194,"_298",.use (.copy "_190" .u64))]
+  rejectChanges data_fn_pie wide [(194,"_297",.use (.copy "_189" .u64))]
   rejectChanges data_fn_route packing [
     (13,"_29",.binary .and (.move "_30" .u64) (.move "_31" .u64)),
     (13,"_28",.use (.copy "_9" .u64))]

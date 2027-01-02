@@ -272,10 +272,10 @@ structure Fits (relas : bald_input_relocations.RelaTables) (hinter : Option (Boo
 
 set_option maxHeartbeats 8000000 in
 /-- A step of the loop returns. -/
-theorem range_step_returns [Quiet σ] {a b c slots tables e lz first nm sections names lengths hinter hints sum n} {it : Enumerate (IterMut SectionClass)} {back}
-    (size : it.iter.slice.val.length = n) (at_ : it.count.val = it.iter.i) (fits : Fits ⟨slots,tables,e⟩ hinter sections lengths first.val n hints)
+theorem range_step_returns [Quiet σ] {a b c slots tables e compact lz first nm sections names lengths hinter hints sum n} {it : Enumerate (IterMut SectionClass)} {back}
+    (size : it.iter.slice.val.length = n) (at_ : it.count.val = it.iter.i) (fits : Fits ⟨slots,tables,e,compact⟩ hinter sections lengths first.val n hints)
     (links : it.iter.i < n → sum.link_order_sections.val.length < Std.Usize.max) :
-    Returns (classify_range_loop.body (σ := σ) a b c slots tables e lz first nm sections names lengths it back hinter hints sum) := by
+    Returns (classify_range_loop.body (σ := σ) a b c slots tables e compact lz first nm sections names lengths it back hinter hints sum) := by
   unfold classify_range_loop.body
   have few := it.iter.slice.property
   refine step (slot_returns fun _ => by omega) fun p took => ?_

@@ -74,9 +74,9 @@ theorem index_mut_keeps {T : Type} {s : Slice T} {i} : Every (Slice.index_mut_us
 
 set_option maxHeartbeats 4000000 in
 omit [Calls σ] in
-theorem range_step_tells {a b c slots tables e lz first nm sections names lengths hinter hints sum n} {it : Enumerate (IterMut SectionClass)} {back}
+theorem range_step_tells {a b c slots tables e compact lz first nm sections names lengths hinter hints sum n} {it : Enumerate (IterMut SectionClass)} {back}
     (size : it.iter.slice.val.length = n) (keeps : Keeps n back) :
-    Every (classify_range_loop.body (σ := σ) a b c slots tables e lz first nm sections names lengths it back hinter hints sum)
+    Every (classify_range_loop.body (σ := σ) a b c slots tables e compact lz first nm sections names lengths it back hinter hints sum)
       (Classes n sections hints it hinter sum) := by
   unfold classify_range_loop.body
   refine Every.step fun p took => ?_
@@ -116,6 +116,7 @@ theorem range_step_tells {a b c slots tables e lz first nm sections names length
     | exact ⟨rfl,rfl,rfl⟩
     | exact ⟨rfl,rfl,‹Summary.link_order_sections _ = _›⟩
     | exact ⟨rfl,rfl⟩
+    | exact ⟨rfl,‹Summary.link_order_sections _ = _›⟩
     | (rw [push_is ‹_›,‹Summary.link_order_sections _ = _›]
        simp)
     | (rw [‹Summary.link_order_sections _ = _›]

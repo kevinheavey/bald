@@ -531,7 +531,7 @@ fn plan(par: &bald_par::Par, inputs: RelaxInputs<'_, '_>) -> Result<Deletions> {
                 }
                 let bytes = obj.section_bytes(shndx)?;
                 let at = (placement.out_sec.output_index(), osec.addr + placement.offset);
-                if let Some(d) = plan_section(&cx, shndx, relas, bytes, at)? {
+                if let Some(d) = plan_section(&cx, shndx, &relas, bytes, at)? {
                     out.push((InputSectionId::from_usize_unchecked(fi, shndx), d));
                 }
             }

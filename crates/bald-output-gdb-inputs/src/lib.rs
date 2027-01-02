@@ -114,7 +114,7 @@ fn file_units<'link>(
         let bytes = obj.section_bytes(index)?;
         let relas = obj.relas_for(index)?;
         let out = if is_types { &mut types } else { &mut names };
-        section_units(obj, bytes, relas, values, flags, arch, out)?;
+        section_units(obj, bytes, &relas, values, flags, arch, out)?;
     }
     Ok((names, types))
 }

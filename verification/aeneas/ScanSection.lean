@@ -256,6 +256,7 @@ private theorem walked [Calls σ] {obj : bald_input_types.ObjectFile} {si : Std.
               obtain ⟨r2,_,run⟩ := ScanFrames.split run
               exact rest r2 run
         | some w =>
+          obtain ⟨_,_,run⟩ := ScanFrames.split run
           obtain ⟨r2,_,run⟩ := ScanFrames.split run
           exact rest r2 run
       · exact (Prod.mk.inj (ok_injective run)).2
@@ -420,7 +421,6 @@ theorem section_exact [Calls σ] (records : Records sink look) {obj : bald_input
           | Err e => branch_ at run; exact (handed run).elim
           | Ok m =>
             branch_ at run
-            obtain ⟨_,_,run⟩ := ScanFrames.split run
             obtain rfl := (Prod.mk.inj (ok_injective run)).2
             exact frames_part records sound small under facts loaded scan
       | false =>
@@ -444,7 +444,6 @@ theorem section_exact [Calls σ] (records : Records sink look) {obj : bald_input
               obtain rfl := (Prod.mk.inj (ok_injective run)).2
               exact ⟨⟨_,[],_,loaded,none_ _ rows empty,same⟩,id⟩
             · obtain ⟨⟨m,s2⟩,scan,run⟩ := ScanFrames.split run
-              obtain ⟨_,_,run⟩ := ScanFrames.split run
               obtain rfl := (Prod.mk.inj (ok_injective run)).2
               obtain ⟨⟨rs,seen',all,adds⟩,covers⟩ := rows_part _ records sound rows scan
               exact ⟨⟨_,rs,seen',loaded,all,adds⟩,covers⟩
@@ -455,7 +454,6 @@ theorem section_exact [Calls σ] (records : Records sink look) {obj : bald_input
               obtain rfl := (Prod.mk.inj (ok_injective run)).2
               exact ⟨⟨_,[],_,loaded,none_ _ rows empty,same⟩,id⟩
             · obtain ⟨⟨m,s2⟩,scan,run⟩ := ScanFrames.split run
-              obtain ⟨_,_,run⟩ := ScanFrames.split run
               obtain rfl := (Prod.mk.inj (ok_injective run)).2
               obtain ⟨⟨rs,seen',all,adds⟩,covers⟩ := rows_part _ records sound rows scan
               exact ⟨⟨_,rs,seen',loaded,all,adds⟩,covers⟩

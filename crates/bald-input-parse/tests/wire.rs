@@ -129,7 +129,7 @@ fn input_form_tables_decode_to_the_widened_records() {
             relocations.iter().map(|r| (r.r_offset, r.r_info, r.r_addend)).collect::<Vec<_>>()
         };
         let decoded = rows(object.relas_scratch(2).unwrap().view());
-        assert_eq!(decoded, rows(*widened.relas_for(2).unwrap()), "{name}");
+        assert_eq!(decoded, rows(widened.relas_for(2).unwrap()), "{name}");
         assert_eq!(decoded.iter().map(|r| (r.0, r.2)).collect::<Vec<_>>(), RELOCATIONS, "{name}");
     }
 }

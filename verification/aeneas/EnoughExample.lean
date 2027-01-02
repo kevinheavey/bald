@@ -28,7 +28,7 @@ def object (code : Slice Std.U8) (kind size : Std.U64) (table : Slice bald_elf_a
   case first_global => exact first
   case sections => exact few [header 0#u32 0#u64 0#u64,header 1#u32 kind size]
   case data => exact code
-  case relas => exact ⟨few [0#u32,1#u32],few [.Full table],false⟩
+  case relas => exact ⟨few [0#u32,1#u32],few [.Full table],false,Slice.new _⟩
   case e_machine => exact 62#u16
   all_goals nothing
 
@@ -43,7 +43,13 @@ theorem table_is : bald_input_types.ObjectFile.relas_for (object code kind size 
     exact ⟨rfl,rfl⟩
   have here : bald_input_relocations.RelaTables.get (object code kind size table symbols first).relas 1#usize = ok (.Full table) := by
     unfold bald_input_relocations.RelaTables.get object
-    simp only [get,bind_ok,lift,wide,less,wraps]
+    rw [get]
+    have pick : core.option.Option.copied core.marker.CopyU32 (some 1#u32) = ok (some 1#u32) := rfl
+    have fits : (1#usize : Std.Usize) ≤ (few [Relocations.Full table]).len := by
+      rw [UScalar.le_equiv,Slice.len_val]
+      exact Nat.le_refl 1
+    have nz : (1#u32 : Std.U32) ≠ 0#u32 := by decide
+    simp only [bind_ok,lift,pick,core.option.Option.unwrap_or,ite_eq_right nz,wide,ite_eq_left fits,less,wraps]
     rfl
   have none_ : core.slice.Slice.is_empty (object code kind size table symbols first).lazy_relas = ok true := rfl
   unfold bald_input_types.ObjectFile.relas_for bald_input_types.ObjectFile.lazy_relas_for

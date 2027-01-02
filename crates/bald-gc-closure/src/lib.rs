@@ -127,7 +127,7 @@ impl<'a, 'link> MarkGraph<'a, 'link> {
                 if self.stored.files[next.file().index()].fully_stored() {
                     self.stored.prefetch_offsets(next);
                 } else {
-                    prefetch_read(self.files[next.file().index()].relas.get(next.section().index()));
+                    prefetch_read(&self.files[next.file().index()].relas.get(next.section().index()));
                 }
             }
             self.expand(live, section, &mut out);

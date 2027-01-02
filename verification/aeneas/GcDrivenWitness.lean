@@ -120,7 +120,7 @@ private theorem unread (r : Rest) : ∀ k ∈ [0#u32,2#u32,3#u32,4#u32], Section
 
 instance : bald_output_apply_types.Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,fun _ => ok (.new _)⟩
 private instance : bald_gc_mark.Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
-private instance : bald_gc_start_stop.Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+private instance : bald_gc_start_stop.Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
 private instance : bald_gc_start_stop.Calls Unit := ⟨fun _ => ok (.new _),fun s _ => ok s⟩
 
 /-- The headers of the seven sections, for each translation. -/
@@ -140,7 +140,7 @@ private def parsed : Parsed Unit where
   file := ⟨toStr "",none,data,62#u16,false,false,0#u32,⟨0#u32,0#u32,0#u32⟩,(),(),none,false,none,
     .from (headers fun k f r => ⟨r.named,k,f,0#u64,r.start,r.size,r.link,r.info,r.align,r.stride⟩) (by simp [headers]; scalar_tac),names,
     .from [⟨0#u32,0#u8,0#u8,0#u16,0#u64,0#u64⟩,⟨0#u32,3#u8,0#u8,2#u16,0#u64,0#u64⟩,⟨7#u32,16#u8,0#u8,1#u16,0#u64,0#u64⟩] (by simp; scalar_tac),names,
-    .new _,2#usize,none,⟨.new _,.new _,false⟩,.new _,(),0#usize,.new _,.new _,Array.repeat 17#usize 0#u32,.new _,
+    .new _,2#usize,none,⟨.new _,.new _,false,.new _⟩,.new _,(),0#usize,.new _,.new _,Array.repeat 17#usize 0#u32,.new _,
     .from [⟨6#u32,0#u32,0#u64,0#u64⟩] (by simp; scalar_tac),.new _,.new _,0#u64,(),0#u64,false,(),false,false,false,false,.new _,.new _,.new _,none⟩
   rows n := if n = 1 then [⟨0#u64,4294967297#u64,0#i64⟩,⟨8#u64,8589934593#u64,0#i64⟩] else []
 
@@ -538,7 +538,7 @@ private theorem referring {w : Writers} (h : Shape w o n [0#u32,0#u32] 0 0#u64) 
     show bald_input_relocations.RelaTables.deferred_checks obj.relas = ok true from rfl,ite_true]
   split <;> simp [show ∀ (w : bald_reloc_records.bounds.Walked) (n : Str) (c : Std.Usize) (z : Std.U64),
     bald_reloc_records.bounds.Walked.check_deferred (σ := Unit) w n c z = ok (.Ok ()) from fun _ _ _ _ => rfl]
-  all_goals exact Straight.pass rfl _
+  exact Straight.pass rfl _
 
 /-- The scan of the whole file. -/
 private theorem scans : ∃ w, scan_sections writers obj ⟨0#usize,7#usize⟩ empty = ok (.Ok (),w) ∧

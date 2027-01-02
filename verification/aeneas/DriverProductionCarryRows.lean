@@ -19,33 +19,66 @@ def table : Relocations → bald_output_apply_types.bald_reloc_records.Relocatio
   | .Compact s => .Compact (across compact s)
 
 def tables (t : bald_input_relocations.RelaTables) : bald_output_apply_types.bald_input_relocations.RelaTables :=
-  ⟨t.slots,across table t.tables,t.deferred⟩
+  ⟨t.slots,across table t.tables,t.deferred,across compact t.compact⟩
 
-/-- A nonzero section slot names the physical table in the output object.
-The one-based index is justified by the successful parser-side getter. -/
+private theorem compact_id (s : Slice CompactRela) : across compact s = s := by
+  apply Slice.ext
+  simp [across,show compact = id from rfl]
+
+/-- An ordinary slot names a physical table. A packed slot selects the
+interval given by its low 24 and high 8 bits in the shared rows. -/
+def Stored (t : bald_output_apply_types.bald_input_relocations.RelaTables) (v : Std.U32)
+    (r : bald_output_apply_types.bald_reloc_records.Relocations) : Prop :=
+  (v.val ≤ t.tables.val.length ∧ t.tables.val[v.val-1]? = some r) ∨
+  (t.tables.val.length < v.val ∧ ∃ (i k : Std.Usize) (s : Slice CompactRela),
+    i.val = v.val % 2^24 ∧ k.val = i.val + v.val / 2^24 ∧
+    core.slice.index.Slice.index (core.slice.index.SliceIndexRangeUsizeSlice CompactRela)
+      t.compact {start := i, «end» := k} = ok s ∧ r = .Compact s)
+
+set_option linter.unusedSimpArgs false in
+/-- Each occupied slot on the output side contains exactly the rows
+observed by the parser, including tables held in shared storage. -/
 theorem stored {t : bald_input_relocations.RelaTables} {i : Std.Usize} {r v}
     (slot : bald_input_relocations.RelaTables.get t i = ok r)
     (at_ : (tables t).slots.val[i.val]? = some v) (pos : v.val ≠ 0) :
-    (tables t).tables.val[v.val-1]? = some (table r) := by
+    Stored (tables t) v (table r) := by
   change t.slots.val[i.val]? = some v at at_
   unfold bald_input_relocations.RelaTables.get at slot
-  peel slot with o there
-  cases got there
-  rw [at_] at slot
-  dsimp only at slot
-  obtain ⟨_,slot⟩ | ⟨no,_⟩ := tested slot
-  · peel slot with j cast_
+  have lookup : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U32) t.slots i = ok (some v) :=
+    congrArg ok at_
+  have step : core.option.Option.copied core.marker.CopyU32 (some v) = ok (some v) := rfl
+  have pick : lift (core.option.Option.unwrap_or (some v) 0#u32) = ok v := rfl
+  rw [lookup,Std.bind_ok,step,Std.bind_ok,pick,Std.bind_ok] at slot
+  have ne : v ≠ 0#u32 := fun h => pos (by rw [h]; rfl)
+  rw [ite_eq_right ne] at slot
+  peel slot with x cast_
+  cases same cast_
+  by_cases small : UScalar.cast .Usize v ≤ t.tables.len
+  · rw [ite_eq_left small] at slot
+    left
+    rw [UScalar.le_equiv,Slice.len_val,widened] at small
+    simp only [tables,across,Slice.from_val,List.length_map,small,true_and]
+    peel slot with j cast_
     peel slot with k less
     have val : j.val = v.val := by rw [← same cast_]; simp
     have index : k.val = v.val - 1 := by
       rw [← val]
       have nz : j.val ≠ 0 := by omega
       less1 less using nz
-    simp only [tables,across,Slice.from_val]
     rw [← index,List.getElem?_map,at_ok slot]
     rfl
-  · simp at no
-    exact (pos (by rw [no])).elim
+  · rw [ite_eq_right small] at slot
+    right
+    rw [UScalar.le_equiv,Slice.len_val,widened] at small
+    obtain ⟨m,k,sub,wrap,shr,wrapped,add,sum,start,stop⟩ := ShortTables.split_slot v
+    simp only [ShortTables.first_range.1,sub,wrap,shr,wrapped,add,sum,lift,Std.bind_ok] at slot
+    peel slot with s ran
+    cases same slot
+    refine ⟨?_,_,k,s,start,by rw [start,stop],?_,?_⟩
+    · simpa [tables,across] using Nat.lt_of_not_ge small
+    · rw [tables,compact_id]
+      exact ran
+    · rw [table,compact_id]
 
 /-- The failure arm is unreachable by expands. -/
 def expand (x : CompactRela) : Rela :=

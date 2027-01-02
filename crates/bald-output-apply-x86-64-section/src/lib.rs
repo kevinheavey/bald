@@ -48,7 +48,7 @@ impl<'a> FileRelocations<'a> {
     ) -> Result<()> {
         let index = job.section.section().index();
         debug_assert!(obj.sections[index].sh_flags & SHF_ALLOC != 0 && obj.lazy_relas.is_empty());
-        let relas = *obj.relas.get(index);
+        let relas = obj.relas.get(index);
         let first = self.prefix(job, dst, obj, resolution, layout, relas, WHOLE);
         if first < relas.len()
             && finish_part::<false, true, false>(

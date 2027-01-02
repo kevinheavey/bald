@@ -95,7 +95,7 @@ theorem mapped_each {α β : Type} {g : α → ResultOf β} : ∀ {xs : List α}
     · exact mapped_each tail x' mem
 
 theorem addends_unread [Quiet σ] {lld st d} {target : Shdr} {xs : alloc.vec.Vec Rela} {e}
-    (run : decoded.addends (σ := σ) st d target 62#u16 lld xs = ok (.Err e)) : Unread d target st xs.val := by
+    (run : bald_input_relocation_rows.addends (σ := σ) st d target 62#u16 lld xs = ok (.Err e)) : Unread d target st xs.val := by
   obtain ⟨r,again,done_⟩ := addends_yields (σ := σ) (lld := lld) (st := st) (d := d) (target := target) (xs := xs)
     (fun _ => owner_returns) Quiet.stream
   cases same (again.symm.trans run)
@@ -420,7 +420,8 @@ theorem relocations_refuse [Quiet σ] {lld : Bool} (relas_ : Casts σ bald_elf_a
   have ord : ordered = false := (same ord).symm
   subst ord
   obtain ⟨_,h⟩ | ⟨_,h⟩ := tested h
-  · peel h with s empty
+  · peel h with sc compact
+    peel h with s empty
     peel h with s1 empty1
     cases same h
   peel h with tables made1
@@ -430,6 +431,8 @@ theorem relocations_refuse [Quiet σ] {lld : Bool} (relas_ : Casts σ bald_elf_a
   peel h with image form
   peel h with b _b
   peel h with b1 _b1
+  peel h with lim upper
+  peel h with sr _made
   peel h with r run
   have own_ : own = scan.symtab := by
     cases table : scan.symtab with
@@ -478,9 +481,12 @@ theorem relocations_refuse [Quiet σ] {lld : Bool} (relas_ : Casts σ bald_elf_a
     intro v mem
     have zero : ¬sections.val = [] ∧ v = 0#u32 := by simpa using mem
     rw [zero.2]; rfl
+  have limit : lim.val = 2^24 := by
+    rw [← same (ShortTables.first_range.1.symm.trans upper)]
+    exact ShortTables.first_range.2
   have stride := relas_.size
   have told := headers_tell (q := ⟨storage,nm,d,sections,nsyms,scan.symtab,62#u16,none,b,b1⟩) blames rfl wide rfl rfl stride gnu small rfl blank
-    (by simp) (by simp) _ run
+    (by simp) (by simp) (by simp [UScalar.lt_equiv,limit]) _ run
   have finish := spoiled_malformed relas_ (q := ⟨storage,nm,d,sections,nsyms,scan.symtab,62#u16,none,b,b1⟩) blames ok_ agree rfl
     (by
       have many := (names_inside ok_ agree seen syms).1
@@ -512,6 +518,7 @@ theorem relocations_refuse [Quiet σ] {lld : Bool} (relas_ : Casts σ bald_elf_a
   peel h with lazy_ kept_
   peel h with w first
   peel h with t2 read
+  peel h with sc _short
   cases same h
 
 #print axioms relocations_refuse

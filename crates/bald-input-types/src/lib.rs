@@ -325,13 +325,13 @@ pub struct LocalFrames<'link> {
     pub data: &'link [u8],
     symbols: &'link [Sym],
     first_global: usize,
-    relas: bald_input_relocations::RelaTables<'link>,
+    relas: Relocations<'link>,
 }
 impl<'link> LocalFrames<'link> {
     /// Cloning an object and replacing its relocations or changing the
     /// local/global split invalidates the local-symbol guarantee.
     pub fn all_local(&self, section: usize, relas: &Relocations<'_>, first_global: usize) -> bool {
-        self.section == section && std::ptr::eq(self.relas.get(section), relas) && first_global == self.first_global
+        self.section == section && self.relas.same_storage(*relas) && first_global == self.first_global
     }
 
     /// Store the checked FDE rows with the input tables they describe.
@@ -355,7 +355,7 @@ impl<'link> LocalFrames<'link> {
                 data,
                 symbols: obj.symbols,
                 first_global: obj.first_global,
-                relas: obj.relas,
+                relas: obj.relas.get(section),
                 headers: obj.sections,
             })
         })
@@ -788,9 +788,11 @@ impl<'link> ObjectFile<'link> {
 
     /// Relocations targeting section `idx`, if any.
     /// A non-allocated section's CREL table is decoded and kept on first use.
-    pub fn relas_for(&self, idx: usize) -> Result<&'link Relocations<'link>> {
+    pub fn relas_for(&self, idx: usize) -> Result<Relocations<'link>> {
         match self.lazy_relas_for(idx) {
-            Some(lazy) => lazy.decoded().map_err(|e| context_error(e, format!("{}: section {idx}", self.name))),
+            Some(lazy) => {
+                lazy.decoded().copied().map_err(|e| context_error(e, format!("{}: section {idx}", self.name)))
+            }
             None => Ok(self.relas.get(idx)),
         }
     }
@@ -834,7 +836,7 @@ pub enum LoadedFile<'link> {
 }
 const _: [(); 2 * std::mem::size_of::<usize>()] = [(); std::mem::size_of::<LoadedFile<'static>>()];
 #[cfg(target_pointer_width = "64")]
-const _: [(); 448] = [(); std::mem::size_of::<ObjectFile<'static>>()];
+const _: [(); 464] = [(); std::mem::size_of::<ObjectFile<'static>>()];
 
 /// An input unit produced by path expansion. Only LTO candidates stay raw,
 /// because a linker plugin must consume their bits.

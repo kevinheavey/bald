@@ -128,7 +128,7 @@ fn find<'link>(
 ) -> Option<Error> {
     let section = job.section.section().index();
     let src = obj.section_bytes(section).ok()?;
-    let relas = *obj.relas_for(section).ok()?;
+    let relas = obj.relas_for(section).ok()?;
     let clean = layout.deletions.relaxed(job.section, src);
     let mut view = obj.clone();
     view.lazy_relas = &[];

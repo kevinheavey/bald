@@ -16,7 +16,7 @@ def padding : bald_elf_abi.Rela := ⟨0#u64,0#u64,0#i64⟩
 def table : Relocations := .Full (some_ [pc 4#u64,padding,pc 12#u64])
 
 def object : bald_input_types.ObjectFile (σ := Toy) :=
-  {populated.obj with relas := ⟨some_ [0#u32,1#u32],some_ [table],false⟩}
+  {populated.obj with relas := ⟨some_ [0#u32,1#u32],some_ [table],false,some_ []⟩}
 
 def input : Inputs Toy where
   common := {populated.common with global_flags := some_ [6#u8,2#u8]}

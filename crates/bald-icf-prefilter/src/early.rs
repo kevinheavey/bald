@@ -72,7 +72,7 @@ impl Early {
                 return None;
             }
             let relas = file.relas_for(section).ok()?;
-            Some(fingerprint(self.arch, bytes, relas, &self.fields, scratch))
+            Some(fingerprint(self.arch, bytes, &relas, &self.fields, scratch))
         })()
         .unwrap_or(0);
         if hash != 0 {

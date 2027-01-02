@@ -87,7 +87,7 @@ impl<'link> LazyRelocations<'link> {
     }
     pub fn scratch(&self) -> Result<ScratchRelocations<'link>> {
         if let Some(decoded) = self.kept() {
-            return Ok(ScratchRelocations::Kept(decoded));
+            return Ok(ScratchRelocations::Kept(*decoded));
         }
         let table = match self.encoding {
             LazyEncoding::Profile(bytes, symbols) => {
@@ -168,14 +168,14 @@ fn give_compact(buffer: Vec<CompactRela>) {
 }
 /// The borrowed view returned by `view` cannot outlive these owned scratch rows.
 pub enum ScratchRelocations<'link> {
-    Kept(&'link Relocations<'link>),
+    Kept(Relocations<'link>),
     Scratch(Vec<Rela>),
     Compact(Vec<CompactRela>),
 }
 impl ScratchRelocations<'_> {
     pub fn view(&self) -> Relocations<'_> {
         match self {
-            Self::Kept(rows) => **rows,
+            Self::Kept(rows) => *rows,
             Self::Scratch(rows) => Relocations::Full(rows),
             Self::Compact(rows) => Relocations::Compact(rows),
         }

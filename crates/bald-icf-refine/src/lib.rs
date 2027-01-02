@@ -123,7 +123,7 @@ fn streams_equal(
     else {
         return false;
     };
-    relocated_bytes_equal(arch, (left_bytes, left_relas), (right_bytes, right_relas))
+    relocated_bytes_equal(arch, (left_bytes, &left_relas), (right_bytes, &right_relas))
 }
 
 #[inline]

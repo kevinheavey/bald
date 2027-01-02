@@ -55,7 +55,7 @@ private def parsed (o : bald_input_types.ObjectFile (σ := Unit)) : BaldStage.Pa
         s.sh_addralign,s.sh_entsize⟩) (by simp)
   case comdat_offsets => exact o.comdat_offsets
   case origin => exact ⟨0#u32,0#u32,0#u32⟩
-  case relas => exact ⟨Slice.new _,Slice.new _,false⟩
+  case relas => exact ⟨Slice.new _,Slice.new _,false,Slice.new _⟩
   all_goals first
     | exact false
     | exact Slice.new _

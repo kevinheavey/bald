@@ -33,7 +33,7 @@ pub fn scan(
 ) -> Result<()> {
     let mut section = EhSection::new(shndx);
     let mut dead = Dead { all: None, ranges: None };
-    batches(cx, shndx, cx.obj.relas_for(shndx)?, placements, &mut section, &mut dead, out)
+    batches(cx, shndx, &cx.obj.relas_for(shndx)?, placements, &mut section, &mut dead, out)
 }
 
 #[inline(always)]

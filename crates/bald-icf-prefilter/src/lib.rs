@@ -211,7 +211,7 @@ pub fn retain(par: &bald_par::Par, files: &[FileRef<'_>], per_file: &mut [Vec<Se
             let Ok(relas) = object.relas_for(section.index()) else {
                 return 0;
             };
-            fingerprint(arch, bytes, relas, fields, &mut scratch)
+            fingerprint(arch, bytes, &relas, fields, &mut scratch)
         })
     });
     let hashes = bald_parallel_write::runs::collect(runs, |i| work.get(i).map_or(count, |batch| batch.start));

@@ -570,7 +570,7 @@ pub fn apply_section<'link, const BE: bool>(
                 return Err(err("dangerous relocation: %pcrel_lo section symbol with an addend"));
             }
             let got = || {
-                let highs = got_highs.get_or_init(|| bald_riscv_pcrel_pairs::got_highs(relas));
+                let highs = got_highs.get_or_init(|| bald_riscv_pcrel_pairs::got_highs(&relas));
                 highs.binary_search(&{ label.st_value }).is_ok()
             };
             hi.paired_low(label.st_value, rela.r_addend, layout.lld, got).map_err(|reason| match reason {

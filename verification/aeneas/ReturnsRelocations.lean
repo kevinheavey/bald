@@ -1,4 +1,4 @@
-import ReturnsReader
+import ReturnsShort
 import ReaderFile
 
 /-! The reader of relocations returns: it does not panic, and its loop ends. -/
@@ -100,7 +100,7 @@ theorem read_table_yields {lld : Bool} (layout : Casts σ bald_elf_abi.Rela.Inst
     | exact copied_yields (stored_yields (t := ⟨x,v,y,g⟩) wire_table_keeps (wire_table_yields (room _) few) vacant free)
     | exact copied_yields (stored_yields (t := ⟨x,v,y,g⟩) implicit_table_keeps (implicit_table_yields (room _) (gnu (by simp [show x.sh_type = bald_elf_types.SHT_REL by assumption,bald_elf_types.SHT_REL]))) vacant free)
     | exact copied_yields (stored_yields (t := ⟨x,v,y,g⟩) rela_table_keeps (rela_table_yields layout (room _) few) vacant free)
-    | exact copied_yields (stored_yields (t := ⟨x,v,y,g⟩) (crel_table_keeps (scanned_ok source)) (crel_table_yields x86 wide (room _) few) vacant free)
+    | exact copied_yields (ShortTables.stored_short (t := ⟨x,v,y,g⟩) (scanned_ok source) x86 wide (room _) few vacant free)
 
 /-- After `k` headers the counters are small enough for the others. -/
 structure Counted (q : Inputs (σ := σ)) (k : Nat) (row : Slice Std.U32) (kept : Slice (core.mem.maybe_uninit.MaybeUninit Relocations))
@@ -261,6 +261,10 @@ theorem relocations_returns {lld : Bool} (layout : Casts σ bald_elf_abi.Rela.In
     cases a <;> exact ⟨_,rfl⟩
   refine step (by called) fun gc _ => ?_
   refine step ⟨_,rfl⟩ fun late _ => ?_
+  refine step ⟨_,ShortTables.first_range.1⟩ fun limit _ => ?_
+  refine step ?_ fun sr _ => ?_
+  · unfold bald_input_relocation_rows.short.ShortRows.Insts.CoreDefaultDefault.default
+    exact step ⟨_,rfl⟩ fun _ _ => value
   have blank : slots.val.length = sections.val.length := by
     unfold bald_input_storage.LinkStorage.relocation_slots at made
     rw [← same made]
@@ -270,7 +274,7 @@ theorem relocations_returns {lld : Bool} (layout : Casts σ bald_elf_abi.Rela.In
     rw [← same uninit]
     simp
   have run := headers_yield (lld := lld) (q := ⟨storage,nm,d,sections,nsyms,symtab,62#u16,image,gc,late⟩) (slots := slots) (tables := tables)
-    (f := ⟨0#usize,0#usize,false⟩) (l := ⟨false,alloc.vec.Vec.new _,alloc.vec.Vec.new _,none⟩) layout gnu rfl wide fits
+    (f := ⟨0#usize,0#usize,false⟩) (l := ⟨decide (Slice.len sections < limit),sr,false,alloc.vec.Vec.new _,alloc.vec.Vec.new _,none⟩) layout gnu rfl wide fits
     ⟨blank,by rw [empty]; exact enough,by simp,fun i lt => by simp at lt,by simp,by simp,by simp,rfl⟩
   obtain ⟨r,run,full,below⟩ := run
   refine step ⟨r,run⟩ fun r' again => ?_
@@ -286,7 +290,11 @@ theorem relocations_returns {lld : Bool} (layout : Casts σ bald_elf_abi.Rela.In
   case Break => called
   refine step lazy_kept_returns fun _ _ => ?_
   refine step (prefix_returns below) fun w cut => ?_
-  exact step (all_there full below cut) fun _ _ => value
+  refine step (all_there full below cut) fun _ _ => ?_
+  refine step ?_ fun _ _ => value
+  unfold bald_input_relocation_rows.short.ShortRows.finish
+  refine step ⟨_,rfl⟩ fun _ _ => ?_
+  split <;> exact ⟨_,rfl⟩
 
 #print axioms relocations_returns
 

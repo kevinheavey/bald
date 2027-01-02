@@ -23,7 +23,7 @@ inductive World : Type
 /-- The other world, in which the parser and the search run. -/
 abbrev Outer := _root_.bald_dynamic.World
 
-local instance kinds : Foreign World := ⟨Lib Outer,Search Outer,Slice Std.U8,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+local instance kinds : Foreign World := ⟨Lib Outer,Search Outer,Slice Std.U8,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
 
 /-- These libraries in the other translation. -/
 def others (v : alloc.vec.Vec (bald_dynamic.SharedObject (σ := World))) : alloc.vec.Vec (Lib Outer) :=

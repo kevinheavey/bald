@@ -278,7 +278,7 @@ pub fn borrow(
         match start_section(obj, si, &mut sink) {
             Walk::Nothing => (),
             Walk::Frames => {
-                scan_frames(obj, si, obj.relas_for(si)?, &mut sink)?;
+                scan_frames(obj, si, &obj.relas_for(si)?, &mut sink)?;
             }
             Walk::Rows => ordinary[si / 64] |= 1 << (si % 64),
         }
@@ -302,14 +302,18 @@ fn scan_section<S: Sink>(obj: &ObjectFile<'_>, si: usize, sink: &mut S) -> Resul
     let walked = scan_section_walk(obj, si, sink)?;
     let header = &obj.sections[si];
     if obj.relas.deferred_checks() && header.sh_flags & bald_elf_types::SHF_ALLOC != 0 {
+        let table;
         let walked = match walked {
-            Some(walked) => walked,
+            Some((rows, maxima)) => {
+                table = rows;
+                Walked::scanned(&table, maxima)
+            }
             None => {
-                let table = obj.relas_for(si)?;
+                table = obj.relas_for(si)?;
                 if table.is_empty() {
                     return Ok(());
                 }
-                Walked::scan(table, |_| {})
+                Walked::scan(&table, |_| {})
             }
         };
         walked.check_deferred(obj.name, obj.symbols.len(), header.sh_size)?;
@@ -320,20 +324,24 @@ fn scan_section<S: Sink>(obj: &ObjectFile<'_>, si: usize, sink: &mut S) -> Resul
 /// The section's scan proper: its relocations with the largest symbol index
 /// and offset among them, when it walked all of them.
 #[inline]
-fn scan_section_walk<'a, S: Sink>(obj: &ObjectFile<'a>, si: usize, sink: &mut S) -> Result<Option<Walked<'a>>> {
+fn scan_section_walk<'a, S: Sink>(
+    obj: &ObjectFile<'a>,
+    si: usize,
+    sink: &mut S,
+) -> Result<Option<(Relocations<'a>, (u32, u64))>> {
     let walk = start_section(obj, si, sink);
     if let Walk::Nothing = walk {
         return Ok(None);
     }
     let table = obj.relas_for(si)?;
     let maxima = match (walk, table) {
-        (Walk::Frames, _) => scan_frames(obj, si, table, sink)?,
+        (Walk::Frames, _) => scan_frames(obj, si, &table, sink)?,
         (_, Relocations::Full([]) | Relocations::Compact([])) => return Ok(None),
         (Walk::Rows, Relocations::Full(rows)) => scan_rows(obj, rows, sink),
         (Walk::Rows, Relocations::Compact(rows)) => scan_rows(obj, rows, sink),
         (Walk::Nothing, _) => return Ok(None),
     };
-    Ok(Some(Walked::scanned(table, maxima)))
+    Ok(Some((table, maxima)))
 }
 
 /// What a section's relocations are to GC.

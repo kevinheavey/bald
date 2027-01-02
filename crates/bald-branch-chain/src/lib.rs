@@ -56,7 +56,7 @@ fn collect(
         .map(|(fi, sites)| {
             let file = &files[fi];
             let mut edges = FileEdges::default();
-            let mut section: Option<(usize, &Relocations<'_>, Option<u64>)> = None;
+            let mut section: Option<(usize, Relocations<'_>, Option<u64>)> = None;
             for site in sites {
                 let si = site.section().index();
                 if section.is_none_or(|(current, ..)| current != si) {

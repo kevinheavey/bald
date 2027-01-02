@@ -59,7 +59,7 @@ macro "nothing" : tactic => `(tactic| first
 deriving instance Inhabited for bald_resolve_types.ProvideActivation
 deriving instance Inhabited for bald_resolve_types.LostCopy
 deriving instance Inhabited for bald_input_origin.Origin
-instance : Inhabited bald_input_relocations.RelaTables := ⟨Slice.new _,Slice.new _,false⟩
+instance : Inhabited bald_input_relocations.RelaTables := ⟨Slice.new _,Slice.new _,false,Slice.new _⟩
 
 def bytes (l : List Std.U8) (h : l.length ≤ Usize.max := by scalar_tac) : Slice Std.U8 := Slice.from l h
 
@@ -124,7 +124,7 @@ def visited (place : bald_layout_placement.ScanTargets) (output input : Std.U64)
     obj := { object with
       sections := Slice.from [⟨0#u32,1#u32,input,0#u64,0#u64,8#u64,0#u32,0#u32,0#u64,0#u64⟩] (by simp; scalar_tac)
       data := Array.to_slice (Array.repeat 8#usize 0#u8)
-      relas := ⟨Slice.from [1#u32] (by simp; scalar_tac),Slice.from [.Full (Slice.from [word,load] (by simp; scalar_tac))] (by simp; scalar_tac),false⟩ } }
+      relas := ⟨Slice.from [1#u32] (by simp; scalar_tac),Slice.from [.Full (Slice.from [word,load] (by simp; scalar_tac))] (by simp; scalar_tac),false,.new _⟩ } }
   match (bald_reloc_scan_loop.scan_sections X86.Insts.Bald_reloc_scan_loopRelocScanU8 { linker with placements := place } cx place ⟨0#usize,1#usize⟩ demands).match with
   | .ok (.Ok _,_,d) => some (!d.got.val.isEmpty,d.absolute.val.length)
   | _ => none

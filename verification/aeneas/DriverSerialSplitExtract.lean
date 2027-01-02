@@ -6,6 +6,7 @@ for NAME (labels keeps joins in the debug loop).
 
 dict(labels=True, roots=["crate::parts::split"],
      include=CALLER["include"] + ["bald_elf_types::SHF_EXECINSTR",
+       "bald_input_relocations::LENGTH_SHIFT", "bald_input_relocations::FIRST_RANGE",
        "bald_input_relocations::_::get", "bald_input_relocations::RelaTables",
        "bald_reloc_records::Relocations", "bald_reloc_records::_::len"],
      opaque=["crate::parts::code_part", "crate::parts::pc_start"])
@@ -26,6 +27,8 @@ private def block (s start : String) : IO String := do
 def main (args : List String) : IO Unit := do
   let [src,dst] := args | throw (IO.userError "expected input and output paths")
   let text ← IO.FS.readFile src
+  let shift ← block text "def bald_input_relocations.LENGTH_SHIFT :"
+  let first ← block text "def bald_input_relocations.FIRST_RANGE :"
   let tables ← block text "structure bald_input_relocations.RelaTables where"
   let get ← block text "def bald_input_relocations.RelaTables.get\n"
   let len ← block text "def bald_reloc_records.Relocations.len\n"
@@ -45,7 +48,7 @@ def main (args : List String) : IO Unit := do
   IO.FS.writeFile dst ("import DriverSerialCallerApply
 open Aeneas Aeneas.Std Result bald_output_apply_x86_64_section
 namespace DriverSerialSplit
-" ++ (tables ++ get).replace "bald_input_relocations.RelaTables" "Tables" ++
+" ++ shift ++ first ++ (tables ++ get).replace "bald_input_relocations.RelaTables" "Tables" ++
     len.replace "bald_reloc_records.Relocations.len" "rowCount" ++ minRows ++ shares ++ "
 variable {σ : Type} [Foreign σ] [ForeignCalls σ] [hooks : DriverSerialCaller.Rust.Hooks σ]
 

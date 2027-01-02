@@ -34,14 +34,14 @@ def caller := {ScanHeardWitness.object with
   e_machine := 62#u16
   first_global := 1#usize
   sections := some_ [nilHead,text,header 4#u32 64#u64 24#u64,dataHead,bss,nilHead,nilHead,nilHead]
-  relas := ⟨some_ [0#u32,1#u32],some_ [rel],false⟩}
+  relas := ⟨some_ [0#u32,1#u32],some_ [rel],false,some_ []⟩}
 
 def callee := {ScanHeardWitness.object with
   data := bBytes
   e_machine := 62#u16
   first_global := 1#usize
   sections := some_ [nilHead,header 1#u32 6#u64 1#u64,dataHead,bss,nilHead,nilHead]
-  relas := ⟨.new _,.new _,false⟩}
+  relas := ⟨.new _,.new _,false,.new _⟩}
 
 theorem direct : Direct rel ∧ Direct empty := by
   constructor

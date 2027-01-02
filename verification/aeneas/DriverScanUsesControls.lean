@@ -89,7 +89,7 @@ private def caller : bald_input_types.ObjectFile (σ := Toy) :=
     first_global := 1#usize
     symbols := some_ [⟨0#u32,0#u8,0#u8,0#u16,0#u64,0#u64⟩,
       ⟨1#u32,16#u8,0#u8,1#u16,0#u64,0#u64⟩,⟨8#u32,16#u8,0#u8,0#u16,0#u64,0#u64⟩]
-    relas := ⟨some_ [0#u32,1#u32],some_ [table],false⟩}
+    relas := ⟨some_ [0#u32,1#u32],some_ [table],false,some_ []⟩}
 
 private def provider (info : Std.U8) : bald_input_types.ObjectFile (σ := Toy) :=
   {ScanHeardWitness.object with

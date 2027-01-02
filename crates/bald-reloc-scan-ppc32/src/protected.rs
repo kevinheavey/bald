@@ -107,7 +107,7 @@ pub fn sites(
                 "unsupported protected PPC32 address sequence"
             );
             high_registers.insert((rela.sym(), instruction >> 21 & 31), rela.r_offset);
-            if !pair(bytes, relas, index) {
+            if !pair(bytes, &relas, index) {
                 sites.push((section, offset, global.get()));
             }
         }

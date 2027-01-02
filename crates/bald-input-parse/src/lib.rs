@@ -506,7 +506,7 @@ fn split_local_frames<'link>(obj: &ObjectFile<'link>) -> Option<&'link bald_inpu
     }
     let mut bounds = (0, 0);
     let mut rows = Vec::with_capacity(relas.len().min(data.len() / 16));
-    for r in *relas {
+    for r in relas {
         let Record(fde) = records.next()?.ok()? else { return None };
         // Check the back pointer, PC-relative start and nonzero range.
         // Exactly one row per FDE leaves no other field relocated.

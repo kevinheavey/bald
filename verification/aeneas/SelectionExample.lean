@@ -6,7 +6,7 @@ import RunForward
 open Aeneas Aeneas.Std Result bald_gc_start_stop RunForward
 namespace SelectionExample
 
-local instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+local instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
 local instance : Calls Unit := ⟨fun _ => ok (.new _),fun s _ => ok s⟩
 
 def header (name_ : Std.U32) (flags : Std.U64) : bald_elf_abi.Shdr := ⟨name_,1#u32,flags,0#u64,0#u64,0#u64,0#u32,0#u32,0#u64,0#u64⟩

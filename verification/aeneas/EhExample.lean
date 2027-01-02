@@ -46,7 +46,7 @@ def object : bald_input_types.ObjectFile (σ := Frames) := by
   case first_global => exact 2#usize
   case sections => exact few [header 0#u32 0#u64 0#u64,header 1#u32 6#u64 1#u64,header 1#u32 2#u64 48#u64]
   case data => exact frame
-  case relas => exact ⟨few [0#u32,0#u32,1#u32],few [.Full (few [rela])],false⟩
+  case relas => exact ⟨few [0#u32,0#u32,1#u32],few [.Full (few [rela])],false,Slice.new _⟩
   case e_machine => exact 62#u16
   all_goals nothing
 

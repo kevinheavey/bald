@@ -131,13 +131,13 @@ pub struct WrittenRun {
     pub slots: Vec<(usize, FdeOutputSlot)>,
 }
 enum SectionRelocations<'a> {
-    Borrowed(&'a Relocations<'a>),
+    Borrowed(Relocations<'a>),
     Sorted(Vec<Rela>),
 }
 impl SectionRelocations<'_> {
     fn view(&self) -> Relocations<'_> {
         match self {
-            Self::Borrowed(rows) => **rows,
+            Self::Borrowed(rows) => *rows,
             Self::Sorted(rows) => Relocations::Full(rows),
         }
     }

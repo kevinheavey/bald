@@ -88,7 +88,7 @@ impl<'link> FdeIndex<'link> {
     pub fn relocations<'a>(&'a self, object: &ObjectFile<'a>, section: SectionId) -> Option<Relocations<'a>> {
         match self.normalized.iter().find(|(index, _)| *index == section) {
             Some((_, records)) => Some(Relocations::Full(records)),
-            None => object.relas_for(section.index()).ok().copied(),
+            None => object.relas_for(section.index()).ok(),
         }
     }
 
@@ -224,7 +224,7 @@ fn one_cie<'link>(
     let data = obj.section_bytes(ei).ok()?;
     let relas = obj.relas_for(ei).ok()?;
     if lld
-        && let Some(run) = obj.frame_run(ei, data, relas)
+        && let Some(run) = obj.frame_run(ei, data, &relas)
         && field(arch, run.kind) == (4, 0)
     {
         if !cie_allows_folding(&data[..run.cie as usize], lld) {
@@ -240,7 +240,6 @@ fn one_cie<'link>(
         }
         return Some(FdeIndex { local: Some(run), offsets, fdes: Vec::new(), normalized: Vec::new() });
     }
-    let relas = *relas;
     let mut entries = records(data, if obj.big_endian { Endian::Big } else { Endian::Little });
     let Entry::Record(cie) = entries.next()?.ok()? else { return None };
     if cie.format() != Format::Dwarf32
@@ -316,7 +315,7 @@ pub fn fde_index<'link>(
         let relas = obj.relas_for(ei).ok()?;
         let mut owned = None;
         let relas = if relas.is_sorted_by_key(|row| row.r_offset) {
-            *relas
+            relas
         } else {
             let mut records = relas.to_vec();
             // Equal offsets may describe a sequence of relocation operations.

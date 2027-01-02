@@ -1,5 +1,10 @@
-mod decoded;
+use bald_input_relocation_rows as decoded;
+use std::mem::MaybeUninit;
+mod short;
+use bald_input_relocation_rows::short::ShortRows;
 pub mod lazy;
+#[cfg(test)]
+mod short_tests;
 use anyhow::{Context, Result};
 use bald_elf_abi::{Rela, Shdr};
 use bald_elf_types::{
@@ -9,11 +14,10 @@ use bald_elf_types::{
 use bald_error::implementation::message as msg;
 use bald_input_storage::LinkStorage;
 use bald_par::Par;
-use bald_reloc_records::Relocations;
 use bald_reloc_records::bounds::{Walked, check_allocated};
+use bald_reloc_records::{CompactRela, Relocations};
 use lazy::{LazyEncoding, LazyRelocations};
 use rayon::iter::{IndexedParallelIterator, ParallelIterator};
-use std::mem::MaybeUninit;
 type Pending<'link> = (Relocations<'link>, bool, u64);
 /// Parsed relocation tables: per-section slices, allocated/note GC capacity,
 /// and non-allocated explicit CREL/profile REL tables left encoded
@@ -24,19 +28,24 @@ pub struct Parsed<'link> {
     pub lazy: &'link [LazyRelocations<'link>],
     pub allocated_ordered: bool,
 }
-/// Each section's decoded relocations. Most sections have none (the RELA
-/// sections themselves, groups, data), so a four-byte slot per section names
-/// one of the few tables instead of every section holding a 16-byte slice.
+/// Each section has one slot. Zero means no relocation section. A positive
+/// index up to `tables.len()` names an individually stored table (one based).
+/// Short ranges begin above every such index. They address a file-wide
+/// array of decoded compact rows.
 #[derive(Clone, Copy)]
 pub struct RelaTables<'link> {
-    /// Per section: 0 for none, else one past its index in `tables`.
     slots: &'link [u32],
     tables: &'link [Relocations<'link>],
-    /// Allocated targets' tables are not proved in range yet: section GC's
-    /// precompute reads every one of them anyway and proves them there (see
-    /// [`Walked::check_deferred`]) before any scan or applier indexes by them.
+    /// Allocated targets still need the bounds check in [`Walked::check_deferred`]
+    /// when the GC precompute walks their rows.
     deferred: bool,
+    compact: &'link [CompactRela],
 }
+
+// A nonzero eight-bit row count and a 24-bit start.
+const LENGTH_SHIFT: u32 = 24;
+const FIRST_RANGE: usize = 1 << LENGTH_SHIFT;
+
 /// Cold views of one section after another, which share their slots: one table
 /// of zeros around a one, of which each view starts where its section needs it.
 #[derive(Default)]
@@ -52,16 +61,20 @@ impl<'link> OneSection<'link> {
                 slots
             });
         }
-        RelaTables { slots: &self.0[self.0.len() / 2 - section..], tables: &[Relocations::Full(&[])], deferred: false }
+        RelaTables {
+            slots: &self.0[self.0.len() / 2 - section..],
+            tables: &[Relocations::Full(&[])],
+            ..RelaTables::empty()
+        }
     }
 }
 impl<'link> RelaTables<'link> {
     pub const fn empty() -> Self {
-        Self { slots: &[], tables: &[], deferred: false }
+        Self { compact: &[], slots: &[], tables: &[], deferred: false }
     }
     /// A cold scanner probe's tables, from the caller's own storage.
     pub const fn probe(slots: &'link [u32], tables: &'link [Relocations<'link>]) -> Self {
-        Self { slots, tables, deferred: false }
+        Self { slots, tables, ..Self::empty() }
     }
     /// An arena-owned replacement for one section in a cold, temporary module view.
     /// There can be one for each section, so views share their slots as
@@ -79,7 +92,7 @@ impl<'link> RelaTables<'link> {
             let rows = arena.copy_slice(rows);
             arena.copy_slice(&[Relocations::Full(rows)])
         });
-        Self { slots: &slots[middle - section..], tables, deferred: false }
+        Self { slots: &slots[middle - section..], tables, ..Self::empty() }
     }
     /// This cold view, made with [`OneSection`], with other rows.
     pub fn with_rows(self, storage: &'link LinkStorage, rows: Relocations<'link>) -> Self {
@@ -89,10 +102,18 @@ impl<'link> RelaTables<'link> {
     pub fn replaced(self, storage: &'link LinkStorage, count: usize, section: usize, rows: &[Rela]) -> Self {
         storage.with_arena(|arena| {
             let slots = arena.slice(count, 0u32);
-            slots[..self.slots.len()].copy_from_slice(self.slots);
-            slots[section] = self.tables.len() as u32 + 1;
-            let tables = [self.tables, &[Relocations::Full(arena.copy_slice(rows))]].concat();
-            Self { slots, tables: arena.copy_slice(&tables), deferred: self.deferred }
+            // Rebuild a plain directory on the cold edit path. Repeated edits
+            // cannot grow the index space into the encodings of short ranges.
+            let mut tables = Vec::new();
+            for (i, &slot) in self.slots.iter().enumerate() {
+                if slot != 0 && i != section {
+                    tables.push(self.get(i));
+                    slots[i] = tables.len() as u32;
+                }
+            }
+            tables.push(Relocations::Full(arena.copy_slice(rows)));
+            slots[section] = tables.len() as u32;
+            Self { slots, tables: arena.copy_slice(&tables), deferred: self.deferred, ..Self::empty() }
         })
     }
     /// Whether allocated targets' tables still need [`Walked::check_deferred`].
@@ -100,12 +121,19 @@ impl<'link> RelaTables<'link> {
     pub fn deferred_checks(self) -> bool {
         self.deferred
     }
-    #[inline]
-    pub fn get(self, section: usize) -> &'link Relocations<'link> {
-        match self.slots.get(section) {
-            Some(&slot) if slot != 0 => &self.tables[slot as usize - 1],
-            _ => &Relocations::Full(&[]),
+    /// Return a view into the original storage without decoding any row.
+    #[inline(always)]
+    pub fn get(&self, section: usize) -> Relocations<'link> {
+        let slot = self.slots.get(section).copied().unwrap_or(0);
+        if slot == 0 {
+            return Relocations::Full(&[]);
         }
+        if slot as usize <= self.tables.len() {
+            return self.tables[slot as usize - 1];
+        }
+        let start = slot as usize & (FIRST_RANGE - 1);
+        let count = (slot >> LENGTH_SHIFT) as usize;
+        Relocations::Compact(&self.compact[start..start + count])
     }
 }
 /// Consumed by installation. Empty and deferred tables claim a target too.
@@ -117,7 +145,7 @@ impl VacantTarget {
     }
 }
 /// Store the table of `target` after proving that no earlier section stored
-/// one. The first `stored` tables are written, and the rest is never touched.
+/// one. Empty and deferred tables still need a directory entry.
 #[inline(always)]
 fn install<'link>(
     tables: &mut [MaybeUninit<Relocations<'link>>],
@@ -162,6 +190,8 @@ struct Found {
 }
 /// Tables that are read or checked later.
 struct Later<'link> {
+    ranges: bool,
+    short: ShortRows,
     deferred_any: bool,
     lazy: Vec<LazyRelocations<'link>>,
     /// Whether the symbols are checked already, and the size of the target.
@@ -284,6 +314,9 @@ fn read_table<'link, const LLD: bool>(
         implicit_table(inputs, table, found, later)?
     } else if shdr.sh_type == SHT_RELA {
         rela_table::<LLD>(inputs, table, found, later)?
+    } else if let Some(slot) = short::read(inputs, table, found, later) {
+        slots[vacant.0] = slot;
+        return Ok(());
     } else {
         crel_table::<LLD>(inputs, table, found, later)?
     };
@@ -541,7 +574,7 @@ fn parse_impl<'link, const LLD: bool>(
     let machine = data.get(18..20).map_or(0, |bytes| u16::from_le_bytes([bytes[0], bytes[1]]));
     let allocated_ordered = matches!(machine, bald_elf_types::EM_RISCV | bald_elf_types::EM_LOONGARCH);
     if relocation_tables == 0 {
-        let relas = RelaTables { slots, tables: &[], deferred: false };
+        let relas = RelaTables { compact: &[], slots, tables: &[], deferred: false };
         return Ok(Parsed { relas, alloc_rela_count: 0, lazy: &[], allocated_ordered });
     }
     let tables = storage.slice_uninit(relocation_tables);
@@ -559,16 +592,23 @@ fn parse_impl<'link, const LLD: bool>(
         defer: !allocated_ordered && relocation_tables >= 1024,
     };
     let mut found = Found { stored: 0, alloc_rela_count: 0, allocated_ordered };
-    let mut later = Later { deferred_any: false, lazy: Vec::new(), deferred: Vec::new(), repeated: None };
+    let mut later = Later {
+        ranges: sections.len() < FIRST_RANGE,
+        short: ShortRows::default(),
+        deferred_any: false,
+        lazy: Vec::new(),
+        deferred: Vec::new(),
+        repeated: None,
+    };
     let pass = read_headers::<LLD>(inputs, slots, tables, &mut found, &mut later);
     let Found { stored, alloc_rela_count, allocated_ordered } = found;
-    let Later { deferred_any, lazy, deferred, .. } = later;
+    let Later { short, deferred_any, lazy, deferred, .. } = later;
     check_deferred(par, name, nsyms, &deferred)?;
     pass?;
     let lazy = keep_lazy(storage, lazy);
     let written = &tables[..stored];
     // SAFETY: `install` wrote every table below `stored`.
     let tables = unsafe { written.assume_init_ref() };
-    let relas = RelaTables { slots, tables, deferred: deferred_any };
+    let relas = RelaTables { compact: short.finish(storage), slots, tables, deferred: deferred_any };
     Ok(Parsed { relas, alloc_rela_count, lazy, allocated_ordered })
 }

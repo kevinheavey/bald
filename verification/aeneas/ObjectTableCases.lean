@@ -156,7 +156,7 @@ def table (n : Std.Usize) : Relocations := .Full (Slice.from (List.replicate n.v
 /-- The first section has no table, and the others lead to theirs. -/
 def TableOf : List (Option Nat) :=
   let relas : bald_input_relocations.RelaTables :=
-    ⟨(Array.make 3#usize [0#u32,2#u32,1#u32]).to_slice,(Array.make 2#usize [table 1#usize,table 3#usize]).to_slice,false⟩
+    ⟨(Array.make 3#usize [0#u32,2#u32,1#u32]).to_slice,(Array.make 2#usize [table 1#usize,table 3#usize]).to_slice,false,Slice.new _⟩
   [0#usize,1#usize,2#usize].map fun s => (value (relas.get s)).bind fun rows => (value (bald_reloc_records.Relocations.len rows)).map (·.val)
 
 /-- The second table belongs to the third section. -/
@@ -180,7 +180,7 @@ def LinkOrder := [1#u32,2#u32].map fun link =>
     { «name» := toStr "a.o", e_machine := 62#u16, lld := false, gc_names := false, hinter := none, lazy_relas := .from [] (by simp),
       names := { sections := (Array.make 2#usize [ordered,section_ 0#u64]).to_slice, shstrtab := (Array.make 1#usize [0#u8]).to_slice,
                  lengths := (Array.make 2#usize [1#u32,1#u32]).to_slice },
-      relas := { slots := .from [] (by simp), tables := .from [] (by simp), deferred := false } } 0#usize classes (.from [] (by simp)))).map
+      relas := { slots := .from [] (by simp), tables := .from [] (by simp), deferred := false, compact := Slice.new _ } } 0#usize classes (.from [] (by simp)))).map
     fun | (.Ok _,_) => true | (.Err _,_) => false
 
 open bald_input_decompress in
@@ -241,14 +241,14 @@ def Implicit : Option (List Int) :=
   let row (kind : Std.U64) : bald_elf_abi.Rela := ⟨1#u64,kind,0#i64⟩
   let data : Slice Std.U8 := (Array.make 6#usize [0#u8,254#u8,255#u8,255#u8,255#u8,1#u8]).to_slice
   let target : bald_elf_abi.Shdr := ⟨0#u32,1#u32,0#u64,0#u64,0#u64,6#u64,0#u32,0#u32,0#u64,0#u64⟩
-  (value (bald_input_relocations.decoded.read_addends (Array.make 2#usize [row 2#u64,row 35#u64]).to_slice data (some data) 6#u64 target 62#u16)).bind
+  (value (bald_input_relocation_rows.read_addends (Array.make 2#usize [row 2#u64,row 35#u64]).to_slice data (some data) 6#u64 target 62#u16)).bind
     fun | (.Ok _,rows) => some (rows.val.map (·.r_addend.val)) | (.Err _,_) => none
 
 /-- The field ends where the section does. -/
 def FieldEnd : Option (List Int) :=
   let data : Slice Std.U8 := (Array.make 5#usize [0#u8,254#u8,255#u8,255#u8,255#u8]).to_slice
   let target : bald_elf_abi.Shdr := ⟨0#u32,1#u32,0#u64,0#u64,0#u64,5#u64,0#u32,0#u32,0#u64,0#u64⟩
-  (value (bald_input_relocations.decoded.read_addends (Array.make 1#usize [⟨1#u64,2#u64,0#i64⟩]).to_slice data (some data) 5#u64 target 62#u16)).bind
+  (value (bald_input_relocation_rows.read_addends (Array.make 1#usize [⟨1#u64,2#u64,0#i64⟩]).to_slice data (some data) 5#u64 target 62#u16)).bind
     fun | (.Ok _,rows) => some (rows.val.map (·.r_addend.val)) | (.Err _,_) => none
 
 /-- A row may lie at the end of its section. The maxima make the check look at each row. -/
@@ -304,7 +304,7 @@ def chunks (hinter : Option (Bool × (bald_elf_abi.Shdr → Slice Std.U8 → Std
   (value (classify_chunks (σ := Unit) (.mk (fun _ => .at 1 .whole .whole) (fun _ => 0) (fun _ => .alone))
     { «name» := toStr "a.o", e_machine := 62#u16, lld := false, gc_names := false, hinter, lazy_relas := .from [] (by simp),
       names := { sections, shstrtab := (Array.make 1#usize [0#u8]).to_slice, lengths := (Array.make 3#usize [1#u32,1#u32,1#u32]).to_slice },
-      relas := { slots := .from [] (by simp), tables := .from [] (by simp), deferred := false } } 2#usize classes hints)).bind
+      relas := { slots := .from [] (by simp), tables := .from [] (by simp), deferred := false, compact := Slice.new _ } } 2#usize classes hints)).bind
     fun | (.Ok sum,_,hints) => some (sum.link_order_sections.val.map (·.val),hints.val.map (·.val)) | (.Err _,_) => none
 
 def ParallelClasses := chunks none (.from [] (by simp))

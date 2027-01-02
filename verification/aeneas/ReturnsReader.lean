@@ -48,7 +48,7 @@ theorem decode_short_ {b c} (parsed : bald_elf_crel.CrelTable.parse b = ok (.Ok 
 
 omit [Calls σ] in
 theorem retained_short {b c s} (parsed : bald_elf_crel.CrelTable.parse b = ok (.Ok c)) :
-    Yields (decoded.retained (σ := σ) s c) fun r => ∀ v, r = .Ok v → size v.1 ≤ b.val.length := by
+    Yields (bald_input_relocation_rows.retained (σ := σ) s c) fun r => ∀ v, r = .Ok v → size v.1 ≤ b.val.length := by
   obtain ⟨r,run,_⟩ := retained_yields (storage := s) parsed
   refine ⟨r,run,fun v is => ?_⟩
   subst is
@@ -342,7 +342,7 @@ theorem crel_table_yields [Quiet σ] {lld} {q : Inputs (σ := σ)} (x86 : q.mach
   cases not_wide wide there test
   simp only [Bool.false_eq_true,ite_false]
   have new_ {st} : Yields (do
-      let r ← decoded.retained (σ := σ) st c
+      let r ← bald_input_relocation_rows.retained (σ := σ) st c
       core.result.Result.map (crel_table.closure_5.Insts.CoreOpsFunctionFnOnceTupleTupleRelocationsU32U64TupleRelocationsU32OptionU64 lld) r ()) (Few n) := by
     refine Yields.next (retained_short (σ := σ) (s := st) parsed) fun r _ is => ?_
     cases r with

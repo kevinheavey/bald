@@ -78,7 +78,7 @@ def object : bald_input_types.ObjectFile (σ := Toy) := by
   case sections => exact some_ [header 0#u32 0#u64 0#u64,header 1#u32 6#u64 16#u64,header 4#u32 0#u64 48#u64]
   case data => exact code
   case strtab => exact strings
-  case relas => exact ⟨some_ [0#u32,1#u32],some_ [.Full table],false⟩
+  case relas => exact ⟨some_ [0#u32,1#u32],some_ [.Full table],false,Slice.new _⟩
   all_goals nothing
 
 def names : bald_resolve_types.Resolution (σ := Toy) := by
@@ -106,7 +106,9 @@ theorem no_table (i : Std.Usize) (h : object.relas.slots.val[i.val]? = some 0#u3
   have get : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U32) object.relas.slots i = ok object.relas.slots.val[i.val]? := rfl
   unfold bald_input_relocations.RelaTables.get rows
   rw [get]
-  rcases h with h | h <;> simp only [h,bind_ok,lift,ite_eq_right other] <;> rfl
+  have pick (o : Option Std.U32) : core.option.Option.copied core.marker.CopyU32 o = ok o := rfl
+  rcases h with h | h <;>
+    simp only [h,bind_ok,lift,ite_eq_right other,pick,core.option.Option.unwrap_or,↓reduceIte] <;> rfl
 
 theorem one_table : bald_input_relocations.RelaTables.get object.relas 1#usize = ok (rows 1) := by
   have get : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U32) object.relas.slots 1#usize = ok (some 1#u32) := rfl
@@ -117,7 +119,12 @@ theorem one_table : bald_input_relocations.RelaTables.get object.relas 1#usize =
     exact ⟨rfl,rfl⟩
   unfold bald_input_relocations.RelaTables.get
   rw [get]
-  simp only [bind_ok,lift,wide,less,wraps]
+  have pick : core.option.Option.copied core.marker.CopyU32 (some 1#u32) = ok (some 1#u32) := rfl
+  have fits : (1#usize : Std.Usize) ≤ object.relas.tables.len := by
+    rw [UScalar.le_equiv,Slice.len_val]
+    exact Nat.le_refl 1
+  have nz : (1#u32 : Std.U32) ≠ 0#u32 := by decide
+  simp only [bind_ok,lift,pick,core.option.Option.unwrap_or,ite_eq_right nz,wide,ite_eq_left fits,less,wraps]
   rfl
 
 theorem section_code : bald_input_types.ObjectFile.section_bytes object 1#usize = ok (.Ok code) := by

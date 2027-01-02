@@ -219,7 +219,7 @@ fn aligned_native_rela_remains_borrowed_without_compact_conversion() {
             sections.iter().filter(|s| matches!(s.sh_type, SHT_REL | SHT_RELA | SHT_CREL)).count(),
         )
         .unwrap();
-        match *parsed.relas.get(1) {
+        match parsed.relas.get(1) {
             bald_reloc_records::Relocations::Full(actual) => {
                 assert!(std::ptr::eq(actual.as_ptr(), rows.as_ptr()))
             }

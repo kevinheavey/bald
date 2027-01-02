@@ -202,7 +202,7 @@ def Outside (size : Nat) (x : Rela) : Prop := ∀ n, width (x.r_info.val % 2^32)
 theorem word_yields {d : Slice Std.U8} {contents : Option (Slice Std.U8)} {size : Std.U64} {target : Shdr} {l : List Rela}
     {it : core.slice.iter.IterMut Rela} {back k top} (whole : ∀ c, contents = some c → c.val.length = size.val)
     (at_ : it.i = k) (cur : it.slice.val = l) (seen : Turns Moved l k back) (high : Top l k top) :
-    Yields (decoded.read_addends_loop.body (σ := σ) d contents size target 62#u16 it back top) fun y => match y with
+    Yields (bald_input_relocation_rows.read_addends_loop.body (σ := σ) d contents size target 62#u16 it back top) fun y => match y with
       | .cont (it',back',top') => it'.i = k+1 ∧ k < l.length ∧ it'.slice.val = l ∧ Turns Moved l (k+1) back' ∧ Top l (k+1) top'
       | .done (r,im) => match r with
         | .Ok m => List.Forall₂ Moved l im.slice.val ∧ Top l l.length m
@@ -210,7 +210,7 @@ theorem word_yields {d : Slice Std.U8} {contents : Option (Slice Std.U8)} {size 
   obtain ⟨sl,i⟩ := it
   dsimp only at at_ cur
   subst at_ cur
-  unfold decoded.read_addends_loop.body core.slice.iter.IteratorIterMut.next
+  unfold bald_input_relocation_rows.read_addends_loop.body core.slice.iter.IteratorIterMut.next
   by_cases lt : i < sl.val.length
   case neg =>
     simp only [show ¬i < sl.len.val from lt,_root_.dite_false]
@@ -318,8 +318,8 @@ theorem word_yields {d : Slice Std.U8} {contents : Option (Slice Std.U8)} {size 
     | Ok p =>
       known
       refine Yields.next (no_value ?_) fun r _ is => ?_
-      · show Returns (decoded.read_addends.closure.Insts.CoreOpsFunctionFnOnceTupleError.call_once () ())
-        unfold decoded.read_addends.closure.Insts.CoreOpsFunctionFnOnceTupleError.call_once
+      · show Returns (bald_input_relocation_rows.read_addends.closure.Insts.CoreOpsFunctionFnOnceTupleError.call_once () ())
+        unfold bald_input_relocation_rows.read_addends.closure.Insts.CoreOpsFunctionFnOnceTupleError.call_once
         through
       obtain ⟨e,rfl⟩ := is
       known; refused
@@ -362,13 +362,13 @@ theorem word_yields {d : Slice Std.U8} {contents : Option (Slice Std.U8)} {size 
 /-- The addends of all rows, read from contents of the given size. -/
 theorem words_yields {xs : Slice Rela} {d : Slice Std.U8} {contents : Option (Slice Std.U8)} {size : Std.U64} {target : Shdr}
     (whole : ∀ c, contents = some c → c.val.length = size.val) :
-    Yields (decoded.read_addends (σ := σ) xs d contents size target 62#u16) fun p => match p.1 with
+    Yields (bald_input_relocation_rows.read_addends (σ := σ) xs d contents size target 62#u16) fun p => match p.1 with
       | .Ok m => List.Forall₂ Moved xs.val p.2.val ∧ Top xs.val xs.val.length m
       | .Err _ => ∃ x ∈ xs.val, Outside size.val x ∨ contents = none ∧ target.sh_type.val ≠ 8 := by
-  unfold decoded.read_addends
+  unfold bald_input_relocation_rows.read_addends
   known
   dsimp only [Std.uncurry]
-  unfold decoded.read_addends_loop
+  unfold bald_input_relocation_rows.read_addends_loop
   refine Yields.next (Yields.loops (P := fun q => match q.1 with
       | .Ok m => List.Forall₂ Moved xs.val q.2.slice.val ∧ Top xs.val xs.val.length m
       | .Err _ => ∃ x ∈ xs.val, Outside size.val x ∨ contents = none ∧ target.sh_type.val ≠ 8) (fun p => p.1.slice.val = xs.val ∧ Turns Moved xs.val p.1.i p.2.1 ∧ Top xs.val p.1.i p.2.2) (fun p => xs.val.length - p.1.i) ?_ _
@@ -417,10 +417,10 @@ macro "stored " owner:ident : tactic => `(tactic| (
 /-- The parser reads the addends of a table without them, or says why it cannot. -/
 theorem addends_yields (owner : ∀ s, Returns (bald_input_storage.LinkStorage.Insts.CoreOpsDerefDerefStorageOwner.deref (σ := σ) s))
     (stream : ∀ s, Returns (bald_input_decompress.Stream.decode (σ := σ) s)) {st d} {target : Shdr} {xs : alloc.vec.Vec Rela} :
-    Yields (decoded.addends (σ := σ) st d target 62#u16 lld xs) fun r => match r with
+    Yields (bald_input_relocation_rows.addends (σ := σ) st d target 62#u16 lld xs) fun r => match r with
       | .Ok (rows,m) => ∃ l, rows = .Full l ∧ List.Forall₂ Moved xs.val l.val ∧ Top xs.val xs.val.length m
       | .Err _ => Unread d target st xs.val := by
-  unfold decoded.addends
+  unfold bald_input_relocation_rows.addends
   obtain ⟨contents,cut⟩ := slice64_returns (d := d) (a := target.sh_offset) (b := target.sh_size)
   refine Yields.step ⟨_,cut⟩ fun contents' again => ?_
   cases same (cut.symm.trans again)
@@ -450,8 +450,8 @@ theorem addends_yields (owner : ∀ s, Returns (bald_input_storage.LinkStorage.I
       cases contents with
       | none =>
         refine Yields.next (no_value ?_) fun r _ is => ?_
-        · show Returns (decoded.addends.closure.Insts.CoreOpsFunctionFnOnceTupleError.call_once () ())
-          unfold decoded.addends.closure.Insts.CoreOpsFunctionFnOnceTupleError.call_once
+        · show Returns (bald_input_relocation_rows.addends.closure.Insts.CoreOpsFunctionFnOnceTupleError.call_once () ())
+          unfold bald_input_relocation_rows.addends.closure.Insts.CoreOpsFunctionFnOnceTupleError.call_once
           through
         obtain ⟨e,rfl⟩ := is
         known

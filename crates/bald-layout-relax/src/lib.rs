@@ -501,7 +501,7 @@ fn plan(par: &bald_par::Par, layout: RelaxLayout<'_, '_>) -> anyhow::Result<Dele
             // Code ICF folded runs as another file's copy, which decides
             // its own relaxations: keep every part those copies touch.
             for &shndx in layout.icf.get(file_idx).map_or(&[][..], Vec::as_slice) {
-                agree.veto(obj.relas_for(shndx)?);
+                agree.veto(&obj.relas_for(shndx)?);
             }
             let mut out = Vec::new();
             for (section, relas) in &sections {
