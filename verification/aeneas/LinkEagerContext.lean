@@ -16,7 +16,7 @@ set_option maxHeartbeats 3800000
 abbrev Placements := Nat → Slice _root_.Slots.bald_layout_placement.Placement
 
 def placementRows (fs : Slice InputFile) (place : Placements) :=
-  Slice.from ((List.range fs.val.length).map place) (by simp)
+  Slice.from ((List.range fs.val.length).map (fun i => _root_.Slots.bald_layout_placement.Placements.pack (place i))) (by simp)
 
 def address (o : Option Destination) := (o.getD Binding.nullTarget).address
 
@@ -46,7 +46,7 @@ structure Tables (b : Slots.Base) (place : Placements) (fs : Slice InputFile)
     (r : Request) (j : Job) (l : Layout) (addr : NameAddress) (c : FileSymbolContext) : Prop where
   run : setup b place fs res ps choose r j l addr = ok c
   files : Files b.file fs c
-  placements : ∀ i, i < fs.val.length → c.layout.sections.placements.val[i]? = some (place i)
+  placements : ∀ i, i < fs.val.length → c.layout.sections.placements.val[i]? = some (_root_.Slots.bald_layout_placement.Placements.pack (place i))
   ids : c.resolution.file_globals.slice = res.file_globals.slice
   kept : c.resolution.gc_dead_globals.val = []
   globals : Bindings fs res.globals.slice c.resolution.globals.slice
@@ -70,8 +70,10 @@ theorem tables (ready : prepare r = .ok j) (host : Binding.InMemory r) (fits : F
     exact res.globals.slice.property
   refine ⟨install b place fs res gs (.from _ bound),?_,⟨rfl,?_⟩,?_,rfl,rfl,copied,?_,?_⟩
   · rw [setup,copied.run,bind_ok,read,bind_ok,asSlice,dite_eq_left bound,bind_ok]
-  · change fs.val.length ≤ (placementRows fs place).val.length
-    simp [placementRows]
+  · intro i lt
+    refine ⟨place i,?_⟩
+    change (placementRows fs place).val[i]? = _
+    simp [placementRows,lt]
   · intro i lt
     change (placementRows fs place).val[i]? = _
     simp [placementRows,lt]

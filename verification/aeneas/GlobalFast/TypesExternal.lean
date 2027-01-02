@@ -23,6 +23,7 @@ structure bald_folded_sections.FoldedSections where token : Nat
 structure bald_global_name.ShortBytes where
   bytes : Aeneas.Std.Slice Aeneas.Std.U8
   len : Aeneas.Std.U32
+structure bald_input_types.LocalFrames where token : Nat
 structure bald_input_types.GlobalId where token : Nat
 structure bald_got_types.GotTable where token : Nat
 structure bald_got_types.GotOffset where token : Nat

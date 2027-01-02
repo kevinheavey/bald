@@ -1,3 +1,4 @@
+import LinkCompactPlacement
 import LinkSlotMask
 
 /-! Read a global winner from the resolution context and compute both the
@@ -133,13 +134,12 @@ nor a missing entry in the defining file's section array implies this. -/
 theorem placement {d : InputSymbolId} {o : ObjectFile} {s : SectionId} {row : Slice Placement}
     (file : c.files.val[(index d.file).val]? = some o)
     (sect : ObjectFile.impl.sym_real_section o (index d.sym) = ok (some s))
-    (table : c.layout.sections.placements.val[(index d.file).val]? = some row) :
+    (table : c.layout.sections.placements.val[(index d.file).val]? = some (Placements.pack row)) :
     discarded_global c obj f i (.Section d) =
       ok (row.val[(index s).val]?.any fun p => decide (p.out_sec = 0#u32)) := by
   simp [index] at file table
   simp [discarded_global,FileId.impl.index,SymbolId.impl.index,Slice.index_usize,
-    file,sect,alloc.vec.Vec.index_usize,table,SectionId.impl.index,
-    core.slice.Slice.get]
+    file,sect,alloc.vec.Vec.index_usize,table,SectionId.impl.index]
   cases row.val[s.val]? <;> simp [PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget.eq,
     DROPPED,PlacementTarget.impl.DROPPED]
 

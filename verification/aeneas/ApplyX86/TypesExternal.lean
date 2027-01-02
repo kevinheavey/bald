@@ -47,6 +47,7 @@ structure bald_output_section_bits.ScriptInputPolicy where token : Nat
 structure bald_output_section_bits.BackendMetadata where token : Nat
 structure bald_output_section_bits.HostedInputs where token : Nat
 structure bald_layout_merge_types.FragMap where token : Nat
+structure bald_layout_placement.Placements where token : Nat
 structure bald_layout_placement.PlacementTarget where token : Nat
 structure bald_layout_placement.SectionDels where token : Nat
 structure rustc_hash.FxHasher where token : Nat

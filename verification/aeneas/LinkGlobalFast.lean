@@ -1,3 +1,4 @@
+import LinkCompactPlacement
 import LinkGlobalMetadata
 
 /-! For an ordinary definition, the returned st_value and the value
@@ -24,7 +25,7 @@ theorem fast {c : GlobalResolveContext} {g : Global} {id : InputSymbolId}
     (slot : obj.symbols.val[(uindex id.sym).val]? = some sym)
     (nz : sym.st_shndx.val ≠ 0) (inside : sym.st_shndx.val < 0xff00)
     (regular : (sym.st_info.val &&& 15) ≠ 10) (noTls : (sym.st_info.val &&& 15) ≠ 6)
-    (table : c.layout.sections.placements.val[(uindex id.file).val]? = some ps)
+    (table : c.layout.sections.placements.val[(uindex id.file).val]? = some (Placements.pack ps))
     (cell : ps.val[sym.st_shndx.val]? = some p) (live : 2 < p.out_sec.val)
     (placed : c.layout.sections.outsecs.val[(uindex (~~~ p.out_sec)).val]? = some os)
     (output : c.prep.sec_shndx.val[(uindex (~~~ p.out_sec)).val]? = some number)
@@ -43,7 +44,7 @@ theorem fast {c : GlobalResolveContext} {g : Global} {id : InputSymbolId}
     Slice.index_usize,uindex] at file slot table placed output fits ⊢
   simp [file,slot,bald_elf_types.SHN_UNDEF,bald_elf_types.SHN_LORESERVE,
     nz,inside,Sym.impl.sym_type,bald_elf_types.STT_GNU_IFUNC,regular,alloc.vec.Vec.index_usize,
-    table,core.slice.Slice.get,cell,PlacementTarget.impl.output_section,PlacementTarget.impl.MERGE,
+    table,cell,PlacementTarget.impl.output_section,PlacementTarget.impl.MERGE,
     live,OutputSectionId.impl.from_u32,InputSectionId.impl.from_usize_unchecked,
     FileId.impl.from_usize_unchecked,SectionId.impl.from_usize_unchecked,InputSectionId.impl.new,
     PlacementTarget.impl.output_index,placed,elf64,

@@ -33,6 +33,7 @@ structure bald_input_relocations.lazy.LazyRelocations where token : Nat
 structure bald_input_relocations.RelaTables where token : Nat
 structure bald_input_storage.LinkStorage where token : Nat
 structure bald_input_storage.ArenaAlloc where token : Nat
+structure bald_input_types.LocalFrames where token : Nat
 structure bald_input_types.ComdatGroupId where token : Nat
 structure bald_input_types.DynamicSymbolId where token : Nat
 structure bald_input_types.InputSectionId where token : Nat

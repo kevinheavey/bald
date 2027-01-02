@@ -31,10 +31,10 @@ theorem no_target (row : obj.symbols.val[index.val]? = some sym)
 theorem no_cell {s : SectionId} (row : obj.symbols.val[index.val]? = some sym)
     (nz : sym.st_shndx.val ≠ 0) (abs : sym.st_shndx.val ≠ 65521)
     (read : ObjectFile.impl.sym_real_section obj index = ok (some s))
-    (table : l.placements.val[file.val]? = some r) (missing : r.val[s.val]? = none) :
+    (table : l.placements.val[file.val]? = some (Placements.pack r)) (missing : r.val[s.val]? = none) :
     evaluate l file obj index = ok (0#u64,none,false) := by
   simp [evaluate,Locals.placed,without_place,ordinary_address,read,Slice.index_usize,row,Sym.impl.is_undef,SHN_UNDEF,nz,
-    SectionId.impl.index,table,core.slice.Slice.get,missing,core.option.Option.is_none,
+    SectionId.impl.index,table,missing,core.option.Option.is_none,
     core.option.Option.is_some_and,Sym.impl.is_abs,SHN_ABS,abs]
 
 /-- The result and flags depend on one row and the output bases.
@@ -42,19 +42,19 @@ Other files and the location of the row in the outer table may vary. -/
 def OneRow (l : LocalLayout) (r : Slice Placement) (obj : ObjectFile) (index : Std.Usize) :=
   ∃ v placed dropped,
     (∀ (ctx : LocalLayout) (pos : Std.Usize), pos.val ≤ Std.U32.rMax →
-      ctx.outsecs = l.outsecs → ctx.placements.val[pos.val]? = some r →
+      ctx.outsecs = l.outsecs → ctx.placements.val[pos.val]? = some (Placements.pack r) →
       evaluate ctx pos obj index = ok (v,placed,dropped)) ∧
     ∀ s p, placed = some (s,p) → p.out_sec ≠ MERGE_SEC
 
 theorem OneRow.atSlot (h : OneRow l r obj index) (fits : file.val ≤ Std.U32.rMax)
-    (table : l.placements.val[file.val]? = some r) : Evaluated l file obj index := by
+    (table : l.placements.val[file.val]? = some (Placements.pack r)) : Evaluated l file obj index := by
   obtain ⟨v,placed,dropped,run,plain⟩ := h
   exact ⟨v,placed,dropped,run l file fits rfl table,plain⟩
 
 theorem OneRow.same {ctx : LocalLayout} {pos : Std.Usize} (h : OneRow l r obj index)
-    (fits : file.val ≤ Std.U32.rMax) (table : l.placements.val[file.val]? = some r)
+    (fits : file.val ≤ Std.U32.rMax) (table : l.placements.val[file.val]? = some (Placements.pack r))
     (other : pos.val ≤ Std.U32.rMax) (bases : ctx.outsecs = l.outsecs)
-    (atRow : ctx.placements.val[pos.val]? = some r) :
+    (atRow : ctx.placements.val[pos.val]? = some (Placements.pack r)) :
     evaluate ctx pos obj index = evaluate l file obj index := by
   obtain ⟨_,_,_,run,_⟩ := h
   exact (run ctx pos other bases atRow).trans (run l file fits rfl table).symm
@@ -104,7 +104,7 @@ theorem oneRow (row : obj.symbols.val[index.val]? = some sym)
 theorem evaluate_all (row : obj.symbols.val[index.val]? = some sym)
     (wide : obj.elf32 = false) (fits : file.val ≤ Std.U32.rMax) (small : index.val ≤ Std.U32.rMax)
     (escape : sym.st_shndx.val = 0xffff → ∃ s, obj.shndx_ext.val[index.val]? = some s)
-    (table : l.placements.val[file.val]? = some r)
+    (table : l.placements.val[file.val]? = some (Placements.pack r))
     (safe : ∀ (i : Nat) p, r.val[i]? = some p → Ordinary l p) : Evaluated l file obj index :=
   (oneRow row wide small escape safe).atSlot fits table
 

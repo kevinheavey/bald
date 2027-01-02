@@ -405,6 +405,9 @@ slot_assignment() {
         --include bald_input_types::ObjectFile --include bald_input_types::InputSymbolId \
         --include bald_input_types::FileId --include bald_input_types::SectionId --include bald_input_types::SymbolId \
         --include bald_layout_assign_symbols::prep::GlobalPrep --include bald_layout_types::SectionLayout \
+        --include bald_layout_placement::Placements --include bald_layout_placement::Compact \
+        --include bald_layout_placement::WideOffsets --include 'bald_layout_placement::_::unpack' \
+        --include 'bald_layout_placement::_::get' --include 'bald_layout_placement::_::at' \
         --include bald_layout_placement::Placement --include bald_layout_placement::DROPPED \
         --include bald_layout_types::DynInfo --include bald_layout_types::DynamicMetadata \
         --include bald_resolve_types::TLS_REFERENCE --include bald_resolve_types::TLS_COMMON \
@@ -543,7 +546,7 @@ contribution_placement() {
     extract output_index -impl-namespace -checks -namespace OutputIndex
     # Legacy constructors and destructors move by pointer width.
     frontend --start-from 'crate::legacy::Array::offset' --include crate::legacy::Array \
-        --dest-file "$PWD/legacy_offset.llbc" -- --locked --lib --no-default-features -p bald-layout-placement
+        --dest-file "$PWD/legacy_offset.llbc" -- --locked --lib --no-default-features -p bald-layout-placement-rules
     extract legacy_offset -impl-namespace -checks -namespace LegacyOffset
 }
 
@@ -567,6 +570,9 @@ local_assignment() {
         --include bald_elf_abi::Sym --include 'bald_elf_abi::_::is_abs' --include 'bald_elf_abi::_::is_undef' \
         --include bald_elf_types::SHN_UNDEF --include bald_elf_types::SHN_LORESERVE \
         --include bald_elf_types::SHN_XINDEX --include bald_elf_abi::SHN_UNDEF --include bald_elf_abi::SHN_ABS \
+        --include bald_layout_placement::Placements --include bald_layout_placement::Compact \
+        --include bald_layout_placement::WideOffsets --include 'bald_layout_placement::_::unpack' \
+        --include 'bald_layout_placement::_::get' --include 'bald_layout_placement::_::at' \
         --include bald_layout_placement::Placement --include bald_layout_placement::DROPPED \
         --include bald_layout_placement::EH_FRAME_SEC --include bald_layout_placement::PlacementTarget \
         --include 'bald_layout_placement::_::DROPPED' --include 'bald_layout_placement::_::MERGE' \
@@ -583,7 +589,7 @@ local_assignment() {
         --include bald_elf_abi::Shdr \
         --include bald_layout_placement::InputOffset --include bald_layout_placement::RelaxedOffset \
         --include bald_layout_placement::Deletions --include 'bald_layout_placement::_::from' \
-        --include 'bald_layout_placement::_::get' --include 'bald_layout_placement::_::remap_symbol' \
+        --include 'bald_layout_placement::_::remap_symbol' \
         --include 'bald_layout_placement::_::moves_symbols' \
         --dest-file "$PWD/local_value.llbc" \
         -- --locked -p bald-layout-local-value --lib --no-default-features
@@ -621,6 +627,9 @@ global_assignment() {
         --include bald_elf_types::STT_TLS --include bald_elf_types::STT_GNU_IFUNC \
         --include bald_elf_types::STB_WEAK --include bald_elf_types::STB_GLOBAL \
         --include bald_elf_types::STB_GNU_UNIQUE --include bald_elf_types::plain_binding \
+        --include bald_layout_placement::Placements --include bald_layout_placement::Compact \
+        --include bald_layout_placement::WideOffsets --include 'bald_layout_placement::_::unpack' \
+        --include 'bald_layout_placement::_::get' --include 'bald_layout_placement::_::at' \
         --include bald_layout_placement::Placement --include bald_layout_placement::PlacementTarget \
         --include 'bald_layout_placement::_::output_section' --include 'bald_layout_placement::_::output_index' \
         --include bald_layout_placement::symbol_section \
@@ -674,7 +683,7 @@ target_extract() (
         LocalValue/{TypesExternal,Types,FunsExternal,Funs}
         GlobalFast/{TypesExternal,Types,FunsExternal,Funs}
         Contribution OutputIndex LegacyOffset SourceId CommonPack ComdatMask LinkComdatMask
-        LinkLocalLookup LinkLocalAbsolute LinkLocalCases LinkGlobalMetadata LinkGlobalFast
+        LinkCompactPlacement LinkLocalLookup LinkLocalAbsolute LinkLocalCases LinkGlobalMetadata LinkGlobalFast
         LinkSlotLookup LinkSlotMask LinkSlotRefines LinkSlotDeferred LinkSlotWrites LinkSlotIter LinkSlotLoop
         MarkHot MarkMask KeyNumbers LinkKeyRank LinkKeyLookup LinkKeyRebase LinkKeyChoice LinkKeyAccept
         KeyBitmap LinkKeyByte LinkKeyWord LinkKeyCount LinkKeyNumbering LinkKeyTable LinkKeyRange

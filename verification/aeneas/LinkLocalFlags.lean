@@ -72,7 +72,7 @@ theorem visit (wide : Bool) (row : obj.symbols.val[index.val]? = some sym)
       obtain ⟨s,p⟩ := pair
       simp [eager.visit,ev,SymbolValue.impl.resolved,Slice.index_usize,row,
         Sym.impl.sym_type,Sym.impl.is_undef,core.option.Option.map,target,
-        eager.visit.closure.Insts.CoreOpsFunctionFnOnceTuplePairSectionIdShared5PlacementPlacementTarget.call_once]
+        eager.visit.closure.Insts.CoreOpsFunctionFnOnceTuplePairSectionIdPlacementPlacementTarget.call_once]
         at assigned ⊢
       rw [assigned,bind_ok]
   · simp only [Locals.value,ev,bind_ok]

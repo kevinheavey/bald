@@ -12,6 +12,7 @@ structure bald_input_origin.Origin where token : Nat
 structure bald_input_relocations.lazy.LazyRelocations where token : Nat
 structure bald_input_relocations.RelaTables where token : Nat
 structure bald_input_storage.LinkStorage where token : Nat
+structure bald_input_types.LocalFrames where token : Nat
 structure bald_input_types.SectionId where token : Nat
 structure bald_input_types.ComdatGroupId where token : Nat
 structure bald_input_types.SectionNameLength where token : Nat

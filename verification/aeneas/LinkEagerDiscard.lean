@@ -18,7 +18,7 @@ theorem Directory.checked (h : Directory r j c)
     (num : (files j)[pos.val]? = some idx) (archive : r.members = .ok ms)
     (member : (r.regular ++ ms)[idx]? = some bytes) (read : readInfoAs 8 1 bytes = .ok f)
     (inside : i < f.sections.size) :
-    ∃ ps, c.layout.sections.placements.val[(Slots.index pos).val]? = some ps ∧
+    ∃ ps, c.layout.sections.placements.val[(Slots.index pos).val]? = some (_root_.Slots.bald_layout_placement.Placements.pack ps) ∧
       (ps.val[(Slots.index (scalar i)).val]?.any fun p => decide (p.out_sec = 0#u32)) =
         !(retained j idx i) := by
   obtain ⟨ps,slot,_,entries⟩ := h.entry _ _ _ _ _ num archive member read

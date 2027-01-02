@@ -1,3 +1,4 @@
+import LinkCompactPlacement
 import LocalValue.Funs
 
 /-! Local symbols in an ordinary ELF64 input without IFUNCs or relaxation.
@@ -64,7 +65,7 @@ theorem absoluteAddress (os : Slice OutputSection) (cell : Option (SectionId × 
 theorem evaluatedAt {sec : SectionId} (row : obj.symbols.val[index.val]? = some sym)
     (nonzero : sym.st_shndx.val ≠ 0) (notAbs : sym.st_shndx.val ≠ 65521)
     (read : ObjectFile.impl.sym_real_section obj index = ok (some sec))
-    (wide : obj.elf32 = false) (table : l.placements.val[file.val]? = some r)
+    (wide : obj.elf32 = false) (table : l.placements.val[file.val]? = some (Placements.pack r))
     (cell : r.val[sec.val]? = some p)
     (live : 2 < p.out_sec.val)
     (placed : l.outsecs.val[(~~~ p.out_sec).val]? = some out) :
@@ -72,12 +73,12 @@ theorem evaluatedAt {sec : SectionId} (row : obj.symbols.val[index.val]? = some 
         (core.num.U64.wrapping_add out.addr p.offset) sym.st_value,some (sec,p),false) := by
   simp [evaluate, Locals.placed, wrapped, read, Slice.index_usize, row, table,
     Sym.impl.is_undef, SHN_UNDEF, nonzero, Sym.impl.is_abs, SHN_ABS, notAbs,
-    SectionId.impl.index, core.slice.Slice.get, cell, liveAddress _ _ live placed, wide]
+    SectionId.impl.index, cell, liveAddress _ _ live placed, wide]
 
 theorem assignedAt {sec : SectionId} (row : obj.symbols.val[index.val]? = some sym)
     (nonzero : sym.st_shndx.val ≠ 0) (notAbs : sym.st_shndx.val ≠ 65521)
     (read : ObjectFile.impl.sym_real_section obj index = ok (some sec))
-    (wide : obj.elf32 = false) (table : l.placements.val[file.val]? = some r)
+    (wide : obj.elf32 = false) (table : l.placements.val[file.val]? = some (Placements.pack r))
     (cell : r.val[sec.val]? = some p)
     (live : 2 < p.out_sec.val)
     (placed : l.outsecs.val[(~~~ p.out_sec).val]? = some out) :
@@ -88,7 +89,7 @@ theorem assignedAt {sec : SectionId} (row : obj.symbols.val[index.val]? = some s
 
 theorem assigned (row : obj.symbols.val[index.val]? = some sym)
     (nonzero : sym.st_shndx.val ≠ 0) (ordinary : sym.st_shndx.val < 0xff00)
-    (wide : obj.elf32 = false) (table : l.placements.val[file.val]? = some r)
+    (wide : obj.elf32 = false) (table : l.placements.val[file.val]? = some (Placements.pack r))
     (cell : r.val[sym.st_shndx.val]? = some p)
     (live : 2 < p.out_sec.val)
     (placed : l.outsecs.val[(~~~ p.out_sec).val]? = some out) :
@@ -106,7 +107,7 @@ theorem missingFile (row : obj.symbols.val[index.val]? = some sym)
 
 theorem droppedAt {sec : SectionId} (row : obj.symbols.val[index.val]? = some sym)
     (read : ObjectFile.impl.sym_real_section obj index = ok (some sec))
-    (table : l.placements.val[file.val]? = some r)
+    (table : l.placements.val[file.val]? = some (Placements.pack r))
     (cell : r.val[sec.val]? = some p) (dropped : p.out_sec = DROPPED) :
     evaluate l file obj index = ok (0#u64,some (sec,p),true) := by
   have none_ (b : Bool) : ordinary_address l.outsecs (some (sec,p)) b sym.st_value = ok none := by
@@ -114,16 +115,16 @@ theorem droppedAt {sec : SectionId} (row : obj.symbols.val[index.val]? = some sy
     · exact specialAddress _ _ _ (by rw [dropped,DROPPED,PlacementTarget.impl.DROPPED]; decide)
     · rfl
   simp [evaluate, Locals.placed, none_, frame_label, without_place, read, Slice.index_usize, row, table,
-    Sym.impl.is_undef, SHN_UNDEF, Sym.impl.is_abs, SectionId.impl.index, core.slice.Slice.get,
+    Sym.impl.is_undef, SHN_UNDEF, Sym.impl.is_abs, SectionId.impl.index,
     cell, core.option.Option.is_some_and, core.option.Option.is_none, core.option.Option.unwrap_or, lift,
     core.cmp.PartialEq.ne.trait_default, core.cmp.PartialEq.ne.default,
-    without_place.closure.Insts.CoreOpsFunctionFnOnceTuplePairSectionIdShared1PlacementBool.call_once,
+    without_place.closure.Insts.CoreOpsFunctionFnOnceTuplePairSectionIdPlacementBool.call_once,
     PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget.eq, dropped, DROPPED,
     PlacementTarget.impl.DROPPED, EH_FRAME_SEC, PlacementTarget.impl.EH_FRAME]
 
 theorem discarded (row : obj.symbols.val[index.val]? = some sym)
     (nonzero : sym.st_shndx.val ≠ 0) (ordinary : sym.st_shndx.val < 0xff00)
-    (table : l.placements.val[file.val]? = some r)
+    (table : l.placements.val[file.val]? = some (Placements.pack r))
     (cell : r.val[sym.st_shndx.val]? = some p) (dropped : p.out_sec = DROPPED) :
     value l file obj index = ok 0#u64 := by
   have pos : (UScalar.cast .U32 sym.st_shndx).val = sym.st_shndx.val := U16.cast_U32_val_eq _

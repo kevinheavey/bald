@@ -27,7 +27,8 @@ def fileTable (seed : ObjectFile) (fs : Slice InputFile) : Slice ObjectFile :=
 
 structure Files (seed : ObjectFile) (fs : Slice InputFile) (c : FileSymbolContext) : Prop where
   objects : c.files = fileTable seed fs
-  placements : fs.val.length ≤ c.layout.sections.placements.val.length
+  placements : ∀ i, i < fs.val.length →
+    ∃ row, c.layout.sections.placements.val[i]? = some (_root_.Slots.bald_layout_placement.Placements.pack row)
 
 variable {seed : ObjectFile} {fs : Slice InputFile} {c : FileSymbolContext} {obj : InputFile}
     {id : Direct.bald_input_types.InputSymbolId} {z : Std.U64} {n : Nat}
@@ -45,7 +46,7 @@ theorem Files.definition (h : Files seed fs c) (atFile : fs.val[id.file.val]? = 
     simp only [Slots.index,Keys.wide]
     exact ⟨_,field⟩
   · rw [Keys.wide]
-    exact (List.getElem?_eq_some_iff.mp atFile).choose.trans_le h.placements
+    exact h.placements _ (List.getElem?_eq_some_iff.mp atFile).choose
 
 variable {idx : Nat} {b : ByteArray} {f : FileInfo} {o : LinkResolve.Object}
     {base : InputFile} {pos : Std.U32}
@@ -77,6 +78,6 @@ theorem Files.use (h : Files seed fs c)
   have here : obj.symbols.val[u.val]? = some (symbol s) := by simp [obj,file,atSym]
   refine ⟨⟨⟨_,here,field⟩,?_⟩,_,here,ordinary,tls⟩
   rw [Keys.wide]
-  exact (List.getElem?_eq_some_iff.mp atFile).choose.trans_le h.placements
+  exact h.placements _ (List.getElem?_eq_some_iff.mp atFile).choose
 
 end LinkReference.Eager

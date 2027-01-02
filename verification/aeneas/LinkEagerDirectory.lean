@@ -39,7 +39,7 @@ structure Projected (j : Job) (idx i : Nat) (p : Cell) : Prop where
 structure Directory (r : Request) (j : Job) (c : FileSymbolContext) : Prop where
   entry : ∀ (pos idx : Nat) bytes f ms, (files j)[pos]? = some idx → r.members = .ok ms →
     (r.regular ++ ms)[idx]? = some bytes → readInfoAs 8 1 bytes = .ok f →
-    ∃ row, c.layout.sections.placements.val[pos]? = some row ∧ row.val.length = f.sections.size ∧
+    ∃ row, c.layout.sections.placements.val[pos]? = some (_root_.Slots.bald_layout_placement.Placements.pack row) ∧ row.val.length = f.sections.size ∧
       ∀ i, i < f.sections.size → ∃ p, row.val[i]? = some p ∧ Projected j idx i p
 
 variable {r : Request} {j : Job} {out : ByteArray} {fs : Slice InputFile} {seed : InputFile}

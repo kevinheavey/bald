@@ -18,7 +18,7 @@ def symbol (s : Binding.Sym) : bald_elf_abi.Sym :=
 /-- Only the section placement is shared with the reference layout.
 Neither the address of the symbol nor a precomputed local value is given. -/
 def Placed (ctx : LocalLayout) (file : Std.Usize) (sec base : Nat) : Prop :=
-  ∃ r p out, ctx.placements.val[file.val]? = some r ∧ r.val[sec]? = some p ∧
+  ∃ r p out, ctx.placements.val[file.val]? = some (Locals.bald_layout_placement.Placements.pack r) ∧ r.val[sec]? = some p ∧
     2 < p.out_sec.val ∧ ctx.outsecs.val[(~~~ p.out_sec).val]? = some out ∧
     out.addr.val + p.offset.val = base
 

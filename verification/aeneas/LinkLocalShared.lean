@@ -20,7 +20,7 @@ theorem shared_visits (ready : prepare r = .ok j) (image : Implements j (layout 
     (decl : Declarations idx bytes f o)
     (same : SameRows s (collect choose j (layout j) g idx bytes f)) (shape : Slots.Shape s)
     (table : (directory c).val[(Slots.index (fileId j idx)).val]? =
-      some (tabulate f (fileCell j (layout j) idx))) (wide : Bool) :
+      some (Locals.bald_layout_placement.Placements.pack (tabulate f (fileCell j (layout j) idx)))) (wide : Bool) :
     (input j (layout j) idx bytes f).SameVisits (shared c j idx bytes f) wide s := by
   intro i before
   have inside := before.trans_le shape.boundary

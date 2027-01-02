@@ -35,6 +35,16 @@ private def output (b : Base) (o : Locals.bald_layout_merge_types.OutputSection)
 private def mapSlice {α β} (f : α → β) (s : Slice α) : Slice β :=
   .from (s.val.map f) (by simp)
 
+private def packed (rows : Locals.bald_layout_placement.Placements) : Globals.bald_layout_placement.Placements :=
+  ⟨mapSlice (fun p => ⟨p.out_sec,p.low⟩) rows.slots,rows.wide⟩
+
+private theorem packed_rows (rows : Slice Locals.bald_layout_placement.Placement) :
+    packed (Locals.bald_layout_placement.Placements.pack rows) =
+      Globals.bald_layout_placement.Placements.pack (mapSlice piece rows) := by
+  simp only [packed, Locals.bald_layout_placement.Placements.pack, Globals.bald_layout_placement.Placements.pack,
+    LinkReference.CompactPlacement.wide, mapSlice, Slice.from_val, List.map_map, List.any_map]
+  rfl
+
 private def file (b : Base) (x : Winning.Row) : ObjectFile :=
   let input := LocalValue.source x.bytes x.obj
   { b.file with elf32 := false, shndx_ext := input.shndx_ext, symbols := mapSlice sym input.symbols }
@@ -45,7 +55,7 @@ def context (map : Native.SectionMap) (b : Base) (l : Layout) (x : Winning.Row) 
   let layout := LocalValue.layoutFor map l x.file x.obj
   let labels := List.range layout.outsecs.val.length
   let parts := { b.context.layout.sections with
-    placements := ⟨mapSlice (mapSlice piece) layout.placements⟩
+    placements := ⟨mapSlice packed layout.placements⟩
     outsecs := ⟨mapSlice (output b) layout.outsecs⟩ }
   { b.context with
     files := one (file b x)
@@ -87,8 +97,9 @@ theorem fastPathAt (b : Base) (index : Std.Usize) (old : Std.U64)
   have kind : entry.st_info.val &&& 15 ≤ 3 := by
     have eq : s.info.val &&& 15 = s.info.val % 16 := Nat.and_two_pow_sub_one_eq_mod _ 4
     exact eq.le.trans h.kind
-  have tableAt : c.layout.sections.placements.val[(uindex id.file).val]? = some (mapSlice piece ps) := by
-    change (LocalValue.layoutFor map l x.file x.obj).placements.val[0]? = some ps at table
+  have tableAt : c.layout.sections.placements.val[(uindex id.file).val]? = some (Globals.bald_layout_placement.Placements.pack (mapSlice piece ps)) := by
+    change (LocalValue.layoutFor map l x.file x.obj).placements.val[0]? = some (Locals.bald_layout_placement.Placements.pack ps) at table
+    rw [← packed_rows]
     simp [c,context,Vec.val,mapSlice,id,uindex,table]
   have cellAt : (mapSlice piece ps).val[entry.st_shndx.val]? = some (piece p) := by
     simp [mapSlice,sect,cell]

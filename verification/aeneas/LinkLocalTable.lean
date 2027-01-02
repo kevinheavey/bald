@@ -53,7 +53,7 @@ private def sections (t : Native.SectionMap) : Slice OutputSection :=
 
 def layoutFor (t : Native.SectionMap) (l : Layout) (idx : Nat) (f : FileInfo) : LocalLayout :=
   { empty.layout with
-    placements := ⟨1,.cons (tabulate f (placement t l idx)) .nil,by scalar_tac⟩
+    placements := ⟨1,.cons (Locals.bald_layout_placement.Placements.pack (tabulate f (placement t l idx))) .nil,by scalar_tac⟩
     outsecs := sections t }
 
 variable {idx i : Nat} {f : FileInfo} {b : ByteArray} {l : Layout}

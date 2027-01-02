@@ -18,9 +18,19 @@ abbrev Row := Slice Locals.bald_layout_placement.Placement
 def convert (ps : Slice Eager.Cell) : Row :=
   .from (ps.val.map localCell) (by simp)
 
-def directory (c : FileSymbolContext) : Slice Row :=
+private def packed (ps : _root_.Slots.bald_layout_placement.Placements) : Locals.bald_layout_placement.Placements :=
+  ⟨.from (ps.slots.val.map fun p => ⟨p.out_sec,p.low⟩) (by simp),ps.wide⟩
+
+private theorem packed_rows (ps : Slice Eager.Cell) :
+    packed (_root_.Slots.bald_layout_placement.Placements.pack ps) =
+      Locals.bald_layout_placement.Placements.pack (convert ps) := by
+  simp only [packed, _root_.Slots.bald_layout_placement.Placements.pack, Locals.bald_layout_placement.Placements.pack,
+    LinkReference.CompactPlacement.wide, convert, Slice.from_val, List.map_map, List.any_map]
+  rfl
+
+def directory (c : FileSymbolContext) : Slice Locals.bald_layout_placement.Placements :=
   let ps := c.layout.sections.placements.slice
-  .from (ps.val.map convert) (by simp)
+  .from (ps.val.map packed) (by simp)
 
 def shared (c : FileSymbolContext) (j : Job) (idx : Nat) (bytes : ByteArray) (f : FileInfo) : Input :=
   let t := { fileLayout j (layout j) idx f with placements := directory c }
@@ -40,13 +50,13 @@ theorem in_directory (h : Tables b (forFiles j fs) fs res ps choose r j (layout 
     (pos : (files j)[(fileId j idx).val]? = some idx)
     (obj : fs.val[(fileId j idx).val]? = some (projectFile seed bytes f)) :
     (directory c).val[(Slots.index (fileId j idx)).val]? =
-      some (tabulate f (fileCell j (layout j) idx)) := by
+      some (Locals.bald_layout_placement.Placements.pack (tabulate f (fileCell j (layout j) idx))) := by
   have hit := h.placements _ (List.getElem?_eq_some_iff.mp obj).choose
   rw [forFiles] at hit
   simp only [pos,obj] at hit
   simp only [directory,Slice.from_val,List.getElem?_map]
-  change c.layout.sections.placements.val[(Slots.index (fileId j idx)).val]?.map convert = _
-  simp [Slots.index,hit,project]
+  change c.layout.sections.placements.val[(Slots.index (fileId j idx)).val]?.map packed = _
+  simp [Slots.index,hit,packed_rows,project]
 
 theorem same_slot (c : FileSymbolContext) (j : Job) (idx : Nat) (bytes : ByteArray) (f : FileInfo) :
     (shared c j idx bytes f).pos.val = (fileId j idx).val ∧

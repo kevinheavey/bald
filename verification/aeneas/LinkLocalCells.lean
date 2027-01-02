@@ -19,7 +19,7 @@ def fileCell (j : Job) (l : Layout) (idx i : Nat) : Locals.bald_layout_placement
 
 def fileLayout (j : Job) (l : Layout) (idx : Nat) (f : FileInfo) : LocalLayout :=
   { layoutFor (Native.mapFor j l) l idx f with
-    placements := ⟨1,.cons (tabulate f (fileCell j l idx)) .nil,by scalar_tac⟩ }
+    placements := ⟨1,.cons (Locals.bald_layout_placement.Placements.pack (tabulate f (fileCell j l idx))) .nil,by scalar_tac⟩ }
 
 variable {r : Request} {j : Job} {l : Layout} {out : ByteArray}
     {idx i : Nat} {f : FileInfo}

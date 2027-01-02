@@ -29,10 +29,6 @@ def bald_layout_placement.InputOffset.Insts.CoreConvertFromU64.from
     (_ : Std.U64) :
     Result bald_layout_placement.InputOffset := fail .panic
 
-def bald_layout_placement.RelaxedOffset.impl.get
-    (_ : bald_layout_placement.RelaxedOffset) :
-    Result Std.U64 := fail .panic
-
 def bald_layout_placement.Deletions.impl.remap_size
     (_ : bald_layout_placement.Deletions) (_ : bald_input_types.InputSectionId) (_ : Std.U64) (_ : Std.U64) :
     Result Std.U64 := fail .panic

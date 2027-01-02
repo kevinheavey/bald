@@ -29,10 +29,10 @@ def fast (v : View) : Aeneas.Control.Test → Bool
   | _ => false
 
 def general (v : View) : Aeneas.Control.Test → Bool
-  | .value "move _29" => v.target == some 0
-  | .variant "_34" => v.target == some 1
-  | .variant "_48" | .variant "_86" => true
-  | .value "move _80" => v.emit
+  | .value "move _30" => v.target == some 0
+  | .variant "_35" => v.target == some 1
+  | .variant "_49" | .variant "_87" => true
+  | .value "move _81" => v.emit
   | _ => false
 
 def tests (v : View) : Tests := { kind := .section, answer := v.general }
@@ -78,14 +78,14 @@ private theorem typed {v : View} (h : v.type ≤ 3) :
 
 private theorem selected {v : View} (h : v.ordinary ∨ v.absolute) :
     Section.effect v.tests = ⟨.ok,.section⟩ := by
-  have dropped : v.tests.bit "_29" = false := by
+  have dropped : v.tests.bit "_30" = false := by
     change (v.target == some 0) = false
     rcases h with ⟨_,_,_,p,hit,live⟩ | ⟨_,_,hit⟩ <;> simp [hit]; omega
-  have frame : v.tests.variant "_34" = false := by
+  have frame : v.tests.variant "_35" = false := by
     change (v.target == some 1) = false
     rcases h with ⟨_,_,_,p,hit,live⟩ | ⟨_,_,hit⟩ <;> simp [hit]; omega
-  have computed : v.tests.variant "_48" = true := rfl
-  have built : v.tests.variant "_86" = true := rfl
+  have computed : v.tests.variant "_49" = true := rfl
+  have built : v.tests.variant "_87" = true := rfl
   simp [Section.effect,dropped,frame,Section.via,computed,Section.status,built]
 
 theorem resolves {v : View} (mode : GlobalValue.Mode) (h : v.ordinary ∨ v.absolute) :

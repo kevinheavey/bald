@@ -17,7 +17,7 @@ variable {c : FileSymbolContext} {obj : ObjectFile} {f i : Std.Usize}
 structure Inspect (c : FileSymbolContext) (obj : ObjectFile) (f i : Std.Usize) : Prop where
   row : ∃ sym, obj.symbols.val[i.val]? = some sym ∧
     ∃ sec, Binding.SectionField obj.shndx_ext i.val sym.st_shndx.val sec
-  file : f.val < c.layout.sections.placements.val.length
+  file : ∃ row, c.layout.sections.placements.val[f.val]? = some (Placements.pack row)
 
 /-- The reference keeps the absolute and COMMON tags above all
 physical section numbers. A 32-bit index equal to any of these tags
@@ -67,16 +67,16 @@ theorem Inspect.winner (a : Inspect c obj (index d.file) (index d.sym))
   cases result
   · simp [index] at found read
     simp [discarded_global,FileId.impl.index,SymbolId.impl.index,Slice.index_usize,found,read]
-  · exact ⟨_,placement found read (List.getElem?_eq_getElem a.file)⟩
+  · exact ⟨_,placement found read a.file.choose_spec⟩
 
 /-- A missing global has no defining file to inspect. Rust checks
 the referring symbol and its own placement row. -/
 theorem weak_placement {sec : SectionId} {row : Slice Placement}
     (read : ObjectFile.impl.sym_real_section obj i = ok (some sec))
-    (table : c.layout.sections.placements.val[f.val]? = some row) :
+    (table : c.layout.sections.placements.val[f.val]? = some (Placements.pack row)) :
     discarded_global c obj f i .WeakUndef =
       ok (row.val[(index sec).val]?.any fun p => decide (p.out_sec = 0#u32)) := by
-  simp [discarded_global,read,alloc.vec.Vec.index_usize,table,SectionId.impl.index,core.slice.Slice.get]
+  simp [discarded_global,read,alloc.vec.Vec.index_usize,table,SectionId.impl.index]
   cases row.val[sec.val]? <;> simp [PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget.eq,
     DROPPED,PlacementTarget.impl.DROPPED]
 
@@ -87,6 +87,6 @@ theorem Inspect.weak (a : Inspect c obj f i) :
   generalize sectionId idx = result at read
   cases result
   · simp [discarded_global,read]
-  · exact ⟨_,weak_placement read (List.getElem?_eq_getElem a.file)⟩
+  · exact ⟨_,weak_placement read a.file.choose_spec⟩
 
 end LinkReference.Slots
