@@ -944,7 +944,7 @@ shows. It has a copy of the conditions, so change both together:
 - **Links with two empty sections of one name at the same offset are left out**, for example two objects that each have an empty `.data`. Most objects of an assembler have one, so this is most ordinary links.
   `BinDelivers.Kept.once` asks that all stored inputs are different parts, but `StoreInput.Place` doesn't say which file an input is from, so the two are equal. `ArrangeWitness` has no such pair.
   The branch `claude/stream-147-source` repairs it: `StoreInput.Item` gets the file and the section (`source`), and `EmptyTwins` is an example. The entries `layout-bin-serial` and `layout-note-groups` are proved
-  there in both overflow modes. Their mutants haven't run with it. The branch `claude/stream-133-source` adds the field's values in `DriverClassifiedFeeds`, `DriverNoInterpreterPair` and `DriverPcHostsFiles`, and
+  there in both overflow modes. Their mutants haven't run with it. The branch `claude/stream-133-source` adds the field's values in `DriverNoInterpreterPair` and `DriverPcHostsFiles` (and in `DriverClassifiedFeeds`, which is gone from main), and
   entries of the `driver` catalog for the `Driver*` modules that build on `StoreInput`. Left to do: prove these entries. The first run stopped because `DriverPcCombine` imports `DriverPcCombineMir`, which only
   a script that no job runs makes.
 - Merged sections and the note for a build ID go to the output section where GNU ld puts them (`others`, `near`, `added`). A section of the binners gets
@@ -1983,7 +1983,7 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverInputScheduler](../verification/DriverInputScheduler.lean) proves coverage from indexed dispatch and a panic-free join. [Drain](../verification/DriverInputSchedulerDrain.lean) accounts for first writes, worker errors and missing slots. [The iterator adapter](../verification/aeneas/DriverInputSchedulerMap.lean) uses ParModel and assumes the worker projection. Rust synchronization remains outside the model.
 
-[DriverDrainExtract](../verification/aeneas/DriverDrainExtract.lean) checks preservation of strict shard errors at the collection boundary. [DriverMergeErrorExtract](../verification/aeneas/DriverMergeErrorExtract.lean) checks the ordered merge and strict refusal. Both use focused MIR projections and require a correspondence for the concrete shard and caller. [DriverSettleExtract](../verification/aeneas/DriverSettleExtract.lean) checks the oversized output branch and map arguments under explicit metadata and replacement contracts. These projections cover normal returns.
+[DriverMergeErrorExtract](../verification/aeneas/DriverMergeErrorExtract.lean) checks the ordered merge and strict refusal. Both use focused MIR projections and require a correspondence for the concrete shard and caller. [DriverSettleExtract](../verification/aeneas/DriverSettleExtract.lean) checks the oversized output branch and map arguments under explicit metadata and replacement contracts. These projections cover normal returns.
 
 [IncrementalElfCoverage](../verification/aeneas/IncrementalElfCoverage.lean) traces moved file occurrences and archive owners through the ordered replacement passes. [The cases](../verification/aeneas/IncrementalElfCoverageCases.lean) cover duplicate paths and owner changes. The callback, aligned masks and ordered execution remain assumptions.
 
@@ -2011,17 +2011,17 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverProductionRetry](../verification/aeneas/DriverProductionRetry.lean) derives first-round termination for an ordinary scriptless static GNU PC32 route under the scan, GOT and absent RELR conditions. The joined result uses low allocated sections and no unwind header. The caller projections and returned address remain assumptions.
 
-[DriverEagerOrigin](../verification/aeneas/DriverEagerOrigin.lean) checks the archive-length and rank setters. [The direct bridge](../verification/aeneas/DriverEagerOriginDirect.lean) relates a fresh eager parser result to a zero archive length and the indexed rank, preserving the native bit and extraction order. The MIR projection checks both arithmetic modes. Successful parser, key and storage conditions remain premises.
+[DriverEagerOrigin](../verification/aeneas/DriverEagerOrigin.lean) checks the archive-length and rank setters. The MIR projection checks both arithmetic modes. Successful parser, key and storage conditions remain premises.
 
 [DriverMapExtract](../verification/aeneas/DriverMapExtract.lean) checks fresh map offsets, preparation and the branch to mapping. [DriverMapReturn](../verification/aeneas/DriverMapReturn.lean) follows normal returns for unprepared, unsplit, non-streaming Linux output of 1–65535 bytes. The proof assumes stable exclusive mapping of the newly extended empty file, successful metadata allocation and the stated library and threshold contracts.
 
-[DriverPrepareLoaded](../verification/DriverPrepareLoaded.lean) follows direct objects through the production cutoff and the prepare_loaded call. [DriverEagerPopulation](../verification/DriverEagerPopulation.lean) preserves file order and indices under the aligned eager selector and report contracts. [DriverIndexedBodies](../verification/aeneas/DriverIndexedBodies.lean) derives the eager keep loop and sequential collection through the returned index vectors. The projections assume normal completion of library calls and exclude lazy resolution and parallel collection.
+[DriverEagerPopulation](../verification/DriverEagerPopulation.lean) preserves file order and indices under the aligned eager selector and report contracts. [DriverIndexedBodies](../verification/aeneas/DriverIndexedBodies.lean) derives the eager keep loop and sequential collection through the returned index vectors. The projections assume normal completion of library calls and exclude lazy resolution and parallel collection.
 
 [IncrementalElfWritten](../verification/aeneas/IncrementalElfWrittenStep.lean) joins the plain-section puts and forwarding jump to one published logical queue and the retained PC32 observations. [The live case](../verification/aeneas/IncrementalElfWrittenCases.lean) covers two callers and a moved body. It requires the saved revision, layout, manifest, room and delivery projections. Physical persistence remains open. No CI job compiles the `IncrementalElfWritten` modules ([list](../verification/aeneas/unchecked.txt)). They last held on 2026-12-30.
 
 [DriverClashesBridge](../verification/aeneas/DriverClashesBridgeJoint.lean) connects the GNU symbol walk and duplicate reporter when they see matching inputs. The joint sample checks the duplicate diagnostic and both file positions. [DriverDiagClosed](../verification/aeneas/DriverDiagClosed.lean) derives empty candidates and serial diagnostic success from the reached GNU job and strong providers, with separate bounds and reader contracts. Slot assignment and the subsequent scan remain open.
 
-[DriverLoadedObjects](../verification/aeneas/DriverLoadedObjectsIntake.lean) joins the direct eager selector to both translated materializers, preserving occurrence indices through the IR overwrite. It requires consistent flags, the ordinary report contracts and the supplied run and expansion equations. [DriverFinishBridge](../verification/aeneas/DriverFinishBridgeBind.lean) fills the strict GNU bind continuation from projected shard errors given the payload permutation and preflight trace. [DriverDrainBridge](../verification/aeneas/DriverDrainBridge.lean) derives ordered publication from reached shard walks under strict settings. The walk arguments and reporter projection are still premises.
+[DriverLoadedObjects](../verification/aeneas/DriverLoadedObjectsIntake.lean) joins the direct eager selector to both translated materializers, preserving occurrence indices through the IR overwrite. It requires consistent flags, the ordinary report contracts and the supplied run and expansion equations. [DriverFinishBridge](../verification/aeneas/DriverFinishBridgeBind.lean) fills the strict GNU bind continuation from projected shard errors given the payload permutation and preflight trace.
 
 [DriverProductionDeferred](../verification/aeneas/DriverProductionDeferred.lean) follows a deferred TLS resolver through global slots to PC32 refusal in the x86 section writer. [LinkSlotSingle](../verification/aeneas/LinkSlotSingle.lean) derives wrapping suffix counts from the successful checked counts for both small-file shapes.
 
@@ -2031,21 +2031,19 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverBindOrigins](../verification/aeneas/DriverBindOrigins.lean) derives shared binding and strong rows from the stamped GNU inputs and reached walk. [DriverBindNumbering](../verification/aeneas/DriverBindNumberingFresh.lean) follows the serial keyless numbering path through ordered collection and name lookup. [DriverBindRegions](../verification/aeneas/DriverBindRegions.lean) carries that index through rebase to disjoint walk regions. These results retain the successful child calls, key and file ordering, and allocation bounds. The wrapping proof covers scalar numbering, excluding the bitmap rank operations.
 
-[DriverClashJoin](../verification/aeneas/DriverClashJoin.lean) follows a duplicate from the GNU reporter push through ordered drain and the strict bind refusal. If the final check is reached, its permutation contains the same error with the place suffix. Earlier exit still refuses. The proof requires two surviving located strong rows, matched worker views, the reached collection and the strict policy.
-
 [DriverScanPrograms](../verification/aeneas/DriverScanPrograms.lean) constructs ordered jobs from the same direct GNU reader and rules out dynamic slots under the merged binding contract. [DriverScanTargets](../verification/aeneas/DriverScanTargetsPlaced.lean) checks the PC32 range and loaded-reader guard against placed rows. The reader and placement contracts still come from the caller.
 
-[DriverDriveRefusal](../verification/aeneas/DriverDriveRefusal.lean) connects fresh GNU intake, implicit arguments and the ordinary duplicate and undefined errors through script location. [DriverReadRanks](../verification/aeneas/DriverReadRanks.lean) follows the origin setters and ranks on ordered reads. [DriverScanText](../verification/aeneas/DriverScanText.lean) and [DriverScanUses](../verification/aeneas/DriverScanUses.lean) check the scanner’s ELF64 views and PC32 uses given the reached walk and indexed flags.
+[DriverDriveRefusal](../verification/aeneas/DriverDriveRefusal.lean) connects fresh GNU intake, implicit arguments and the ordinary duplicate and undefined errors through script location. [DriverScanText](../verification/aeneas/DriverScanText.lean) and [DriverScanUses](../verification/aeneas/DriverScanUses.lean) check the scanner’s ELF64 views and PC32 uses given the reached walk and indexed flags.
 
 [DriverPcDefaults](../verification/aeneas/DriverPcDefaults.lean) checks the ordinary GNU address defaults. [DriverPcHosts](../verification/aeneas/DriverPcHosts.lean) derives the serial placement hosts and checks their coverage on the PC32 path with empty RELRO and BSS. The results depend on the fixed input, placement and caller contracts.
 
-[DriverRawGroups](../verification/aeneas/DriverRawGroupsResolution.lean) derives the empty group and exclusion guards for regular GNU objects given successful parser reads and the cross-stage field copies. [DriverOnepassRoute](../verification/aeneas/DriverOnepassRoute.lean) follows the no-plan eager path to the live selector. [DriverEagerSelection](../verification/aeneas/DriverEagerSelectionPath.lean) recovers the all-true mask from the translated eager inputs and checked control paths. This route assumes bounded length, normal returns and no expression expansion.
+[DriverRawGroups](../verification/aeneas/DriverRawGroupsResolution.lean) derives the empty group and exclusion guards for regular GNU objects given successful parser reads and the cross-stage field copies. [DriverEagerSelection](../verification/aeneas/DriverEagerSelectionPath.lean) recovers the all-true mask from the translated eager inputs and checked control paths. This route assumes bounded length, normal returns and no expression expansion.
 
 [DriverResolutionState](../verification/aeneas/DriverResolutionState.lean) traces the projected calls from GNU resolve_finish to serial diagnosis. [DriverAliasState](../verification/aeneas/DriverAliasStateProof.lean) preserves resolution across the discarded alias traversal. [DriverSectionEditsState](../verification/aeneas/DriverSectionEditsState.lean) checks the section edit fast returns on live state. [DriverQuietLto](../verification/aeneas/DriverQuietLto.lean) supplies the empty-name LTO check on the fresh direct path. These results use normal control and typed writes with explicit contracts for the remaining calls.
 
 [DriverBinderQuiet](../verification/aeneas/DriverBinderQuiet.lean) follows the two quiet GNU binder returns. [DriverBinderInstall](../verification/aeneas/DriverBinderInstall.lean) discharges the install writeback for an absent script. [DriverQuietRequired](../verification/aeneas/DriverQuietRequiredDiag.lean) supplies the translated empty required-symbol policy for serial diagnosis. These are separate results for the reached calls. They do not establish the full caller execution.
 
-[DriverEagerSelected](../verification/aeneas/DriverEagerSelectedCaller.lean) supplies the live selector equation for the reached direct GNU population call, preserving occurrence order and the split between forced and extraction-only roots. The report writer is still a separate obligation. [DriverProductionApplyValue](../verification/aeneas/DriverProductionApplyValue.lean) derives the same nonzero address for the placed plan and the x86 applier from a regular direct global. It requires the binding, placement and file-slot projections, an unswept symbol and room for the additions.
+[DriverProductionApplyValue](../verification/aeneas/DriverProductionApplyValue.lean) derives the same nonzero address for the placed plan and the x86 applier from a regular direct global. It requires the binding, placement and file-slot projections, an unswept symbol and room for the additions.
 
 [DriverImageEditsBridge](../verification/aeneas/DriverImageEditsBridge.lean) checks the disabled x86 image-edit path before digesting and the unchanged bytes on its normal return. [DriverReservedState](../verification/aeneas/DriverReservedStateBind.lean) follows the first x86-64 machine field into the reserved-symbol return and the GNU marker bypass, preserving both resolution tables. These proofs cover the selected normal control paths and assume the surrounding calls are reached.
 
@@ -2059,23 +2057,21 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverNoInterpreter](../verification/aeneas/DriverNoInterpreter.lean) checks the interpreter name index for the GNU PC32 pair. [DriverNoIPLT.guard](../verification/aeneas/DriverNoIPLT.lean) follows empty IFUNC tables and [DriverNoDynamicInfo](../verification/aeneas/DriverNoDynamicInfo.lean) traces the dynamic metadata condition. These discharge separate writer guards under their scanner, layout and transfer premises.
 
-[DriverPostApply](../verification/aeneas/DriverPostApply.lean) traces the quiet post-resolution return. [DriverPostEdit](../verification/aeneas/DriverPostEdit.lean) follows the GNU no-edit path through the options move with GC disabled and replay absent. Rank scheduling and later scan admission remain open.
+[DriverPostEdit](../verification/aeneas/DriverPostEdit.lean) follows the GNU no-edit path through the options move with GC disabled and replay absent. Rank scheduling and later scan admission remain open.
 
 The ELF `input-parse` catalog now checks [DriverObjectIdBridge](../verification/aeneas/DriverObjectIdBridge.lean), its row and ordinary-object lemmas, and its controls in dependency order.
 
-[DriverDriveSetup.fresh](../verification/aeneas/DriverDriveSetup.lean) supplies setup for fresh regular GNU output under the stated file and worker assumptions. [DriverLivePopulation](../verification/aeneas/DriverLivePopulation.lean) connects direct selection and quiet reporting to the eager IDs. Parser and worker correspondence remain inputs.
+[DriverDriveSetup.fresh](../verification/aeneas/DriverDriveSetup.lean) supplies setup for fresh regular GNU output under the stated file and worker assumptions. Parser and worker correspondence remain inputs.
 
-[DriverPcDispatch](../verification/aeneas/DriverPcDispatch.lean) follows the serial PC32 dispatch and borrowed placement walk. [DriverPcPlaced](../verification/aeneas/DriverPcPlaced.lean) carries ordinary hosts through assignment and header placement under the static GNU layout assumptions. Classification and complete image identity remain separate.
+[DriverPcPlaced](../verification/aeneas/DriverPcPlaced.lean) carries ordinary hosts through assignment and header placement under the static GNU layout assumptions. Classification and complete image identity remain separate.
 
-The GNU PC32 proofs cover [serial items](../verification/aeneas/DriverPcItems.lean), [handoff to the merge step](../verification/aeneas/DriverPcHandoffHosts.lean), [merge and COMMON](../verification/aeneas/DriverPcCombinePair.lean), [metadata](../verification/aeneas/DriverPcMetadata.lean) and [empty `.bss` removal](../verification/aeneas/DriverPcRetention.lean). These results use individual normal-path projections and the PC32 host witness. The individual cuts do not establish a complete `bin_finish` execution.
+The GNU PC32 proofs cover [serial items](../verification/aeneas/DriverPcItems.lean), [handoff to the merge step](../verification/aeneas/DriverPcHandoffHosts.lean) and [merge and COMMON](../verification/aeneas/DriverPcCombinePair.lean). These results use individual normal-path projections and the PC32 host witness. The individual cuts do not establish a complete `bin_finish` execution.
 
 [DriverRefusalRows.reached](../verification/aeneas/DriverRefusalRowsGNU.lean) follows the renamed GNU caller from successful object reads to its RELA row. [DriverRefusalWeak.gnuPair](../verification/aeneas/DriverRefusalWeak.lean) tracks the missing spelling through the shard walk and settled diagnostic tables. Each keeps its own program and stage correspondence premises.
 
-[DriverPcCombinedHandoff](../verification/aeneas/DriverPcCombinedHandoff.lean) connects serial placement to the merge and COMMON return at `bb393`. [DriverPcMetadataJoin.through](../verification/aeneas/DriverPcMetadataJoin.lean) carries those placements through the metadata step to `bb607`. Both retain the normal-path and caller assumptions of the component proofs.
+[DriverPcCombinedHandoff](../verification/aeneas/DriverPcCombinedHandoff.lean) connects serial placement to the merge and COMMON return at `bb393`. It retains the normal-path and caller assumptions of the component proofs.
 
 [DriverPcFinalBin.finish](../verification/aeneas/DriverPcFinalBin.lean) follows the GNU `bin_finish` tail from the metadata edge through `Ok(Bin)`. Its PC32 witness projects the returned vector into placement under the stated prefix and normal-path assumptions.
-
-[DriverClassifiedFeeds](../verification/aeneas/DriverClassifiedFeeds.lean) supplies the fourteen per-header decisions for the two PC32 objects. [DriverPcDispatched.dispatched](../verification/aeneas/DriverPcDispatched.lean) follows the borrowed rows through the serial placement path to the merge step. The six ordinary placements include both empty BSS inputs.
 
 [DriverPostPolicy.direct](../verification/aeneas/DriverPostPolicyBridge.lean) checks the normal GNU nonrelocatable policy return, the no-exports route and the lazy-field updates. Parser projections, earlier CTF success and the resolution result remain inputs.
 
@@ -2085,21 +2081,15 @@ The GNU PC32 proofs cover [serial items](../verification/aeneas/DriverPcItems.le
 
 [DriverRefusal.refuses](../verification/DriverRefusal.lean) covers missing references and both duplicate cases under the selected-shard and diagnostic correspondence assumptions. [DriverRefusal.Direct](../verification/DriverRefusalDirect.lean) supplies the direct model and two-object witnesses. Its inputs still require read, offer and row agreement.
 
-[DriverPcLast.onMarked](../verification/aeneas/DriverPcLast.lean) joins the PC32 metadata exit to the returned bin and layout. The witness retains both tables and all six placements. Stable and nightly observations are related by source role under the normal-call assumptions.
-
-[DriverPcSerial.produce](../verification/aeneas/DriverPcSerial.lean) follows the two-mask GNU PC32 dispatch from classified feeds to the marked return at `bb607`. It passes the actual borrowed rows through merge, COMMON and metadata, under the stage assumptions.
-
 [DriverRefusalReturns.reported](../verification/aeneas/DriverRefusalReturns.lean) derives the GNU missing-pair diagnostic error from finite candidate walks and reads. It discharges `Job.Returns` for the specified single-global path under the pair and access contracts. The diagnostic primitives require successful creation of the line cache and the lazy cache of excluded names. With an empty ignore list the Rust code skips the set lookup, so the proof needs no contract for that lookup.
 
-[DriverBoundPair](../verification/aeneas/DriverBoundPair.lean) The two live PC32 definitions use the same joined GNU reads. [DriverDiagnosedBinder](../verification/aeneas/DriverDiagnosedBinder.lean) The reached binder hands its resolution to live diagnosis and the slot stage. [DriverIndexedClash](../verification/aeneas/DriverIndexedClash.lean) The indexed duplicate proof keeps one driver invocation through the reporter.
+[DriverBoundPair](../verification/aeneas/DriverBoundPair.lean) The two live PC32 definitions use the same joined GNU reads. [DriverDiagnosedBinder](../verification/aeneas/DriverDiagnosedBinder.lean) The reached binder hands its resolution to live diagnosis and the slot stage.
 
 [DriverWriterAbsent](../verification/aeneas/DriverWriterAbsent.lean) connects the three absent guards to the short writer path for the GNU PC32 pair. [DriverIntakeJoin](../verification/aeneas/DriverIntakeJoin.lean) joins the member, implicit-input and refusal paths at the same call.
 
-[DriverCommonBridgeDiagnosis](../verification/aeneas/DriverCommonBridgeDiagnosis.lean) traces the PC pair’s COMMON bit through diagnosis and restoration. [DriverProviderPair](../verification/aeneas/DriverProviderPair.lean) identifies the strong provider at the PC32 use under the reader and walk contracts. [DriverPostDispatch](../verification/aeneas/DriverPostDispatch.lean) connects serial dispatch to the edit path when replay is absent.
+[DriverProviderPair](../verification/aeneas/DriverProviderPair.lean) identifies the strong provider at the PC32 use under the reader and walk contracts.
 
 [DriverEarlyClassify](../verification/aeneas/DriverEarlyClassify.lean) proves the early return for the two direct refusal traces. [DriverScanJoin](../verification/aeneas/DriverScanJoin.lean) connects the placed GNU files to the parsed caller and PC32 flags.
-
-[DriverColdIntake](../verification/aeneas/DriverColdIntake.lean) connects a cold setup with live intake for the GNU pair with `-s`. [DriverPcToPlaced](../verification/aeneas/DriverPcToPlaced.lean) carries the returned bin through ordinary assignment to the placed word and checks the two strip requests.
 
 [DriverRefusalWork](../verification/aeneas/DriverRefusalWork.lean) derives the refusal work vector from gathered IDs and settlement for the selected pair. [DriverRefusalWorkBounds](../verification/aeneas/DriverRefusalWorkBounds.lean) checks why the saved cursor must use the length after taking bounds.
 
@@ -2132,7 +2122,6 @@ without PT_GNU_SFRAME (129). Nonempty arrays, SFrame sorting and synthetic rows 
 `-T` and `--script` consume operands, preserve input order and reject duplicate or missing operands (90b).
 Script dispatch and layout remain separate. For direct regular objects, [DirectInputOrder](../verification/DirectInputOrder.lean)
 preserves repeated paths through opening and ordered expansion (128). Supply the worker contract and slot coverage.
-[ParseOrigin](../verification/ParseOrigin.lean) gives the pre-load-order tags and archive path length (79).
 Archive preparation still sets load order and extraction bits.
 
 **Dropped sections and fixed patches.** [BindOrphans](../verification/BindOrphans.lean) proves the local duplicate
@@ -3897,7 +3886,7 @@ The list goes to the streams in the table under "ELF first". That night `lean-pr
 
 No job compiled 103 modules that aren't the driver's. All but one of those tried on 2026-12-30 still held, and that one was left over from a proof that is gone.
 Most are in a catalog now, in entries that only join the proofs of others. [unchecked.txt](../verification/aeneas/unchecked.txt) lists the rest, among them
-the last steps of the incremental links, which need the translations of `check-aeneas.sh --reference` as well as those of the `relink` catalog. It also has 985 modules of
+the last steps of the incremental links, which need the translations of `check-aeneas.sh --reference` as well as those of the `relink` catalog. It also has 850 modules of
 the driver (`Driver*`): many need programs that only scripts of theirs make, such as `check-driver-post-edit.sh`, which no job runs either. [check-proof-modules.py](../scripts/check-proof-modules.py) keeps new modules off it.
 
 The last run of the day, on 52251d0cdf with the work of all streams, found no fault in Bald, but breaks in proofs and tests from changes of that day that crossed. They are repaired, and on 10bb3d77f3 all jobs of
@@ -3918,8 +3907,10 @@ An example now has to prove that its functions return, or run them in a `#guard`
 Someone else's unfinished proof isn't yours to repair: tell them if you can, and look again later.
 
 3. Give the modules of `unchecked.txt` a job, first those of the incremental links. For the driver's, run its scripts first: `check-driver-post-edit.sh` failed on 2026-12-30, and
-   `check-driver-parse-front.py`, `check-quiet-required.sh`, `check-quiet-lto.sh`, `check-version-rules122.py` and about 30 programs in `verification/` (`driver_*.py`, `bind_*.py`, `parse_origin.py`) haven't been tried.
-   `driver_command_init.py` and `driver_eager_population.py` pass, and CI runs them.
+   `check-driver-parse-front.py`, `check-quiet-required.sh`, `check-quiet-lto.sh`, `check-version-rules122.py` and the other programs in `verification/` (`driver_*.py`, `bind_*.py`, `pc_combine.py`) haven't been tried.
+   `driver_command_init.py` and `driver_eager_population.py` pass, and CI runs them. On 2027-01-02 `bind_orphans.py`, `driver_settle_extract.py` and `driver_merge_error_extract.py` passed, too. 13 others failed,
+   since they compare the compiled code with a copy, and a week of ordinary edits had changed it. 11 of them are deleted, with the 161 modules that rested on them. `driver_pc_handoff.py` and
+   `DriverEarlyClassifyMir.py` fail as well, but CI compiles their proofs, so these stay until [stream 130](#stream-130-proofs-that-survive-edits) replaces them: nothing ties them to the code now.
 4. Find a reason or a model for each line without a reason in [without-meaning.tsv](../verification/aeneas/without-meaning.tsv).
 
 **Ongoing** as long as others change `main`: failures there are repaired quickly, every module is in a catalog, and the lists of theorems without an example or without a meaning are empty.

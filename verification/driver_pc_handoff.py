@@ -4,7 +4,7 @@ The interface starts with the successful serial call. Follow the wrapper's
 actual moves, specialize normal edges, and emit only the guards still needed
 in Lean. Aliases are transparent on this path: reject stores and unknown
 calls. Drop flags/cleanup after construction of the Ok result are outside
-the projection. Like driver_onepass_route, use a digest as an additional
+the projection. Use a digest as an additional
 drift check, not as a decoder. No cache of MIR between modes.
 """
 import argparse

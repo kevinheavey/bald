@@ -1,8 +1,7 @@
 import Std
 
 /-!
-Observations of prepare_link_expanded at the raw_members loop. Run
-python3 verification/prepare_loaded.py to extract the code using these types.
+Observations of prepare_link_expanded at the raw_members loop.
 H labels opaque operands, A the raw payloads, B the loaded files and P all
 other PreparedLink fields. Accessors denote calls on the indicated context,
 not hypotheses about what the calls return. None on a Try edge projects

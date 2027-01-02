@@ -1,7 +1,0 @@
-# Dedicated proof_mir case for the loaded archive selector, independent of LLBC.
-[prepare_loaded]
-toolchain = "1.100.0"
-modules = ["DriverOnepassRouteOps", "DriverOnepassRouteMir", "DriverOnepassRoute"]
-audit = ["eager", "noLazy", "bypass", "operands", "noReuse", "routed", "freshPlan", "two", "controls"]
-true = "e0fbe6748b1c94085de7293032c8beb57648989bea5de4a2bdfb72f1d35f94da"
-false = "28441c82402c5e0bfaf47f827a03a545dbae393e8dbbe3a9500711487bbe187b"

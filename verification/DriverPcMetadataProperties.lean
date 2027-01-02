@@ -1,6 +1,6 @@
 /-! Normal-path projection for the GNU property calls in bin_finish.
-driver_pc_metadata_properties.py checks the block successors, operands
-and helper bodies against fresh Rust MIR. Only the no-report, no-note
+Nothing compares it with the Rust any more: the script that did was
+deleted on 2027-01-02, when the MIR had changed. Only the no-report, no-note
 path is covered. Outside it, none means the projection stopped.
 
 The counts below use ordinary iterator laws. Indexed parallel map

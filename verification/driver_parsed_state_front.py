@@ -1,6 +1,6 @@
 """Lower the normal MIR edges of settle_front for driver_parsed_state.
 
-Pin every normal block, including erased instructions, as in driver_drain_extract.
+Pin every normal block, including erased instructions.
 Project keep_names as an event (its result is dead with fatal_warnings off).
 Reject out-of-scope diagnostic effects before interpreting this slice. Nonempty
 export iteration and short-address installation are separate fallible calls.

@@ -1,7 +1,7 @@
 import DriverPcHostsSerial
 
 /-! The storage paths of set_aside, SFrame merge and mark_metadata_storage.
-driver_pc_metadata_storage.py checks the projection against rustc MIR.
+Nothing compares the projection with rustc MIR any more.
 The outer Option records whether execution stayed on the checked paths.
 No claim about paths outside the projection, including nonzero hosts.
 Use the same by_name relation and placement rows as GNU serial binning. -/

@@ -2,7 +2,7 @@
 
 Run with pinned Lean and Rust on PATH. Supply an ELF --clean-only --keep
 directory containing input-parse and resolve-shards. See DriverBindNumbering.
-Like driver_drain_extract, check operands and successors and pin the complete
+Check operands and successors and pin the complete
 typed MIR including erased statements. Review the paths before changing pins.
 
 scripts/check-crates-aeneas.py --format elf --clean-only --keep OUT FORK input-parse resolve-shards

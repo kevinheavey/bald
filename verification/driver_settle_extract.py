@@ -1,6 +1,6 @@
 """Run python3 verification/driver_settle_extract.py with pinned Rust and Lean.
 
-Like parse_origin.py, translate a closed slice of development MIR. Check
+Translate a closed slice of development MIR. Check
 operands and calls exactly, follow the actual successors and retain word
 constants. Rust's Result/Try, Option, moves, drops on normal return and the
 standard saturating intrinsic have their ordinary semantics. No unwind claim.

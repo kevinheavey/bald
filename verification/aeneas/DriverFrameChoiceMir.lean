@@ -1,6 +1,6 @@
 import DriverFrameChoiceLoop
 
-/-! A narrow MIR lowering, like driver_pc_dispatch.py. Read fresh MIR from
+/-! A narrow MIR lowering. Read fresh MIR from
 proof_mir.py, one profile per invocation. The trusted part is rustc's text
 format, the projection to these blocks and the usual slice, Option, Try,
 iterator and call contracts. No parsing or IO runs during kernel checking.

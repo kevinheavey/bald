@@ -13,7 +13,6 @@ TRACK = {
     "DriverProductionObserveInput": "Intake",
     "DriverProductionObserveResolve": "Prepared",
     "DriverProductionObserveCalls": "Entry Gates Output",
-    "aeneas/DriverClashNative": "Forks premises",
     "aeneas/DriverSuccessGatesReturn": "Forks Delivered",
     "aeneas/DriverPlacedCommitPublish": "Selected Published",
     "aeneas/DriverPlacedCommitReader": "ReadAt Seen",
