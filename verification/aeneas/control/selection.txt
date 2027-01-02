@@ -1,13 +1,20 @@
-# Deduplication and the callbacks that compute keys, choose an owner
-# and mark every member in a losing group. The scope queues one job per
-# shard, and each job stores its losers in its own slot.
-resolve-comdat groups dedup_comdats
-resolve-comdat owner dedup_comdats::{impl * for *::dedup_comdats::{closure#4}<*}::call
+# Select groups in file order or fall back to the sharded walk.
+# Track the caller's parallel work and the mask for every losing group.
+resolve-comdat route dedup_comdats
+resolve-comdat groups sharded
+resolve-comdat direct by_file
+resolve-comdat parallel dedup_comdats::{impl * for *::dedup_comdats::{closure#2}<*}::call_once
+resolve-comdat nop dedup_comdats::{impl * for *::dedup_comdats::{closure#3}<*}::call_once
+resolve-comdat byFile by_file::{impl * for *::by_file::{closure}<*}::call
+resolve-comdat mergeFiles by_file::{impl * for *::by_file::{closure#1}<*}::call_once
+resolve-comdat owner sharded::{impl * for *::sharded::{closure#2}<*}::call
 resolve-comdat repeats *::repeats
 resolve-comdat lookup {*}::repeats::{impl * for *::{closure}<*}::call_mut
 resolve-comdat key {*}::repeats::{impl * for *::{closure#1}<*}::call
-resolve-comdat queue dedup_comdats::{impl * for *::dedup_comdats::{closure#6}<*}::call_once
-resolve-comdat store dedup_comdats::{closure#6}::{impl * for *::{closure}<*}::call_once
+resolve-comdat queue sharded::{impl * for *::sharded::{closure#4}<*}::call_once
+resolve-comdat store sharded::{closure#4}::{impl * for *::{closure}<*}::call_once
+resolve-comdat beside sharded::{closure#4}::{impl * for *::{closure#1}<*}::call_once
+resolve-comdat empty dedup_comdats::{impl * for *::dedup_comdats::{closure}<*}::call_mut
 resolve-comdat masks discards
 resolve-comdat initial discards::{impl * for *::discards::{closure}<*}::call
 resolve-comdat fill discards::{impl * for *::discards::{closure#1}<*}::call

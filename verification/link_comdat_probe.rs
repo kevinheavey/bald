@@ -58,7 +58,7 @@ use bald_input_types::{ComdatGroupId, SectionId};
 use bald_par::Par;
 use comdat::dedup_comdats;
 
-fn probe(par: &Par, storage: &LinkStorage, code: usize, reverse: bool) -> u32 {
+fn probe(par: &Par, storage: &LinkStorage, code: usize, reverse: bool, many: bool) -> u32 {
     let sections = [Shdr {
         sh_name: 0,
         sh_type: 1,
@@ -109,9 +109,16 @@ fn probe(par: &Par, storage: &LinkStorage, code: usize, reverse: bool) -> u32 {
         }
         obj
     });
-    let (Ok(result), ()) = dedup_comdats(par, storage, &[&files[0], &files[1]], true, |_| ()) else {
+    // Add files without groups to take the parallel file walk. Both
+    // routes must agree with the same model, also on rejected members.
+    let empty = file(storage, &sections, &[]);
+    let mut inputs = [&empty; 32];
+    inputs[..2].copy_from_slice(&[&files[0], &files[1]]);
+    let inputs = if many { &inputs[..] } else { &inputs[..2] };
+    let (Ok(result), ()) = dedup_comdats(par, storage, inputs, true, |_| ()) else {
         return 256;
     };
+    assert!(result.masks[2..].iter().all(Option::is_none));
     let mut bits = 0;
     for (fi, mask) in result.masks.iter().enumerate() {
         if let Some(mask) = mask {
@@ -130,7 +137,9 @@ fn main() {
         let storage = LinkStorage::new();
         for reverse in [false, true] {
             for code in 0..6usize.pow(4) {
-                println!("{}", probe(par, &storage, code, reverse));
+                for many in [false, true] {
+                    println!("{}", probe(par, &storage, code, reverse, many));
+                }
             }
         }
     });

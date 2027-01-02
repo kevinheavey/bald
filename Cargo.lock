@@ -2030,6 +2030,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-comdat-election"
+version = "1.0.0"
+dependencies = [
+ "bald-input-types",
+ "bald-par",
+ "bald-parallel-write",
+ "bald-rayon",
+ "bald-test-support-par",
+]
+
+[[package]]
 name = "bald-comdat-twins"
 version = "29.0.0"
 dependencies = [
@@ -25463,6 +25474,7 @@ name = "bald-resolve-comdat"
 version = "20.0.0"
 dependencies = [
  "anyhow",
+ "bald-comdat-election",
  "bald-elf-abi",
  "bald-elf-types",
  "bald-input-storage",

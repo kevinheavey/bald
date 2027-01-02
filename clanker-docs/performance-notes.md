@@ -4,6 +4,40 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Choose COMDAT groups by input file (2027-01-02)
+
+Yauld records the winning COMDAT with a flag on the signature in
+`Resolve.cpp`. Auld also marks the signature in `InputFiles.cpp`. Bald
+walked the files once per name shard. A worker then read a small part
+of each file and returned to the next file in load order.
+
+Give each group an ordinal in load order and each signature an entry
+in one concurrent table. A worker walks all the groups in its file.
+An earlier group can replace a later winner. The worker that replaces
+it marks the old group as discarded. Build the per-file discard masks
+after the last claim. The first occurrence still wins regardless of
+worker arrival order.
+
+The table uses the same shard, confirmation hash and length as the
+sharded walk. Keep the existing walk for small file sets, excessive
+probe chains and fields that do not fit. On fallback, no discard mask
+has been published. Delaying the existing per-file sort until this
+fallback did not improve the Chromium results.
+
+In alternating warm eight-thread links on a Ryzen 9 7950X3D, this change
+alone against `125f46aadc` saved 8.4 ms of resolution on x86-64 Chromium
+and 7.6 ms on Arm64 in three and four clean pairs respectively. The
+paired median change in output-ready time was −6.6 ms and +0.2 ms.
+Peak RSS fell by about 25 and 59 MiB. The runs used small pages and
+no build ID.
+
+The final build was also tested against
+`5b5cbab806`, which includes the short CREL tables. In six pairs per target, resolution saved 2.1 ms on
+x86-64 and 6.0 ms on Arm64 while peak RSS fell by 24 and 65 MiB.
+Output-ready times were mixed at +5.7 ms and −6.8 ms respectively.
+Input expansion varied by over 100 ms before reaching this code.
+These timings are paired medians and include the slow expansions.
+
 ## Store short CREL tables together (2027-01-02)
 
 Yauld's `Binding.cpp` counts surviving relocations and decodes them

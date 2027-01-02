@@ -60,6 +60,9 @@ RetpolineSlot	x86-retpoline	src/lib.rs	slot.wrapping_sub(entry + 7)	slot.wrappin
 RetpolineJump	x86-retpoline	src/lib.rs	plt.wrapping_sub(entry + 12)	plt.wrapping_sub(entry + 8)	some [233, 180, 255, 255, 255, 204, 204, 204, 204]	some [233, 184, 255, 255, 255, 204, 204, 204, 204]	RetpolineEntry	bound
 RetpolineCall	x86-retpoline	src/lib.rs	(7, 0xe8, plt + 0x20)	(7, 0xe8, plt + 0x12)	some [232, 212, 255, 255, 255, 233, 193, 255, 255, 255]	some [232, 198, 255, 255, 255, 233, 193, 255, 255, 255]	RetpolineEntry	lazy
 RetpolineLazy	x86-retpoline	src/lib.rs	{ 0 } else { entry + 17 }	{ 0 } else { entry + 12 }	some 4177	some 4172	RetpolineEntry	unbound
+GroupTag	comdat-election	src/lib.rs	confirm as u32 & 1	confirm as u32 & 2	some true	some false	GroupElection	signature
+GroupOrder	comdat-election	src/lib.rs	if seen < token	if seen > token	some true	some false	GroupElection	earliest
+GroupDisplaced	comdat-election	src/lib.rs	(previous >> 32) as usize - 1	(previous >> 32) as usize	some 2	some 3	GroupElection	replaced
 IcfTwice	icf-prefilter	src/duplicates.rs	1 | (seen << 1)	1 | (seen >> 1)	some true	some false	IcfCounters	counted
 IcfHalf	icf-prefilter	src/duplicates.rs	.all(|index|	.any(|index|	some false	some true	IcfCounters	repeated_holds
 IcfCollide	icf-prefilter	src/duplicates.rs	self.increment(hash as usize & self.mask);	self.increment(hash as usize & self.mask / 2);	some true	some false	IcfCounters	counted

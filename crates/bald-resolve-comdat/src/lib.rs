@@ -17,10 +17,9 @@ use bald_section_class::SectionClass;
 /// in link order owns the group; other files' members are discarded. Runs
 /// after archive extraction: only live files can own a group.
 ///
-/// `beside` runs on the workers the shards leave free, and its result is
-/// returned too. The shards are queued ahead of it: there are few of them, so
-/// one that waits for another to finish holds the next phase up by its whole
-/// length, while the work beside them is in small pieces.
+/// Run `beside` once during selection. Walk large input sets by file.
+/// When there are few files, queue the fixed set of shard walks first
+/// so their last worker can start before the smaller parallel jobs.
 pub fn dedup_comdats<'link, R: Send>(
     par: &Par,
     storage: &'link LinkStorage,
@@ -36,6 +35,58 @@ pub fn dedup_comdats<'link, R: Send>(
         return (Ok(followed_away(par, files, masks, dropped)), beside);
     }
 
+    if files.len() >= 32 {
+        let (direct, beside) = par.join(|par| by_file(par, storage, files, lld), beside);
+        if let Some(selected) = direct {
+            return (selected, beside);
+        }
+        return (sharded(par, storage, files, lld, |_| ()).0, beside);
+    }
+    sharded(par, storage, files, lld, beside)
+}
+
+// A bounded shared table lets each worker visit a whole file. No mask
+// is published until every winner has been decided. A long probe chain
+// or an unrepresentable signature returns the entire link to the shards.
+fn by_file<'link>(
+    par: &Par,
+    storage: &'link LinkStorage,
+    files: &[FileRef<'link>],
+    lld: bool,
+) -> Option<Result<Discards>> {
+    let order = bald_resolve_load_order::group_files(files);
+    let selection = bald_comdat_election::select(par, files, order.as_deref().unwrap_or(&[]))?;
+    let filled = par_collect_ok(
+        par,
+        par.iter(files).enumerate().map(|(fi, obj)| {
+            let mut mask = None;
+            let mut dropped = (!obj.section_features.has_linkonce()).then_some(0);
+            let groups = obj.comdat_groups;
+            for (i, lost) in selection.file(fi, groups.len()).enumerate() {
+                if lost {
+                    let bytes = obj.comdat_bytes.get(i).copied().unwrap_or(COMDAT_BYTES_UNKNOWN);
+                    dropped = add_bytes(dropped, bytes);
+                    if !mark_group(&mut mask, obj.sections.len(), groups, ComdatGroupId::from_usize_unchecked(i)) {
+                        bail!("{}: group member section index out of range", obj.name)
+                    }
+                }
+            }
+            Ok((mask, dropped))
+        }),
+    );
+    Some(filled.map(|rows| {
+        let (masks, dropped) = rows.into_iter().unzip();
+        followed_away(par, files, dedup_linkonce(par, storage, files, masks, lld), dropped)
+    }))
+}
+
+fn sharded<'link, R: Send>(
+    par: &Par,
+    storage: &'link LinkStorage,
+    files: &[FileRef<'link>],
+    lld: bool,
+    beside: impl FnOnce(&Par) -> R + Send,
+) -> (Result<Discards>, R) {
     // Sharded by name route: a signature's occurrences all land in one shard
     // and each shard walks files in command-line order, so the winner matches
     // the serial scan's.

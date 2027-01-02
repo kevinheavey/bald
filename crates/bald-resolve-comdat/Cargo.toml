@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-comdat-election.workspace = true
 bald-resolve-load-order.workspace = true
 anyhow.workspace = true
 bald-par.workspace = true

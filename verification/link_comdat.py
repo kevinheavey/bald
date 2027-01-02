@@ -1,4 +1,4 @@
-"""Compare production COMDAT decisions with Lean and reject three native mutations."""
+"""Compare production COMDAT decisions with Lean and reject four native mutations."""
 import json
 from pathlib import Path
 import re
@@ -41,7 +41,7 @@ def native(directory, flags, lib):
     src = Path(__file__).resolve().with_name("link_comdat_probe.rs")
     subprocess.run([*flags, "--extern", f"comdat={lib}", src, "-o", exe], check=True, cwd=ROOT)
     rows = subprocess.check_output([exe], text=True, timeout=30).splitlines()
-    check(len(rows) == 2 * 6**4, "wrong number of native masks")
+    check(len(rows) == 2 * 2 * 6**4, "wrong number of native masks")
     return rows
 
 
@@ -49,6 +49,7 @@ def controls(directory, flags, lib):
     expected = subprocess.check_output(
         ["lean", "-DwarningAsError=true", "--run", HERE / "LinkComdatProbe.lean"], text=True
     ).splitlines()
+    expected = [mask for mask in expected for _ in range(2)]
     for i, (model, rust) in enumerate(zip(expected, native(directory, flags, lib), strict=True)):
         check(model == rust, f"COMDAT case {i} disagrees. Lean {model}, Rust {rust}")
     src = directory / "lib.rs"
@@ -58,6 +59,7 @@ def controls(directory, flags, lib):
         ("mask[index] = true;", "mask[index] = false;"),
         ("if g.comdat && seen", "if !g.comdat && seen"),
         ("elen == len", "elen != len"),
+        ("if lost {", "if !lost {"),
     ]:
         code = baseline
         if before == "elen == len":
@@ -84,7 +86,7 @@ def controls(directory, flags, lib):
         )
         actual = native(directory, flags, lib)
         check(expected != actual, f"ineffective mutation {after}")
-    print(f"Matched {len(expected)} production COMDAT masks or refusals and rejected three Rust mutations")
+    print(f"Matched {len(expected)} production COMDAT masks or refusals and rejected four Rust mutations")
 
 
 if __name__ == "__main__":

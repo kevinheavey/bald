@@ -114,6 +114,11 @@ roots = ["crate::write_x86_64_entry", "crate::x86_64_lazy_slot"]
 cases = "RetpolineEntryCases"
 modules = { Straight = [], StubBytes = [], RetpolineEntry = ["bound", "lazy", "unbound"], RetpolineEntryExample = ["bound_written", "lazy_written"] }
 
+[comdat-election]
+roots = ["crate::encode", "crate::action", "crate::displaced"]
+cases = "GroupElectionCases"
+modules = { Straight = [], GroupElection = ["signature", "earliest", "replaced", "example_claim"] }
+
 [icf-prefilter]
 roots = ["crate::duplicates::Counters::new", "crate::duplicates::Counters::insert", "crate::duplicates::Counters::repeated", "crate::early::shared", "crate::early::claim", "crate::early::repair"]
 cases = "IcfCountersCases"

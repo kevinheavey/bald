@@ -238,11 +238,14 @@ def differs (name : String) (found : List Path) (table : List Path) : IO Unit :=
   unless extra.isEmpty && missing.isEmpty do
     throw (IO.userError s!"{name}\nnot in the table: {repr extra}\nnot in the program: {repr missing}")
 
-/-- COMDAT selection runs its other job once, on both of its ways. -/
+/-- The caller's other job runs once. A declined election retries
+the sharded walk with a no-op, as checked by Selection. -/
 def comdat : IO Unit := do
   let (found,_) ← words "comdat" Control_bald_resolve_comdat.fn_comdat { kind := .bundle false, sites := [
     { callee := "TraitClause1<*>::call_once", labels := [runs .globals] },
-    { callee := "}::in_place_scope_fifo<", labels := [runs .globals] }] }
+    { callee := "}::join<", labels := [runs .globals] },
+    { callee := "::sharded<", labels := [runs .globals], returned := some true },
+    { callee := "::sharded<", follows := some "}::join<", returned := some false }] }
   differs "comdat" found [⟨[.enter .globals (some true)],true⟩,⟨[.enter .globals (some false)],false⟩]
 
 def items : List Item := driver paths ++ preparing paths ++ finishing paths ++ resolving paths ++ laying paths ++ writing paths
