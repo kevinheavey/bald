@@ -27,7 +27,7 @@ pub(super) struct Search<'v, 'a> {
     pub directives: Vec<u8>,
     pub index: Index<'a>,
     pub optional: &'v [String],
-    pub globs: Vec<bald_symbol_pattern::Pattern>,
+    pub globs: Option<bald_version_wildcards::rules::Rules>,
     pub inputs: Inputs<'v, 'a>,
     pub kinds: &'v mut Vec<Kind>,
 }
@@ -163,14 +163,8 @@ impl Resolver for Search<'_, '_> {
                     // backend decides which remain lazy after selection.
                     optional
                         .extend(self.optional.iter().map(String::as_bytes).filter(|n| library.owners.contains_key(n)));
-                    if !self.globs.is_empty() {
-                        optional.extend(
-                            library
-                                .symbols
-                                .iter()
-                                .map(|&(name, _)| name)
-                                .filter(|n| self.globs.iter().any(|p| p.matches(n))),
-                        );
+                    if let Some(globs) = &self.globs {
+                        optional.extend(library.symbols.iter().map(|&(name, _)| name).filter(|n| globs.matches(n)));
                     }
                     self.index.libraries.push(library);
                     Kind::Native

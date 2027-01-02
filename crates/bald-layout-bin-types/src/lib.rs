@@ -228,9 +228,14 @@ impl<'link> Bin<'link> {
 
     /// The script body that lays `output` out, for about `insertions` calls
     /// that make room in it.
-    pub fn script_room(&mut self, output: OutputSectionId, insertions: usize) -> Option<ScriptRoom<'_>> {
-        let plan = self.script_plans.iter_mut().find(|plan| plan.out_sec == output)?;
-        Some(ScriptRoom::new(plan, &self.placements, insertions))
+    fn script_room(&mut self, output: OutputSectionId, insertions: usize) -> Option<ScriptRoom<'_>> {
+        let plan = self.script_plans.iter().position(|plan| plan.out_sec == output)?;
+        Some(self.script_room_at(plan, insertions))
+    }
+
+    /// [`Self::script_room`] of `script_plans[plan]`.
+    pub fn script_room_at(&mut self, plan: usize, insertions: usize) -> ScriptRoom<'_> {
+        ScriptRoom::new(&mut self.script_plans[plan], &self.placements, insertions)
     }
 
     /// [`ScriptRoom::at_input`], once.

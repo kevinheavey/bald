@@ -25,7 +25,9 @@ fn linkers(t: &AsmLinks, abi: u32) -> Vec<PathBuf> {
 }
 
 fn word(image: &Image, big: bool, address: u64) -> u32 {
-    let text = image.expect(".text");
+    let text = (image.sections.iter())
+        .find(|s| s.kind == 1 && (s.addr..s.addr + s.size).contains(&address))
+        .unwrap_or_else(|| panic!("no section holds {address:#x}"));
     let at = (address - text.addr) as usize;
     let bytes: [u8; 4] = image.contents(text)[at..at + 4].try_into().unwrap();
     if big { u32::from_be_bytes(bytes) } else { u32::from_le_bytes(bytes) }
@@ -128,6 +130,49 @@ fn thunks_do_not_push_another_conditional_branch_out_of_reach() {
                 let destination = conditional_destination(&image, big, image.symbol("_start") + offset);
                 if destination != image.symbol(symbol) {
                     assert_thunk(&image, big, destination, image.symbol(symbol));
+                }
+            }
+        }
+    }
+}
+
+/// The islands move a target a little further from its thunk than the plan had
+/// it. Just past half of `FAR_THUNK`, or a quarter of a `b`'s reach for a thunk
+/// that saves r2, the thunk can still be as short as planned.
+#[test]
+fn thunks_keep_their_planned_length_when_islands_move_the_target() {
+    let Some(t) = ready().then(AsmLinks::new) else { return };
+    for (distance, entry) in [(1u64 << 29, ""), (1 << 23, ".localentry {f},1\n")] {
+        let mut source = String::from(".abiversion 2\n.text\n.globl _start\n_start: blr\n");
+        for i in 0..6 {
+            let (name, callee) = (format!("f{i}"), (i + 3) % 6);
+            source.push_str(&format!(
+                ".section .t{i},\"ax\",@progbits\n.globl {name}\n.type {name},@function\n{name}:\n{}bl f{callee}\nnop\n.space 16\n",
+                entry.replace("{f}", &name)
+            ));
+        }
+        source.push_str(".section .got,\"aw\",@progbits\n.quad .TOC.\n");
+        let object = t.obj_for("calls", "powerpc64le-linux-gnu", &[], &source);
+        for start in (distance - 32..=distance + 32).step_by(16) {
+            let output = |i| format!(".t{i} : {{ *(.t{i}) }}\n");
+            let [near, far] = [0..3, 3..6].map(|range| range.map(output).collect::<String>());
+            let script = format!("SECTIONS {{\n{near}. = {start:#x};\n{far}.text : {{ *(.text) }}\n}}\n");
+            t.write("calls.ld", &script);
+            for name in ["ld.bfd", "ld.lld"] {
+                t.link_ok(&t.bald(name), &[&object, "-T", "calls.ld"]);
+                let image = Image::read(&t.path("out"));
+                for i in 0..6 {
+                    let (site, callee) = (image.symbol(&format!("f{i}")), image.symbol(&format!("f{}", (i + 3) % 6)));
+                    let branch = |at: u64| at.wrapping_add_signed(signed(word(&image, false, at) & 0x3fffffc, 26));
+                    let thunk = branch(site);
+                    assert_ne!(thunk, callee);
+                    if entry.is_empty() {
+                        assert_thunk(&image, false, thunk, callee);
+                    } else {
+                        // std r2,24(r1)
+                        assert_eq!(word(&image, false, thunk), 0xf841_0018);
+                        assert_eq!(branch(thunk + 4), callee);
+                    }
                 }
             }
         }

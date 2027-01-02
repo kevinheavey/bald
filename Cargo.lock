@@ -16165,6 +16165,7 @@ dependencies = [
  "bald-pe-implib-archive",
  "bald-process-lifetime",
  "bald-symbol-pattern",
+ "bald-version-wildcards",
  "tempfile",
 ]
 
@@ -20106,6 +20107,7 @@ dependencies = [
  "bald-test-support-codecs",
  "bald-test-support-par",
  "bald-test-support-pe",
+ "bald-version-wildcards",
  "bstr",
  "rustc-hash",
 ]
@@ -20258,6 +20260,7 @@ dependencies = [
  "bald-process-lifetime",
  "bald-rayon",
  "bald-symbol-pattern",
+ "bald-version-wildcards",
  "tempfile",
 ]
 

@@ -3,7 +3,7 @@ use bald_elf_types::SHF_ALLOC;
 use bald_input_types::{FileRef, SectionFold};
 use bald_layout_merge_types::OutputSectionId;
 use bald_par::ParIteratorExt;
-use bald_reloc_scan_ppc64_calls::thunk_slots_bound;
+use bald_reloc_scan_ppc64_calls::{thunk_slots, thunk_slots_bound};
 use bald_veneer_bins::{BranchReach, Call, Origin, WideBranchReach, call_chunks};
 use bald_veneer_boundaries::{BoundarySearch, group_boundary, next_boundary};
 use bald_veneer_calls::{CallTargets, VeneerLayout, aarch64_target, file_calls};
@@ -106,6 +106,43 @@ pub fn plan(
 type StubEnd = (OutputSectionId, u64, u64, bool);
 #[repr(transparent)]
 struct IslandSpacing(i64);
+
+/// The inputs of the script's output sections that have calls. Such a script
+/// can describe thousands, too many for a pass over all inputs for each.
+struct ScriptInputs {
+    /// The output section, file and section of each input, in order.
+    outputs: Vec<u32>,
+    inputs: Vec<(u32, u32)>,
+}
+impl ScriptInputs {
+    fn new(par: &bald_par::Par, layout: VeneerLayout<'_, '_>, outputs: &[OutputSectionId]) -> Self {
+        let mut wanted = vec![false; layout.outsecs.len()];
+        for &output in outputs {
+            wanted[output.index()] = layout.outsecs[output].script_index().is_some();
+        }
+        if !wanted.contains(&true) {
+            return Self { outputs: Vec::new(), inputs: Vec::new() };
+        }
+        let wanted = &wanted;
+        let mut rows: Vec<(u32, (u32, u32))> = (par.iter(layout.placements).enumerate())
+            .flat_map_iter(|(file, placements)| {
+                placements.iter().enumerate().filter_map(move |(index, placement)| {
+                    let output = placement.out_sec.output_section()?;
+                    wanted[output.index()].then_some((output.get(), (file as u32, index as u32)))
+                })
+            })
+            .collect();
+        par.sort_unstable(&mut rows);
+        let (outputs, inputs) = rows.into_iter().unzip();
+        Self { outputs, inputs }
+    }
+
+    fn of(&self, output: OutputSectionId) -> &[(u32, u32)] {
+        let start = self.outputs.partition_point(|&other| other < output.get());
+        let end = start + self.outputs[start..].partition_point(|&other| other == output.get());
+        &self.inputs[start..end]
+    }
+}
 
 fn plan_spaced(
     par: &bald_par::Par,
@@ -210,8 +247,10 @@ fn plan_spaced(
     let mut sections = Vec::new();
     let bins = bald_veneer_bins::Bins::new(par, &by_file, &bases, &outputs, layout.outsecs, reach);
     let (inputs_ends, indices) = bald_veneer_boundaries::inputs_ends(par, layout, files, &outputs);
+    let inputs = ScriptInputs::new(par, layout, &outputs);
     for ((output, inputs_end), index) in outputs.into_iter().zip(inputs_ends).zip(indices) {
         let osec = &layout.outsecs[output];
+        let inputs = inputs.of(output);
         let granule = if aarch64 { 8 } else { 4 };
         let mut section = IslandSection {
             alignment: osec.align.max(if aarch64 { granule } else { 1 }),
@@ -238,25 +277,13 @@ fn plan_spaced(
         let is_code = &is_code;
         let mut boundaries = BoundarySearch::new(layout, output, end, range).with_index(index);
         if layout.outsecs[output].script_index().is_some() {
-            boundaries = boundaries.with_ends(layout.placements.iter().zip(files).flat_map(|(placed, file)| {
-                placed.iter().enumerate().filter_map(move |(i, p)| {
-                    (p.out_sec.output_section() == Some(output))
-                        .then(|| p.offset.checked_add(file.section_geometry(i).0))
-                        .flatten()
-                        .map(past_stubs)
-                })
-            }));
-            boundaries = boundaries.with_code(layout.placements.iter().zip(files).enumerate().flat_map(
-                |(f, (placed, file))| {
-                    let code = placed
-                        .iter()
-                        .enumerate()
-                        .filter(move |&(i, p)| p.out_sec.output_section() == Some(output) && is_code(f, i));
-                    code.flat_map(move |(i, p)| {
-                        [p.offset, past_stubs(p.offset.saturating_add(file.section_geometry(i).0))]
-                    })
-                },
-            ));
+            let size = |file: usize, index: usize| files[file].section_geometry(index).0;
+            let ends = layout.offsets(inputs).filter_map(|(offset, file, index)| offset.checked_add(size(file, index)));
+            boundaries = boundaries.with_ends(ends.map(past_stubs));
+            let code = layout.offsets(inputs).filter(|&(_, file, index)| is_code(file, index));
+            boundaries = boundaries.with_code(
+                code.flat_map(|(offset, file, index)| [offset, past_stubs(offset.saturating_add(size(file, index)))]),
+            );
         }
         // An island never splits erratum stubs from the input they precede.
         let leads: Vec<u64> = stub_ends.iter().filter(|s| s.0 == output && s.3).map(|s| s.2).collect();
@@ -440,8 +467,8 @@ fn plan_spaced(
                     |file: usize, index| files[file].section_geometry(index).0 > 0 && !is_folded(file, index);
                 let beside_code = code_below(group_position.saturating_add(1)) == Some(group_position);
                 let anchor = |_| match beside_code {
-                    true => layout.code_anchor(output, group_position, is_code),
-                    false => layout.insertion_anchor(output, group_position, laid_out),
+                    true => layout.code_anchor(inputs, group_position, is_code),
+                    false => layout.insertion_anchor(output, inputs, group_position, laid_out),
                 };
                 section.anchors.push(osec.script_index().and_then(anchor));
                 section.positions.push(group_position);
@@ -685,8 +712,16 @@ pub fn route(
     for group in &groups {
         counts[group.island.section][group.island.group] = if islands.ppc64 {
             let base = islands.group_addr(layout.outsecs, layout.placements, group.island)?;
-            // Cleanup changes cache-line phase too: retain bounds for live keys.
-            group.targets.iter().map(|&key| thunk_slots_bound(base, key, layout.ppc64_thunks) as usize).sum()
+            let reserved = islands.sections[group.island.section].counts[group.island.group];
+            let exact = |at, &key| at + thunk_slots(base + at * islands.stride, key, layout.ppc64_thunks);
+            if group.targets.iter().fold(0, exact) <= reserved as u64 {
+                // Cleanup changes cache-line phase too: retain bounds for live keys. The plan's were
+                // enough, though a target that the islands moved can have a larger one now.
+                let bound = |&key| thunk_slots_bound(base, key, layout.ppc64_thunks) as usize;
+                group.targets.iter().map(bound).sum::<usize>().min(reserved)
+            } else {
+                group.targets.iter().fold(0, exact) as usize
+            }
         } else {
             group.targets.len()
         };

@@ -27,6 +27,7 @@ bald-pe-driver-directives.workspace = true
 bald-pe-input-policy.workspace = true
 bald-pe-warning.workspace = true
 bald-symbol-pattern.workspace = true
+bald-version-wildcards.workspace = true
 anyhow.workspace = true
 bstr.workspace = true
 rayon.workspace = true

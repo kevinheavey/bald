@@ -73,20 +73,15 @@ impl VeneerLayout<'_, '_> {
     /// trailing `_etext = .`) does not take it. Of the inputs at one offset
     /// the anchor is the one `laid_out` accepts (it has contents, and ICF did
     /// not fold it): the bytes at the offset are its own, and landing pads
-    /// there go before it too.
+    /// there go before it too. `inputs` are `output`'s, as file and section.
     pub fn insertion_anchor(
         &self,
         output: OutputSectionId,
+        inputs: &[(u32, u32)],
         position: u64,
         laid_out: impl Fn(usize, usize) -> bool,
     ) -> Option<(usize, usize, u64)> {
-        let inputs = || {
-            self.placements.iter().enumerate().flat_map(move |(file, placements)| {
-                (placements.iter().enumerate())
-                    .filter(move |(_, p)| p.out_sec.output_section() == Some(output))
-                    .map(move |(index, p)| (p.offset, file, index))
-            })
-        };
+        let inputs = || self.offsets(inputs);
         // Only an input at the output's end is empty there for certain.
         let at_end = self.outsecs.get(output.index()).is_some_and(|section| section.size <= position);
         let tail = self.lld && at_end && inputs().all(|(offset, ..)| offset <= position);
@@ -103,16 +98,22 @@ impl VeneerLayout<'_, '_> {
     /// executable inputs that have contents of their own.
     pub fn code_anchor(
         &self,
-        output: OutputSectionId,
+        inputs: &[(u32, u32)],
         position: u64,
         is_code: impl Fn(usize, usize) -> bool,
     ) -> Option<(usize, usize, u64)> {
-        (self.placements.iter().enumerate())
-            .flat_map(|(file, placements)| placements.iter().enumerate().map(move |(index, p)| (file, index, p)))
-            .filter(|(_, _, p)| p.out_sec.output_section() == Some(output) && p.offset <= position)
-            .filter(|&(file, index, _)| is_code(file, index))
-            .max_by_key(|(_, _, p)| p.offset)
-            .map(|(file, index, p)| (file, index, position - p.offset))
+        (self.offsets(inputs))
+            .filter(|&(offset, file, index)| offset <= position && is_code(file, index))
+            .max_by_key(|&(offset, ..)| offset)
+            .map(|(offset, file, index)| (file, index, position - offset))
+    }
+
+    /// Where each of `inputs` is in its output section, with its file and index.
+    pub fn offsets(&self, inputs: &[(u32, u32)]) -> impl Iterator<Item = (u64, usize, usize)> {
+        inputs.iter().map(|&(file, index)| {
+            let (file, index) = (file as usize, index as usize);
+            (self.placements[file].at(index).offset, file, index)
+        })
     }
 
     /// The architecture, as a diagnostic names it.

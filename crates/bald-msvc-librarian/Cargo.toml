@@ -22,4 +22,5 @@ anyhow.workspace = true
 bald-coff-archive.workspace = true
 bald-process-lifetime.workspace = true
 bald-symbol-pattern.workspace = true
+bald-version-wildcards.workspace = true
 tempfile.workspace = true

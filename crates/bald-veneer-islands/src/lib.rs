@@ -63,6 +63,7 @@ impl IslandSection {
 #[derive(Clone, Default)]
 pub struct Islands {
     pub range: i64,
+    /// In the order of their output sections.
     pub sections: Vec<IslandSection>,
     pub stride: u64,
     pub ppc64: bool,
@@ -101,6 +102,11 @@ impl Islands {
         for section in &self.sections {
             thunks_of.entry(section.output).or_insert(section);
         }
+        // A script can have thousands of outputs with thunks.
+        let mut plan_of: FxHashMap<OutputSectionId, usize> = FxHashMap::default();
+        for (at, plan) in bin.script_plans.iter().enumerate() {
+            plan_of.entry(plan.out_sec).or_insert(at);
+        }
         // How the inputs of each output move, by its place in `moves`. Under
         // `--unique` each input can have an output of its own.
         let mut moves: Vec<(Option<&IslandSection>, Vec<u64>, Option<&bald_veneer_pads::PadSection>)> = Vec::new();
@@ -123,7 +129,7 @@ impl Islands {
             }
             let groups = thunks.iter().flat_map(|s| s.spans(self.stride));
             let insertions = thunks.map_or(0, |s| s.positions.len()) + pads.map_or(0, |pads| pads.groups().len());
-            let mut room = bin.script_room(output, insertions);
+            let mut room = plan_of.get(&output).map(|&plan| bin.script_room_at(plan, insertions));
             let mut scripted = room.is_some();
             for (i, (position, bytes)) in groups.enumerate() {
                 let anchor = thunks.and_then(|s| s.anchors[i]);
@@ -170,8 +176,11 @@ impl Islands {
         });
     }
     fn thunk_shift(&self, output: OutputSectionId, offset: u64) -> u64 {
-        (self.sections.iter().find(|section| section.output == output))
-            .map_or(0, |section| preceding_shift(section, offset, self.stride))
+        self.section(output).map_or(0, |section| preceding_shift(section, offset, self.stride))
+    }
+    fn section(&self, output: OutputSectionId) -> Option<&IslandSection> {
+        let at = self.sections.binary_search_by_key(&output.get(), |section| section.output.get());
+        at.ok().map(|at| &self.sections[at])
     }
     fn address(&self, outsecs: &[OutputSection], output: OutputSectionId, offset: u64) -> u64 {
         let pads = self.pads.shift::<true>(output, offset);
@@ -197,7 +206,7 @@ impl Islands {
                     // starts, or follows an island at the last input's end.
                     Some(anchor) if anchor.input.2 == 0 => placed(anchor.input) - anchor.stubs - bytes,
                     Some(anchor) => {
-                        let islands = self.sections.iter().find(|islands| islands.output == output);
+                        let islands = self.section(output);
                         let bytes = islands.map_or(0, |i| i.anchored_bytes(anchor.input, self.stride, |_| true));
                         placed(anchor.input) + bytes
                     }

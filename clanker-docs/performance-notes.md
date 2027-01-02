@@ -15293,3 +15293,24 @@ most. Shapes that reach such a search need an option and an input that name the 
 Measure CPU time with `--no-fork`: otherwise the linker's work is in a process that `RUSAGE_CHILDREN` of its caller leaves out.
 Left as they are: `--section-start`, whose parser and `note_groups` compare each name with every other (0.6 s; the Lean proofs state both
 functions), and `--why-live=*`, whose report grows with the square of a chain's length (8,000 functions: 2.3 GB).
+
+A seventeenth audit repeated the option sweeps of the last two with `--no-fork` (each list option of every driver, with N and 4N distinct values or
+files), linked code for 15 architectures under 14 sets of options, and gave scripts many output sections whose calls need thunks:
+
+| Link | Before | After |
+|---|---:|---:|
+| Script with 16,000 output sections whose AArch64 calls need thunks | 1.50 s | 0.22 s |
+| The same with `-z force-bti` | 1.62 s | 0.42 s |
+| The same for Arm | 1.36 s | 0.22 s |
+| Script with 16,000 output sections that RISC-V relaxation shrinks | 0.60 s | 0.38 s |
+| GNU mode, 24,000 `-rpath` (or `--just-symbols` that is not a file) | 1.72 s | 0.01 s |
+| PE, 10,000 `/includeglob:name` | 0.20 s | 0.02 s |
+| PE, 10,000 `/includeglob:*name*` | 2.50 s | 0.03 s |
+
+Planning passed over the placements of every input for each output section with calls. `bald-layout-veneer` now groups them by output once.
+
+It also found a PowerPC64 link that failed with an internal error. The plan reserves a thunk's entries for the largest length that its target's
+distance allows; once placed, the islands themselves could take a distance past 512 MiB, or 8 MiB for a thunk that saves r2, where that bound is
+larger though the thunk is as short as before. Such a thunk now keeps what the plan reserved.
+
+Left as it is: `--bp-compression-sort-section`, which tries every pattern on every section (10,000 of each: 4 s).

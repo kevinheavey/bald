@@ -34,7 +34,7 @@ impl Realigned {
         let outside = script.zip(owner.script_id()).map_or(0, |(script, id)| {
             let commands = script.commands();
             let command = id.lookup(commands);
-            let owner_at = commands.iter().position(|other| std::ptr::eq(other, command));
+            let owner_at = commands.element_offset(command);
             owner_at.map_or(0, |owner_at| outside(script, outsecs, owner, owner_at, gp))
         });
         Self { outside, ..Self::of(script, owner) }
@@ -141,7 +141,7 @@ fn placed<'a>(commands: &[Command], outsecs: &'a [OutputSection]) -> Vec<Option<
 
 fn position(commands: &[Command], section: &OutputSection) -> Option<usize> {
     let command = section.script_id()?.lookup(commands);
-    commands.iter().position(|other| std::ptr::eq(other, command))
+    commands.element_offset(command)
 }
 
 /// If an expression only advances the location counter by a constant or up to a
@@ -248,8 +248,7 @@ pub(crate) fn chains(script: &Sections, outsecs: &[OutputSection]) -> Vec<u32> {
                     chain += 1;
                     regions[at].1 = chain;
                 }
-                if let Some(placed) = section.and_then(|section| outsecs.iter().position(|s| std::ptr::eq(s, section)))
-                {
+                if let Some(placed) = section.and_then(|section| outsecs.element_offset(section)) {
                     chains[placed] = regions[at].1;
                 }
                 if inner(output).is_none() {

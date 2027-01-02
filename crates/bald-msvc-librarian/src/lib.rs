@@ -5,7 +5,7 @@ mod probe;
 use anyhow::{Context, Result, ensure};
 use bald_coff_archive::{Archive, Member, is_archive};
 use bald_symbol_pattern::Pattern;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -271,12 +271,14 @@ pub fn roots(
         return Ok(BTreeSet::new());
     }
     let patterns: Vec<_> = globs.iter().map(|p| Pattern::parse(p)).collect();
+    let patterns = bald_version_wildcards::rules::Rules::last(&patterns);
+    let optional: HashSet<&[u8]> = optional.iter().map(String::as_bytes).collect();
     let mut selected = BTreeSet::new();
     let mut eager = BTreeSet::new();
     let mut collect = |data: &[u8], lazy: bool| -> Result<()> {
         for name in symbols(data)? {
-            let glob = patterns.iter().any(|p| p.matches(name));
-            if glob || optional.iter().any(|p| p.as_bytes() == name) {
+            let glob = patterns.matches(name);
+            if glob || optional.contains(name) {
                 let name = std::str::from_utf8(name)?.to_owned();
                 if !lazy && !glob {
                     eager.insert(name);
@@ -346,6 +348,8 @@ impl Discovery {
             return Ok(false);
         }
         let patterns: Vec<_> = globs.iter().map(|g| Pattern::parse(g)).collect();
+        let patterns = bald_version_wildcards::rules::Rules::last(&patterns);
+        let optional: HashSet<&[u8]> = optional.iter().map(String::as_bytes).collect();
         let mut added = BTreeSet::new();
         for path in paths {
             if self.scanned.contains(&path) {
@@ -354,7 +358,7 @@ impl Discovery {
             let data = index_bytes(&path)?;
             self.scanned.insert(path);
             for name in symbols(&data)? {
-                if !patterns.iter().any(|p| p.matches(name)) && !optional.iter().any(|s| s.as_bytes() == name) {
+                if !patterns.matches(name) && !optional.contains(name) {
                     continue;
                 }
                 let name = std::str::from_utf8(name)?;

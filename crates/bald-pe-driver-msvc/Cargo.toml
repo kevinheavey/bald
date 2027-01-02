@@ -33,6 +33,7 @@ bald-pe-msvc-inputs.workspace = true
 bald-pe-msvc-ltcg.workspace = true
 anyhow.workspace = true
 bald-symbol-pattern.workspace = true
+bald-version-wildcards.workspace = true
 rayon.workspace = true
 bald-c2-toolset.workspace = true
 tempfile.workspace = true

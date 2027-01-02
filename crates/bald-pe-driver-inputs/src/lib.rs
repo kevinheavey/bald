@@ -267,6 +267,7 @@ fn optional_roots(
         return Ok(Vec::new());
     }
     let patterns: Vec<_> = globs.iter().map(|glob| bald_symbol_pattern::Pattern::parse(glob)).collect();
+    let patterns = bald_version_wildcards::rules::Rules::last(&patterns);
     // A default library can have hundreds of thousands of names. Only
     // track the exact requests, in addition to actual pattern matches.
     let mut library: rustc_hash::FxHashMap<_, _> = optional.iter().map(|&name| (name, false)).collect();
@@ -281,7 +282,7 @@ fn optional_roots(
     };
     // An object's definition wins over a library's, wherever the library is.
     let mut consider = |name: &[u8], root: bool, object: bool, matched: &mut Vec<(Vec<u8>, bool)>| {
-        if root || patterns.iter().any(|pattern| pattern.matches(name)) {
+        if root || patterns.matches(name) {
             match seen.entry(name.to_vec()) {
                 std::collections::hash_map::Entry::Occupied(at) => matched[*at.get()].1 |= object,
                 std::collections::hash_map::Entry::Vacant(at) => {
@@ -302,7 +303,7 @@ fn optional_roots(
                 }
                 consider(name, false, false, &mut matched);
             }
-        } else if (!patterns.is_empty() || !object_roots.is_empty())
+        } else if (!globs.is_empty() || !object_roots.is_empty())
             && bald_coff::is_coff(data)
             && let Ok(object) = bald_coff::CoffObject::parse("", data)
         {

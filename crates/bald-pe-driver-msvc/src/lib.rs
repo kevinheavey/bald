@@ -411,6 +411,7 @@ fn generate<'a>(
     let mut inlinees = None;
     let mut prepared = Prepared { direct, ..Prepared::default() };
     let (generated, mut selected, log, owners) = if let Some(graph) = manifest {
+        let globs: Vec<_> = pe.include_glob.iter().map(|g| bald_symbol_pattern::Pattern::parse(g)).collect();
         let mut resolver = libraries::Search {
             par,
             context,
@@ -426,7 +427,7 @@ fn generate<'a>(
             directives: Vec::new(),
             index: Default::default(),
             optional: &pe.include_optional,
-            globs: pe.include_glob.iter().map(|g| bald_symbol_pattern::Pattern::parse(g)).collect(),
+            globs: (!globs.is_empty()).then(|| bald_version_wildcards::rules::Rules::last(&globs)),
             inputs: (paths, datas, modes, cache),
             kinds: &mut kinds,
         };
