@@ -62,6 +62,47 @@ theorem word_run (d : Slice Std.U8) (i p : Std.Usize) (h : p.val+4 ≤ d.val.len
     simp [bald_eh_frame_read.Records.u32,run,core.option.Option.map,
       bald_eh_frame_read.Records.u32.closure.Insts.CoreOpsFunctionFnOnceTupleU32U32.call_once]
 
+private theorem joined (a b : List Std.U8) : Stub.unsigned (a ++ b) = Stub.unsigned a + 256 ^ a.length * Stub.unsigned b := by
+  induction a with
+  | nil => simp [Stub.unsigned]
+  | cons x a ih => simp only [List.cons_append,Stub.unsigned,ih,List.length_cons,Nat.pow_succ]; ring
+
+/-- The reader takes a record's length and its id in one read of eight bytes. -/
+theorem header_run (d : Slice Std.U8) (i p : Std.Usize) : ∃ o, bald_eh_frame_read.Records.u64 ⟨d,i,false,false⟩ p = ok o ∧
+    match o with
+    | none => ¬ p.val+8 ≤ d.val.length
+    | some h => p.val+8 ≤ d.val.length ∧ (UScalar.cast .U32 h : Std.U32).val = LeFields.word d.val p.val ∧
+        h.val/2^32 = LeFields.word d.val (p.val+4) := by
+  obtain ⟨o,run,is⟩ := UnwindPad.slice_run d p 8#usize
+  cases o with
+  | none =>
+    exact ⟨none,by simp [bald_eh_frame_read.Records.u64,bald_binary_read.read_u64_le,run,core.option.Try.branch,
+      core.option.FromResidual.from_residual,core.option.Option.map],is⟩
+  | some r =>
+    obtain ⟨fits,is⟩ := is
+    have fits : p.val+8 ≤ d.val.length := fits
+    have is : r.val = (d.val.drop p.val).take 8 := is
+    obtain ⟨a,copy,same⟩ := Stub.array (n := 8#usize) r (by rw [is]; simp; omega)
+    refine ⟨some (core.num.U64.from_le_bytes a),?_,fits,?_⟩
+    · simp [bald_eh_frame_read.Records.u64,bald_binary_read.read_u64_le,run,core.option.Try.branch,copy,core.result.Result.ok,lift,
+        core.option.Option.map,bald_eh_frame_read.Records.u64.closure.Insts.CoreOpsFunctionFnOnceTupleU64U64.call_once]
+    have whole : (core.num.U64.from_le_bytes a).val = Stub.unsigned ((d.val.drop p.val).take 8) := by rw [Stub.word64,same,is]
+    have four : ((d.val.drop p.val).take 4).length = 4 := by simp; omega
+    have low : Stub.unsigned ((d.val.drop p.val).take 4) < 2^32 := by
+      rw [← Stub.little]
+      exact (BitVec.isLt _).trans_eq (by rw [List.length_map,four])
+    rw [show 8 = 4+4 by rfl,List.take_add,joined,four,List.drop_drop] at whole
+    rw [UScalar.cast_val_eq]
+    change _ % 2^32 = Stub.unsigned _ ∧ _ = Stub.unsigned _
+    omega
+
+theorem in_range (a b v : Std.U32) :
+    core.ops.range.Range.contains core.cmp.PartialOrdU32 core.cmp.PartialOrdU32 core.cmp.PartialOrdU32
+      { start := a, «end» := b } v = ok (decide (a.val ≤ v.val ∧ v.val < b.val)) := by
+  have le : core.cmp.impls.PartialOrdU32.le a v = decide (a.val ≤ v.val) := rfl
+  have lt : core.cmp.impls.PartialOrdU32.lt v b = decide (v.val < b.val) := rfl
+  by_cases h : a.val ≤ v.val <;> simp [core.ops.range.Range.contains,le,lt,h]
+
 theorem next_record (d : Slice Std.U8) (i : Std.Usize) (long : 4 < LeFields.word d.val i.val) (short : LeFields.word d.val i.val < 0xfffffff0)
     (fit : i.val+4+LeFields.word d.val i.val ≤ d.val.length) :
     ∃ (e at_ : Std.Usize) (part : Slice Std.U8) (id : Std.U64),
@@ -69,38 +110,60 @@ theorem next_record (d : Slice Std.U8) (i : Std.Usize) (long : 4 < LeFields.word
       e.val = i.val+4+LeFields.word d.val i.val ∧ at_.val = i.val+4 ∧ id.val = LeFields.word d.val (i.val+4) ∧
       part.val = (d.val.drop i.val).take (4+LeFields.word d.val i.val) := by
   have cap := d.property
-  obtain ⟨n,first,ns⟩ := word_run d i i (by omega)
-  rw [← ns] at long short fit ⊢
-  obtain ⟨p,plus,wrap,ps⟩ := Straight.plusSize i 4#usize (by change _+4 ≤ _; omega)
-  have ps : p.val = i.val+4 := ps
-  obtain ⟨id,second,ids⟩ := word_run d i p (by omega)
-  obtain ⟨lead,sub,wsub,leads⟩ := Straight.minusSize p i (by omega)
-  have wide : (UScalar.cast .U64 n : Std.U64).val = n.val := by
-    rw [UScalar.cast_val_eq]; exact Nat.mod_eq_of_lt (by scalar_tac)
-  have four : (UScalar.cast .U64 4#usize : Std.U64).val = 4 := by rw [UScalar.cast_val_eq]; rfl
-  obtain ⟨m,narrow,ms⟩ := small_size (UScalar.cast .U64 n) (by omega)
-  obtain ⟨total,sum,totals⟩ := small_sum lead m (by omega)
-  obtain ⟨e,sum',es⟩ := small_sum i total (by omega)
+  obtain ⟨o,read,is⟩ := header_run d i i
+  cases o with
+  | none => exact absurd (by omega) is
+  | some h =>
+  obtain ⟨-,low,high⟩ := is
+  generalize number_eq : (UScalar.cast .U32 h : Std.U32) = n at low
+  rw [← low] at long short fit ⊢
+  have guard : (4#u32 : Std.U32).val ≤ n.val ∧ n.val < (4294967280#u32 : Std.U32).val := by
+    change 4 ≤ n.val ∧ n.val < 4294967280; omega
+  have size : (UScalar.cast .Usize n : Std.Usize).val = n.val := by simp
+  obtain ⟨total,plus,wrap,totals⟩ := Straight.plusSize (UScalar.cast .Usize n) 4#usize (by rw [size]; change _+4 ≤ _; omega)
+  have totals : total.val = n.val+4 := by rw [totals,size]; rfl
+  obtain ⟨o,slice,part_is⟩ := UnwindPad.slice_run d i total
+  cases o with
+  | none => exact absurd (by omega) part_is
+  | some part =>
+  obtain ⟨-,parts⟩ := part_is
+  obtain ⟨p,plus4,wrap4,ps⟩ := Straight.plusSize i 4#usize (by change _+4 ≤ _; omega)
+  have length : (Slice.len part).val = total.val := by
+    simp only [Slice.len_val,Slice.length,parts,List.length_take,List.length_drop]; omega
+  obtain ⟨e,add,wadd,es⟩ := Straight.plusSize i (Slice.len part) (by omega)
+  let id : Std.U64 := ⟨h.bv >>> (32#i32 : Std.I32).toNat⟩
+  let record : bald_eh_frame_read.Record := ⟨i,part,id,.Dwarf32,p⟩
+  have ordinary : bald_eh_frame_read.Records.ordinary ⟨d,i,false,false⟩ = ok (some record) := by
+    simp only [bald_eh_frame_read.Records.ordinary,Bool.false_eq_true,ite_false,read,number_eq,bind_ok,bind_tc_ok,core.option.Try.branch,lift,in_range,guard,
+      and_self,decide_true,ite_true,plus,wrap,slice,Straight.shr h 32#i32 (by decide),Straight.shrU64 h 32#i32 (by decide),plus4,wrap4]
+    rfl
+  have ends : bald_eh_frame_read.Record.end record = ok e := by simp only [record,bald_eh_frame_read.Record.end,add,wadd,lift]
   have some_ : ¬ i ≥ Slice.len d := by change ¬ (Slice.len d).val ≤ i.val; simp; omega
-  have zero : ¬ n = 0#u32 := fun h => by rw [h] at long; exact absurd long (by decide)
-  have most : ¬ n = core.num.U32.MAX := fun h => by rw [h] at short; exact absurd short (by decide)
-  have reserved : ¬ n ≥ 4294967280#u32 := by change ¬ 4294967280 ≤ n.val; omega
-  have covers : ¬ (UScalar.cast .U64 n : Std.U64) < UScalar.cast .U64 4#usize := by
-    change ¬ (UScalar.cast .U64 n : Std.U64).val < (UScalar.cast .U64 4#usize : Std.U64).val; omega
-  obtain ⟨part,range,parts⟩ : ∃ part, core.slice.Slice.get (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) d ⟨i,e⟩ = ok (some part) ∧
-      part.val = (d.val.drop i.val).take (4+n.val) := by
-    simp only [core.slice.Slice.get,core.slice.index.SliceIndexRangeUsizeSlice.get]
-    rw [ite_eq_left ⟨by scalar_tac,by change e.val ≤ d.val.length; omega⟩]
-    refine ⟨_,rfl,?_⟩
-    simp only [Slice.from_val,List.slice]
-    congr 1; omega
-  refine ⟨e,p,part,core.convert.num.FromU64U32.from id,?_,by omega,ps,?_,parts⟩
-  · unfold next bald_eh_frame_read.Records.Insts.CoreIterTraitsIteratorIteratorResultEntryError.next
-    simp only [Bool.false_eq_true,ite_false,some_,first,bind_ok,bind_tc_ok,zero,most,reserved,plus,wrap,lift,bald_eh_frame_read.Format.id_size,covers,
-      sub,wsub,narrow,core.result.Result.ok,core.option.Option.and_then,
-      bald_eh_frame_read.IteratorRecordsResultEntryError.next.closure_1.Insts.CoreOpsFunctionFnOnceTupleUsizeOptionUsize.call_once,sum,sum',range,
-      second,core.option.Option.map,P.Insts.CoreOpsFunctionFnOnceTupleU32U64.call_once]
-  · rw [core.convert.num.FromU64U32.from_val_eq,ids,ps]
+  refine ⟨e,p,part,id,?_,by omega,ps,?_,by rw [parts,totals,Nat.add_comm]⟩
+  · simp only [next,bald_eh_frame_read.Records.Insts.CoreIterTraitsIteratorIteratorResultEntryError.next,Bool.false_eq_true,ite_false,some_,ordinary,bind_ok,
+      bind_tc_ok,ends]
+    rfl
+  · change (h.bv >>> (32#i32 : Std.I32).toNat).toNat = _
+    rw [BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow]
+    exact high
+
+/-- Without eight bytes, or with a length that is not a plain one, the general reader answers. -/
+theorem next_general (d : Slice Std.U8) (i : Std.Usize) (some_ : ¬ i ≥ Slice.len d)
+    (other : i.val+8 ≤ d.val.length → LeFields.word d.val i.val < 4) :
+    next ⟨d,i,false,false⟩ = bald_eh_frame_read.Records.general ⟨d,i,false,false⟩ := by
+  have skip : bald_eh_frame_read.Records.ordinary ⟨d,i,false,false⟩ = ok none := by
+    obtain ⟨o,read,is⟩ := header_run d i i
+    cases o with
+    | none => simp [bald_eh_frame_read.Records.ordinary,read,core.option.Try.branch,core.option.FromResidual.from_residual]
+    | some h =>
+      obtain ⟨fits,low,-⟩ := is
+      have few := other fits
+      generalize number_eq : (UScalar.cast .U32 h : Std.U32) = n at low
+      have guard : ¬ ((4#u32 : Std.U32).val ≤ n.val ∧ n.val < (4294967280#u32 : Std.U32).val) := by
+        change ¬ (4 ≤ n.val ∧ _); omega
+      simp only [bald_eh_frame_read.Records.ordinary,Bool.false_eq_true,ite_false,read,number_eq,core.option.Try.branch,lift,bind_ok,bind_tc_ok,in_range,guard,
+        decide_false]
+  simp only [next,bald_eh_frame_read.Records.Insts.CoreIterTraitsIteratorIteratorResultEntryError.next,Bool.false_eq_true,ite_false,some_,skip,bind_ok,bind_tc_ok]
 
 /-- A zero word is skipped. -/
 theorem next_zero (d : Slice Std.U8) (i : Std.Usize) (fit : i.val+4 ≤ d.val.length) (zero : LeFields.word d.val i.val = 0) :
@@ -109,17 +172,19 @@ theorem next_zero (d : Slice Std.U8) (i : Std.Usize) (fit : i.val+4 ≤ d.val.le
   obtain ⟨n,first,ns⟩ := word_run d i i (by omega)
   obtain ⟨p,plus,wrap,ps⟩ := Straight.plusSize i 4#usize (by change _+4 ≤ _; omega)
   have some_ : ¬ i ≥ Slice.len d := by change ¬ (Slice.len d).val ≤ i.val; simp; omega
+  rw [next_general d i some_ (by omega)]
   have zero : n = 0#u32 := UScalar.eq_of_val_eq (ns.trans zero)
   refine ⟨p,?_,ps⟩
-  unfold next bald_eh_frame_read.Records.Insts.CoreIterTraitsIteratorIteratorResultEntryError.next
+  unfold bald_eh_frame_read.Records.general
   simp only [Bool.false_eq_true,ite_false,some_,first,bind_ok,bind_tc_ok,zero,ite_true,plus,wrap,lift]
 
 /-- The section ends, perhaps after a few zeros. -/
 theorem next_end (d : Slice Std.U8) (i : Std.Usize) (few : d.val.length < i.val+4) (zeros : ∀ k, i.val ≤ k → (h : k < d.val.length) → d.val[k].val = 0) :
     ∃ r, next ⟨d,i,false,false⟩ = ok (none,r) := by
-  unfold next bald_eh_frame_read.Records.Insts.CoreIterTraitsIteratorIteratorResultEntryError.next
   by_cases some_ : i ≥ Slice.len d
-  · simp only [Bool.false_eq_true,ite_false,some_,ite_true]; exact ⟨_,rfl⟩
+  · simp only [next,bald_eh_frame_read.Records.Insts.CoreIterTraitsIteratorIteratorResultEntryError.next,Bool.false_eq_true,ite_false,some_,ite_true]; exact ⟨_,rfl⟩
+  rw [next_general d i some_ (by omega)]
+  unfold bald_eh_frame_read.Records.general
   have lt : i.val < d.val.length := by
     have : ¬ (Slice.len d).val ≤ i.val := some_
     simpa using this
