@@ -251,6 +251,7 @@ fn write(par: &Par, request: ContentRequest<'_, '_>, output: &mut ImageMut<'_>) 
     let gated_digest = copy.early_digest.zip(chunks.as_ref()).filter(|_| gated);
     let files = copy.inputs.files;
     let copy_pads = copy.mode.reused || pad_ordered;
+    use bald_output_code_fill::Padding;
     let copy_run = if gated_digest.is_some() || copy_pads {
         // For gated chunks any padding outside the copy must finish
         // before registration. A padded copy registers its gaps too.
@@ -263,10 +264,12 @@ fn write(par: &Par, request: ContentRequest<'_, '_>, output: &mut ImageMut<'_>) 
             gate.fill_done(par);
             gate
         });
-        copy::run(par, &copy, chunks.as_ref(), gate.as_ref(), &copy_error, view, pad_ordered)?
+        let padding = Padding::planned(pad_ordered);
+        copy::run(par, &copy, chunks.as_ref(), gate.as_ref(), &copy_error, view, padding)?
     } else {
-        bald_output_code_fill::copy_with_code_fill(par, output, files, fill, |par, view| {
-            copy::run(par, &copy, chunks.as_ref(), None, &copy_error, view, false)
+        let unplanned = copy.plan.ordered_chunk_bytes.is_none() && !copy.inputs.cache.is_enabled();
+        bald_output_code_fill::copy_with_code_fill(par, output, files, fill, unplanned, |par, view, padding| {
+            copy::run(par, &copy, chunks.as_ref(), None, &copy_error, view, padding)
         })?
     };
     // No parallel copy or fill is still running. Borrow the full output now,

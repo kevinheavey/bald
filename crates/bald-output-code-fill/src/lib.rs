@@ -101,11 +101,94 @@ pub fn write_code_fill(
     layout: CodeFillLayout<'_, '_>,
     copy_pads: bool,
 ) {
-    write_gaps(par, prepare(out, &layout), files, layout, copy_pads);
+    write_gaps(par, prepare(out, &layout), files, layout, copy_pads, None);
 }
 
-/// On a fresh output, copy alongside executable gap writes. Neither branch gets
-/// the full output slice, and the shared view cannot escape the join.
+fn prepare<'a>(out: &'a mut ImageMut<'_>, layout: &CodeFillLayout<'_, '_>) -> SharedMut<'a, u8> {
+    if let Some(byte) = layout.image.filler {
+        write_filler(out, layout, byte);
+    }
+    out.shared()
+}
+
+/// Ordered and reused runs already have a copy plan. A fresh placement
+/// walk can also collect its per-file padding.
+pub enum Padding<'view, 'link> {
+    Separate,
+    Ordered,
+    Fresh(&'view FreshCopy<'view, 'link>),
+}
+
+impl<'view, 'link> Padding<'view, 'link> {
+    pub fn planned(pad: bool) -> Self {
+        if pad { Self::Ordered } else { Self::Separate }
+    }
+
+    pub fn fresh(self) -> &'view FreshCopy<'view, 'link> {
+        let Self::Fresh(work) = self else { unreachable!("unplanned copy needs a placement walk") };
+        work
+    }
+}
+
+/// Build each file's executable extents as the fresh writer visits its
+/// placements. A complete walk publishes a single set of gaps per file.
+pub struct FreshCopy<'a, 'link> {
+    layout: CodeFillLayout<'a, 'link>,
+    files: &'a [FileRef<'link>],
+    by_file: Option<&'a [bald_par::Once<FileFill>]>,
+}
+
+impl FreshCopy<'_, '_> {
+    pub fn gathers(&self) -> bool {
+        self.by_file.is_some()
+    }
+
+    #[inline]
+    pub fn copy_file<E>(
+        &self,
+        fi: usize,
+        mut copy: impl FnMut(usize, bald_layout_placement::Placement) -> Result<(), E>,
+    ) -> Result<(), E> {
+        let file = &self.layout.placements[fi];
+        let listed = self.layout.placement_candidates.get(fi).copied().flatten();
+        debug_assert!(bald_layout_placement::candidates_cover(file, listed));
+        let candidates = bald_layout_placement::Candidates::new(listed, file.len());
+        let Some(by_file) = &self.by_file else {
+            for index in candidates {
+                copy(index, file.at(index))?;
+            }
+            return Ok(());
+        };
+        let mut fill = FileFill::default();
+        for index in candidates {
+            let p = file.at(index);
+            let Some(section) = p.out_sec.output_section() else { continue };
+            let id = InputSectionId::from_usize_unchecked(fi, index);
+            if self.layout.icf_folded.contains(&id) {
+                continue;
+            }
+            if let Some(out) = self.layout.outsecs.get(section.index())
+                && out.flags & SHF_EXECINSTR != 0
+                && !out.is_nobits()
+                && out.size > 0
+            {
+                let size = self.files[fi].section_geometry(index).0;
+                if size != 0 {
+                    fill.add(section, p.offset, size, false);
+                }
+            }
+            copy(index, p)?;
+        }
+        assert!(by_file[fi].set(fill).is_ok());
+        Ok(())
+    }
+}
+
+/// The fresh writer visits each file once with [`FreshCopy::copy_file`].
+/// With folded aliases the copy and padding need the same membership
+/// tests. Fuse the walks unless recording cached jobs, relaxing sections,
+/// using incremental slots or copying a preordered plan. A failed walk
+/// never publishes incomplete extents. The shared view cannot escape.
 ///
 /// ```compile_fail
 /// use bald_output_code_fill::{CodeFillLayout, copy_with_code_fill};
@@ -116,25 +199,37 @@ pub fn write_code_fill(
 ///     out: &'a mut ImageMut<'_>,
 ///     layout: CodeFillLayout<'_, '_>,
 /// ) -> SharedMut<'a, u8> {
-///     copy_with_code_fill(par, out, &[], layout, |_, view| view)
+///     copy_with_code_fill(par, out, &[], layout, true, |_, view, _| Ok::<_, ()>(view)).unwrap()
 /// }
 /// ```
-pub fn copy_with_code_fill<R: Send>(
+pub fn copy_with_code_fill<'a, 'link, R: Send, E: Send>(
     par: &Par,
     out: &mut ImageMut<'_>,
-    files: &[FileRef],
-    layout: CodeFillLayout<'_, '_>,
-    copy: impl FnOnce(&Par, SharedMut<'_, u8>) -> R + Send,
-) -> R {
+    files: &'a [FileRef<'link>],
+    layout: CodeFillLayout<'a, 'link>,
+    unplanned: bool,
+    copy: impl FnOnce(&Par, SharedMut<'_, u8>, Padding<'_, 'link>) -> Result<R, E> + Send,
+) -> Result<R, E> {
     let output = prepare(out, &layout);
-    par.join(|par| write_gaps(par, output, files, layout, false), |par| copy(par, output)).1
-}
-
-fn prepare<'a>(out: &'a mut ImageMut<'_>, layout: &CodeFillLayout<'_, '_>) -> SharedMut<'a, u8> {
-    if let Some(byte) = layout.image.filler {
-        write_filler(out, layout, byte);
+    let work = FreshCopy { layout, files, by_file: None };
+    if unplanned
+        && layout.deletions.is_empty()
+        && !layout.image.incremental.uses_slots()
+        && !layout.icf_folded.is_empty()
+    {
+        let slots: Vec<_> = (0..files.len()).map(|_| bald_par::Once::new()).collect();
+        let work = FreshCopy { by_file: Some(&slots), ..work };
+        let result = copy(par, output, Padding::Fresh(&work))?;
+        let per_file = slots.into_iter().map(|f| f.into_inner().expect("missing fresh copy")).collect();
+        write_gaps(par, output, files, layout, false, Some(per_file));
+        Ok(result)
+    } else {
+        par.join(
+            |par| write_gaps(par, output, files, layout, false, None),
+            |par| copy(par, output, Padding::Fresh(&work)),
+        )
+        .1
     }
-    out.shared()
 }
 
 fn write_gaps(
@@ -143,6 +238,7 @@ fn write_gaps(
     files: &[FileRef],
     layout: CodeFillLayout<'_, '_>,
     copy_pads: bool,
+    gathered: Option<Vec<FileFill>>,
 ) {
     let relaxed_x86 = layout.lld && layout.arch.is_x86_family() && !layout.deletions.is_empty();
     if copy_pads && !relaxed_x86 {
@@ -189,15 +285,16 @@ fn write_gaps(
     // rare out-of-order section walks its files again. Keeping all of them
     // cost ~360 MiB of fresh pages on a Chrome debug link.
     let keep_found = layout.image.incremental.uses_slots() && layout.arch.is_x86_family();
-    let per_file: Vec<FileFill> = par
-        .iter(layout.placements)
-        .enumerate()
-        .map(|(fi, file)| {
-            let mut fill = FileFill::default();
-            contributions(fi, file, &mut |section, offset, size| fill.add(section, offset, size, keep_found));
-            fill
-        })
-        .collect();
+    let per_file: Vec<FileFill> = gathered.unwrap_or_else(|| {
+        par.iter(layout.placements)
+            .enumerate()
+            .map(|(fi, file)| {
+                let mut fill = FileFill::default();
+                contributions(fi, file, &mut |section, offset, size| fill.add(section, offset, size, keep_found));
+                fill
+            })
+            .collect()
+    });
     let mut cursor = vec![0u64; layout.outsecs.len()];
     // A section whose contributions did NOT come out in ascending order
     // — `--symbol-ordering-file`, `--reverse-sections`, the constructor
@@ -319,8 +416,6 @@ fn write_gaps(
         reach = reach.max(end);
         keep
     });
-    let local_gaps = per_file.iter().flat_map(|file| &file.gaps);
-    let local_gaps: Vec<_> = local_gaps.filter(|&&(sec, _, _)| !jumbled[sec.index()]).collect();
     // Only relaxed x86 tails can fall through into an alignment gap.
     let mut fallthrough = Vec::new();
     if relaxed_x86 {
@@ -382,7 +477,15 @@ fn write_gaps(
     };
     par.join(
         |par| par.iter(&fills).chain(par.iter(&jumbled_fills).flatten()).for_each(fill_gap),
-        |par| par.iter(&local_gaps).for_each(|gap| fill_gap(gap)),
+        |par| {
+            // The common case has many small files. Keep each file's gaps
+            // together and avoid a serial pass building a second index.
+            par.iter(&per_file)
+                .map(|file| file.gaps.as_slice())
+                .flatten()
+                .filter(|gap| !jumbled[gap.0.index()])
+                .for_each(fill_gap);
+        },
     );
 }
 

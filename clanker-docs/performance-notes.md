@@ -4,6 +4,34 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Padding executable sections after folding (2027-01-02)
+
+Yauld assigns adjacent input sections to output ranges of about 2 MiB.
+Forcing Bald's existing ordered jobs on these links added about 5 ms
+to the x86-64 Chromium writer and 11 ms to Godot's. Constructing the
+full list of jobs is substantial work.
+
+On fresh links with folded aliases, collect the gaps and extent of each
+file while copying. Both operations need the same placements and the
+same test for a folded alias. Publish a file's gaps only after visiting
+every placement. The existing fill pass still deals with out-of-order
+sections, veneers and linker-owned bytes. Keep the two walks separate
+for relaxation, cached plans and incremental slots. Without folding,
+the combined walk cost 13 ms on Godot in an earlier trial.
+
+An initial version saved a median 5.9 ms in the writer and 7.4 ms
+overall in ten paired x86-64 Chromium links against `a212052174`.
+Six Arm64 Chromium pairs saved 1.0 and 3.3 ms. Five Godot pairs and
+four Clang pairs gave +2.0 and +0.5 ms overall.
+
+After moving the collection into the code fill crate, three clean
+pairs on each Chromium input saved 8.4 ms (x86-64) and 5.4 ms
+(Arm64) in the writer. Excluded one pair on each input with competing
+work on sibling threads. The whole links were 13.9 and 27.7 ms
+faster, but layout alone varied by over 16 ms on Arm64. Godot and
+Clang changed by −2.4 and +0.6 ms overall. These are warm eight-thread
+links on a Ryzen 9 7950X3D with small pages and no build ID.
+
 ## Collecting local symbols without copying them twice (2027-01-02)
 
 Auld and Yauld can read local symbols from the input again at write time.

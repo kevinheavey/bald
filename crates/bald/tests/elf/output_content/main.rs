@@ -553,3 +553,53 @@ fn strip_all_leaves_out_the_symbol_table_headers() {
 }
 
 mod aarch64_many_merge;
+
+#[test]
+fn fresh_folded_copy_pads_each_executable_output_in_section_order() {
+    use bald_test_support_elf::elf_harness::link_lld_ok;
+    use bald_test_support_host_tools::elf_image::Image;
+
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("start.s", ".section .text.entry,\"ax\"\n.p2align 5\n.globl _start\n_start: .fill 4,1,195\n");
+    let mut order = String::new();
+    let mut text = vec![0xc3; 4];
+    let mut aux = Vec::new();
+    for i in 0..8u8 {
+        // One folded alias between kept pieces, and a distinct executable
+        // output whose order stays unchanged when .text is reordered.
+        let a = 0x40 + i;
+        let b = 0x50 + i;
+        let c = 0x60 + i;
+        t.add_source(
+            &format!("piece{i}.s"),
+            &format!(
+                ".section .text.a{i},\"ax\"\n.p2align 5\n.globl a{i}\na{i}: .fill 4,1,{a}\n\
+                 .section .text.twin{i},\"ax\"\n.p2align 5\n.globl twin{i}\ntwin{i}: .fill 4,1,195\n\
+                 .section .aux,\"ax\"\n.p2align 4\n.byte {c}\n\
+                 .section .text.b{i},\"ax\"\n.p2align 5\n.globl b{i}\nb{i}: .fill 4,1,{b}\n"
+            ),
+        );
+        order = format!("b{i}\na{i}\n{order}");
+        for byte in [a, b] {
+            text.resize(text.len().next_multiple_of(32), 0xcc);
+            text.extend([byte; 4]);
+        }
+        aux.resize(aux.len().next_multiple_of(16), 0xcc);
+        aux.push(c);
+    }
+    t.add_source("alias.s", ".section .text.alias,\"ax\"\n.p2align 5\n.globl alias\nalias: .fill 4,1,195\n");
+    let file = t.write("reverse", format!("{order}_start\n"));
+    let reverse = format!("--symbol-ordering-file={}", file.display());
+    for (flag, expected) in [("--build-id=none", text.clone()), (reverse.as_str(), text.into_iter().rev().collect())] {
+        let exe = link_lld_ok(&t, &["--icf=all", "--threads=4", flag]);
+        let image = Image::read(&exe);
+        let entry = image.symbol("_start");
+        assert_eq!(image.symbol("alias"), entry);
+        for i in 0..8 {
+            assert_eq!(image.symbol(&format!("twin{i}")), entry);
+        }
+        assert_eq!(image.contents(image.expect(".text")), expected);
+        assert_eq!(image.contents(image.expect(".aux")), aux);
+        std::fs::remove_file(exe).unwrap();
+    }
+}

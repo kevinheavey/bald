@@ -10,6 +10,7 @@ use bald_layout_merge_types::{MergeWrite, MergeWriteGroup, OutputSection};
 use bald_output_apply_types::prefetch_job_source;
 use bald_output_apply_types::{Job, JobGap, JobSpan, OutputRange};
 use bald_output_bytes::copy_bytes;
+use bald_output_code_fill::{FreshCopy, Padding};
 use bald_output_compare::Context;
 use bald_output_content_gate::{ChunkGate, EarlyDigest};
 use bald_output_content_validate::{ValidatedOutput, placed_job, validate_jobs, validate_reused_gaps, validate_spans};
@@ -330,7 +331,7 @@ pub(super) fn run<'a>(
     gate: Option<&'a ChunkGate<'a>>,
     copy_error: &CopyError,
     output: SharedMut<'_, u8>,
-    pad: bool,
+    padding: Padding<'_, '_>,
 ) -> Result<CopyRun> {
     let output_len = output.len();
     let validated = ValidatedOutput::new(output_len, request.inputs.layout.image.file_data_end)?;
@@ -423,20 +424,14 @@ pub(super) fn run<'a>(
             });
         });
     } else if let Some(chunk_bytes) = request.plan.ordered_chunk_bytes {
+        let pad = matches!(padding, Padding::Ordered);
         OrderedCopy { pad, jobs: request.plan.jobs, spans: request.plan.spans, writer: &writer, merge, gate }.run(
             par,
             chunk_bytes,
             overlap_merge,
         );
     } else {
-        run_fresh(
-            par,
-            &writer,
-            merge,
-            overlap_merge,
-            request.mode.prepared_covers_output,
-            request.inputs.layout.placement_candidates,
-        )?;
+        run_fresh(par, &writer, merge, overlap_merge, request.mode.prepared_covers_output, padding.fresh())?;
     }
     Ok(CopyRun { overlap_merge, validated, compare_metadata })
 }
@@ -466,7 +461,7 @@ fn run_fresh<'link>(
     merge: MergeWriter<'_>,
     overlap_merge: bool,
     prepared_covers_output: bool,
-    candidates: &[Option<&[u32]>],
+    walk: &FreshCopy<'_, '_>,
 ) -> Result<()> {
     let icf_folded = writer.context.layout.icf_folded;
     if writer.context.layout.placements.len() != writer.context.files.len() {
@@ -489,13 +484,10 @@ fn run_fresh<'link>(
             };
             let mut file_jobs = Vec::new();
             let mut file_dels = Vec::new();
-            let listed = candidates.get(file_index).copied().flatten();
-            debug_assert!(bald_layout_placement::candidates_cover(placements, listed));
-            for section_index in bald_layout_placement::Candidates::new(listed, placements.len()) {
+            walk.copy_file(file_index, |section_index, placement| -> Result<()> {
                 let section = &object.sections[section_index];
-                let placement = &placements.at(section_index);
                 let Some(output_id) = placement.out_sec.output_section() else {
-                    continue;
+                    return Ok(());
                 };
                 let section_id = InputSectionId::from_usize_unchecked(file_index, section_index);
                 if record && section.sh_size == 0 {
@@ -503,9 +495,9 @@ fn run_fresh<'link>(
                 }
                 if section.sh_type == SHT_NOBITS
                     || section.sh_size == 0
-                    || (!icf_folded.is_empty() && icf_folded.contains(&section_id))
+                    || (!walk.gathers() && !icf_folded.is_empty() && icf_folded.contains(&section_id))
                 {
-                    continue;
+                    return Ok(());
                 }
                 let output_section = layout
                     .outsecs
@@ -518,7 +510,7 @@ fn run_fresh<'link>(
                     || output_section.ignores_input_contents()
                     || output_section.flags & SHF_COMPRESSED != 0
                 {
-                    continue;
+                    return Ok(());
                 }
                 let source = object.section_bytes(section_index)?;
                 let size = (source.len() as u64)
@@ -535,7 +527,7 @@ fn run_fresh<'link>(
                     if let Err(error) = context.materialize_fresh(par, file, &job, dst, source) {
                         writer.error.report(&job, error);
                     }
-                    continue;
+                    return Ok(());
                 }
                 if record {
                     let section = SectionId::from_usize_unchecked(section_index);
@@ -551,7 +543,8 @@ fn run_fresh<'link>(
                 // SAFETY: size came from the source byte slice minus checked
                 // deletion totals, bounds and disjoint finalized placements.
                 unsafe { writer.run(par, &job, CopyMode::Supplied(source)) };
-            }
+                Ok(())
+            })?;
             if record && !file_jobs.is_empty() {
                 cache::record_jobs(cache_ref, object.cache_record, file_jobs, file_dels);
             }
