@@ -1,5 +1,6 @@
 use bald_args_common::CommonArgs;
 use bald_call_graph_types::NamedCallGraphEdge;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub enum SectionOrder {
@@ -366,7 +367,7 @@ pub struct ContentOptions {
     pub relocatable_merge_sections: bool,
     /// `--discard-section=NAME`, less any `--no-discard-section=NAME` given
     /// later: input sections of exactly these names are left out.
-    pub discard_sections: Vec<String>,
+    pub discard_sections: BTreeSet<String>,
 }
 #[derive(Clone, Default)]
 pub struct LinkingArgs {

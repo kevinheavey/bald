@@ -26475,11 +26475,13 @@ dependencies = [
 name = "bald-resolve-wrappers"
 version = "25.0.0"
 dependencies = [
+ "bald-elf-types",
  "bald-input-name",
  "bald-input-storage",
  "bald-input-types",
  "bald-resolve-types",
  "bald-script-name",
+ "rustc-hash",
 ]
 
 [[package]]

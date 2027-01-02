@@ -124,7 +124,7 @@ pub struct SectionOptions<'a> {
     pub zero_to_bss: bool,
     pub relocatable_merge_sections: bool,
     pub merge_sections: bool,
-    pub discard_sections: &'a [String],
+    pub discard_sections: &'a std::collections::BTreeSet<String>,
 }
 
 /// Runtime-loader metadata and dynamic-dependency policy.

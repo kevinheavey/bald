@@ -6,6 +6,7 @@ use anyhow::Result;
 use bald_layout_script_flags::relocations_discarded_in;
 use bald_script_claim::{Claim, Discards, FileClaims};
 use rayon::prelude::*;
+use std::collections::BTreeSet;
 pub mod ctf;
 mod excluded;
 pub mod stabs;
@@ -469,7 +470,7 @@ fn converts(obj: &ObjectFile<'_>, index: usize, shdr: &Shdr) -> Result<bool> {
 pub fn discard_sections(
     par: &bald_par::Par,
     files: &[FileRef<'_>],
-    names: &[String],
+    names: &BTreeSet<String>,
     script: Option<&Sections>,
     discarded: &mut [Option<Vec<bool>>],
 ) -> Result<()> {
@@ -479,7 +480,7 @@ pub fn discard_sections(
                 continue;
             }
             let name = obj.section_name(shdr);
-            if names.iter().any(|wanted| wanted.as_bytes() == name) {
+            if std::str::from_utf8(name).is_ok_and(|name| names.contains(name)) {
                 mask.get_or_insert_with(|| vec![false; obj.sections.len()])[index] = true;
             }
         }

@@ -353,6 +353,7 @@ impl<'a> StartStop<'a> {
         include_link_order: bool,
     ) -> Self {
         let (mut markers, mut names) = defined_markers::<false>(resolution);
+        let mut known: FxHashSet<_> = markers.iter().map(|&(global, _)| global).collect();
         if let Some(script) = script {
             for (name, provide, _) in script.symbols() {
                 if !script.lld && !provide {
@@ -364,7 +365,7 @@ impl<'a> StartStop<'a> {
                 if !matches!(
                     resolution.globals[global.index()].def,
                     Definition::LinkerDefined | Definition::Absolute { .. } | Definition::Section(_)
-                ) || markers.iter().any(|&(known, _)| known == global)
+                ) || known.contains(&global)
                 {
                     continue;
                 }
@@ -372,6 +373,7 @@ impl<'a> StartStop<'a> {
                 else {
                     continue;
                 };
+                known.insert(global);
                 markers.push((global, names.add(suffix)));
             }
         }
@@ -384,9 +386,7 @@ impl<'a> StartStop<'a> {
             let Some(suffix) = refs.iter().find_map(|name| bald_resolve_types::start_stop_target(name)) else {
                 continue;
             };
-            if matches!(resolution.globals[global.index()].def, Definition::LinkerDefined)
-                && !markers.iter().any(|&(known, _)| known == global)
-            {
+            if matches!(resolution.globals[global.index()].def, Definition::LinkerDefined) && known.insert(global) {
                 markers.push((global, names.add(suffix)));
             }
         }

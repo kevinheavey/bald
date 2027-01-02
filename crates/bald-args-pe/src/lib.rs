@@ -1,5 +1,6 @@
 pub mod entry;
 use bald_msvc_profile::{Mode, Options, Training};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// lld-link treats the final dot in a filename as the start of its extension,
@@ -414,7 +415,7 @@ pub struct PeArgs {
     /// `/INCLUDEGLOB:pattern`: root every known symbol the glob matches.
     pub include_glob: Vec<String>,
     /// `/DISCARD-SECTION:name`: input sections dropped by exact name.
-    pub discard_sections: Vec<String>,
+    pub discard_sections: BTreeSet<String>,
     /// `/NODBGDIRMERGE`: the debug directory goes in its own `.cvinfo`.
     pub no_dbg_dir_merge: bool,
     /// `/BUILD-ID`: a CodeView record even without a PDB.

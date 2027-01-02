@@ -38,16 +38,11 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "--zero-to-bss" => layout.content.zero_to_bss = true,
         "--relocatable-merge-sections" => layout.content.relocatable_merge_sections = true,
         "--discard-section" => {
-            let name = next(arg)?.to_string();
-            let names = &mut layout.content.discard_sections;
-            if !names.contains(&name) {
-                names.push(name);
-            }
+            layout.content.discard_sections.insert(next(arg)?.to_string());
             layout.content.explicit_elf_option = Some(ElfOnlyOption::DiscardSection);
         }
         "--no-discard-section" => {
-            let name = next(arg)?;
-            layout.content.discard_sections.retain(|n| n != name);
+            layout.content.discard_sections.remove(next(arg)?);
             layout.content.explicit_elf_option = Some(ElfOnlyOption::NoDiscardSection);
         }
         "--warn-symbol-ordering" => layout.warn_symbol_ordering = true,

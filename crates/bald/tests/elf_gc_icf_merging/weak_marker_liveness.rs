@@ -117,3 +117,41 @@ fn collected_weak_markers_keep_shared_definitions() {
         assert_eq!(run(&image).status.code(), Some(0));
     }
 }
+
+/// As in GNU ld, a script symbol that is a marker's value keeps the sections
+/// that the marker names, also when several symbols are and one is repeated.
+#[test]
+fn script_aliases_of_markers_keep_the_marked_sections() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let object = t.obj(
+        "a.s",
+        ".globl _start\n_start: lea m0(%rip),%rax\nlea m1(%rip),%rax\nret\n\
+         .section s0,\"aw\"\n.quad 7\n.section s1,\"aw\"\n.quad 7\n.section s2,\"aw\"\n.quad 7\n",
+        &[],
+    );
+    for provided in [false, true] {
+        let assign = |name: &str, marker: &str| match provided {
+            true => format!("PROVIDE({name} = {marker});\n"),
+            false => format!("{name} = {marker};\n"),
+        };
+        let aliases = [assign("m0", "__stop_s0"), assign("m1", "__start_s1"), assign("m1", "__start_s1")].concat();
+        let script = t.path("aliases.ld");
+        std::fs::write(&script, format!("SECTIONS {{ .text : {{ *(.text) }}\n{aliases}}}\n")).unwrap();
+        for linker in [bald_bfd_executable(), "ld.bfd".into()] {
+            let image = t.path("image");
+            uncached(&linker)
+                .arg("--gc-sections")
+                .arg(&object)
+                .arg(&script)
+                .output_file(&image)
+                .checked_as("link script aliases of markers");
+            let image = std::fs::read(&image).unwrap();
+            let named = |name: &[u8]| image.windows(name.len()).any(|bytes| bytes == name);
+            assert_eq!(
+                [b"\0s0\0", b"\0s1\0", b"\0s2\0"].map(|name: &[u8; 4]| named(name)),
+                [true, true, false],
+                "provided={provided}, linker={linker:?}"
+            );
+        }
+    }
+}

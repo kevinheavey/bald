@@ -407,8 +407,21 @@ pub fn header_anchor(name: &[u8], lld: bool, names: &bald_layout_script_types::S
 /// Whether `name` is a `--defsym` alias of a symbol LLD places at the image's
 /// headers. The alias moves with them, though no section contains them.
 pub fn header_alias(aliases: &[(&[u8], &[u8])], lld: bool, name: &[u8]) -> bool {
-    lld && bald_resolve_names::alias_targets(aliases, name)
-        .any(|target| matches!(target, b"__ehdr_start" | b"__executable_start" | b"__dso_handle"))
+    lld && bald_resolve_names::alias_targets(aliases, name).any(names_header)
+}
+
+fn names_header(name: &[u8]) -> bool {
+    matches!(name, b"__ehdr_start" | b"__executable_start" | b"__dso_handle")
+}
+
+/// The aliases that `header_alias` accepts, from one pass over their chains.
+pub fn header_aliases<'a>(aliases: &[(&'a [u8], &'a [u8])], lld: bool) -> Vec<&'a [u8]> {
+    let ends = if lld { alias_ends(aliases, names_header) } else { FxHashMap::default() };
+    let moves = |alias: &[u8]| match names_header(alias) {
+        true => header_alias(aliases, lld, alias),
+        false => ends.get(alias).is_some_and(|end| names_header(end)),
+    };
+    aliases.iter().map(|&(alias, _)| alias).filter(|&alias| moves(alias)).collect()
 }
 
 /// The first name along each alias's chain that `stop` accepts or that is not
@@ -476,6 +489,8 @@ fn alias_ends_match_a_walk_along_each_chain() {
                     })
                 });
                 assert_eq!(header_alias(&aliases, true, name), expected);
+                let listed = header_aliases(&aliases, true).contains(&name);
+                assert_eq!(listed, expected && aliases.iter().any(|(alias, _)| *alias == name));
             }
             aliases.reverse();
         }

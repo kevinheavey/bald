@@ -409,6 +409,7 @@ pub fn adjusted(
             let used_undefined = |name: &[u8]| spelled.as_ref().is_some_and(|m| m.mentioned(name) && !m.defined(name));
             bald_script_wrap::lld_declare(script, &elf.dynamic.wrap, used_undefined)
         });
+        let declared: FxHashSet<String> = declared.into_iter().collect();
         let (values, aliases) =
             (elf.dynamic.defsyms.iter().map(|d| &d.0), elf.dynamic.defsym_aliases.iter().map(|d| &d.0));
         // It grows with the names added below: a wrapper can be wrapped itself.

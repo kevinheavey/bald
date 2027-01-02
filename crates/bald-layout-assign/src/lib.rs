@@ -527,9 +527,8 @@ pub fn assign_addresses<'link>(
         && let Some(first) =
             layout.sections.order.iter().find(|s| layout.sections.outsecs[**s].flags & bald_elf_types::SHF_ALLOC != 0)
     {
-        for &(alias, _) in &resolution.linker_aliases {
-            if bald_layout_symbol_range::header_alias(&resolution.linker_aliases, options.sections.lld, alias)
-                && !symbols.script_syms.contains_key(alias)
+        for alias in bald_layout_symbol_range::header_aliases(&resolution.linker_aliases, options.sections.lld) {
+            if !symbols.script_syms.contains_key(alias)
                 && let Some(global) = resolution.lookup_idx(alias)
             {
                 resolution.script_sections.get_or_insert_with(Default::default).insert(global, first.index() as u32);

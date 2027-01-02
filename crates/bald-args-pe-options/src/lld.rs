@@ -187,7 +187,7 @@ pub fn handle(
         }
         "includeoptional" => pe.include_optional.push(required()?.to_owned()),
         "includeglob" => pe.include_glob.push(required()?.to_owned()),
-        "discard-section" => pe.discard_sections.push(required()?.to_owned()),
+        "discard-section" => _ = pe.discard_sections.insert(required()?.to_owned()),
         "winsysroot" => {
             pending.win_sysroot = joined_path(value, arg)?;
             pending.dia_from_sysroot = true;

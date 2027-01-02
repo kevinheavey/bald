@@ -114,3 +114,22 @@ fn an_unreferenced_strong_common_makes_its_wrapper_strong() {
         assert_eq!(globals[wrapper.index()].strong_ref(), expected);
     }
 }
+
+/// Each root asks about its own name: a name among the roots is one that
+/// nothing resolved, as without inputs nothing refers to it.
+#[test]
+fn many_unresolved_real_roots_keep_their_order_and_spelling() {
+    let storage = LinkStorage::new();
+    let keys = storage.name_hash().keys();
+    let shards = bald_resolve_types::NameIndex::new(
+        (0..NSHARDS).map(|_| Shard::with_capacity_in(0, ArenaAlloc::new(&storage))).collect(),
+        None,
+    );
+    let wrap = ["a", "b", "c"].map(str::to_owned);
+    let roots = ["__real_a", "x", "b", "__real_b", "__real_d", "__real_a"].map(Into::into);
+    let found = super::roots::real(&shards, keys, &mut [], &[], &roots, &wrap).unwrap();
+    let found: Vec<_> = found.iter().map(|name| name.as_bytes()).collect();
+    assert_eq!(found, [b"__real_a".as_slice(), b"x", b"b", b"b", b"__real_d", b"__real_a"]);
+    assert!(super::roots::real(&shards, keys, &mut [], &[], &roots, &[]).is_none());
+    assert!(super::roots::real(&shards, keys, &mut [], &[], &roots[1..3], &wrap).is_none());
+}

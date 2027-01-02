@@ -1,15 +1,16 @@
 //! Discard named sections before their definitions enter archive resolution.
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SCN_LNK_COMDAT, IMAGE_SCN_LNK_REMOVE, IMAGE_SYM_CLASS_EXTERNAL};
+use std::collections::BTreeSet;
 
 /// `member`: whether the object comes from an archive.
-pub fn rewrite(data: &[u8], names: &[String], member: bool) -> Option<Vec<u8>> {
+pub fn rewrite(data: &[u8], names: &BTreeSet<String>, member: bool) -> Option<Vec<u8>> {
     if names.is_empty() {
         return None;
     }
     let object = CoffObject::parse("<discard-section>", data).ok()?;
     let dropped: Vec<_> = (0..object.sections.len())
-        .map(|index| names.iter().any(|name| name.as_bytes() == object.section_name_at(index)))
+        .map(|index| std::str::from_utf8(object.section_name_at(index)).is_ok_and(|name| names.contains(name)))
         .collect();
     if !dropped.iter().any(|&drop| drop) {
         return None;

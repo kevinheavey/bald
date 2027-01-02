@@ -66,6 +66,7 @@ pub fn run<'a, const STRICT: bool>(
         }
     }
     let mut references: FxHashSet<_> = script.value_refs().into_iter().collect();
+    let starts: FxHashMap<&[u8], u64> = opts.section_starts.iter().map(|(name, at)| (name.as_bytes(), *at)).collect();
     for output in script.commands().iter().filter_map(Command::output) {
         let mut extra = Vec::new();
         for expr in output.subalign.iter().chain(output.type_expression.as_deref()) {
@@ -194,9 +195,9 @@ pub fn run<'a, const STRICT: bool>(
                         .unwrap_or(if dropped { 1 } else { section.align });
                     ensure!(alignment.is_power_of_two(), "invalid PE script alignment");
                     // `-Ttext` and `--section-start` replace the script's address.
-                    let start = opts.section_starts.iter().rev().find(|start| start.0.as_bytes() == section.name);
+                    let start = starts.get(&section.name[..]);
                     let value = match (start, &output.addr) {
-                        (Some(&(_, start)), _) => Some(start),
+                        (Some(&start), _) => Some(start),
                         (None, Some(expr)) => Some(bald_script_expr::eval(expr, &env)?),
                         (None, None) => None,
                     };

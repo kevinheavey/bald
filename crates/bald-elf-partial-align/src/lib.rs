@@ -225,8 +225,10 @@ pub fn addresses(bin: &mut Bin<'_>, starts: &[(String, u64)], lld: bool) {
     }
     // Script descriptions already consumed the override in their own walk;
     // repeated names must retain each subsequent description's address.
+    // The first of a name counts.
+    let starts: FxHashMap<&[u8], u64> = starts.iter().rev().map(|(name, at)| (name.as_bytes(), *at)).collect();
     for section in bin.outsecs.secs.iter_mut().filter(|section| section.script_index().is_none()) {
-        if let Some((_, address)) = starts.iter().find(|(name, _)| name.as_bytes() == section.name.as_ref()) {
+        if let Some(address) = starts.get(section.name.as_ref()) {
             section.addr = *address;
         }
     }

@@ -15224,3 +15224,22 @@ linear. These were not:
 
 Chains in which each section's size follows from the next one's still take a round of the layout for each (2,400: 7 s; GNU ld and LLD stop before
 their values are right). `bald_layout_script_replay::rounds` bounds them.
+
+A sixteenth audit gave every option of each driver, alone, repeated and in random combinations, to inputs at N and 4N, damaged 30,000 secondary
+inputs (shared and import libraries, resources, stubs, scripts, lists), and read the sources for searches of a list for each symbol. The last found
+most. Shapes that reach such a search need an option and an input that name the same things. At 32,000 names:
+
+| Options | Before | After |
+|---|---:|---:|
+| `--discard-section` for each of 40,000 sections | 1.89 s | 0.04 s |
+| `--wrap=X -u __real_X`, 64,000 defined in an archive | 3.18 s | 0.79 s |
+| `--wrap=X` of common symbols | 0.23 s | 0.09 s |
+| `--wrap=X`, a shared library needs undefined X | 0.74 s | 0.12 s |
+| `--wrap=X` and a script with `PROVIDE(X = .)` | 0.92 s | 0.36 s |
+| `--defsym=X=__start_Y` | 0.71 s | 0.14 s |
+| Script `X = __start_Y` with `--gc-sections`, GNU mode | 0.28 s | 0.14 s |
+| `-r --section-start=X=N`, GNU mode | 1.07 s | 0.60 s |
+
+Measure CPU time with `--no-fork`: otherwise the linker's work is in a process that `RUSAGE_CHILDREN` of its caller leaves out.
+Left as they are: `--section-start`, whose parser and `note_groups` compare each name with every other (0.6 s; the Lean proofs state both
+functions), and `--why-live=*`, whose report grows with the square of a chain's length (8,000 functions: 2.3 GB).

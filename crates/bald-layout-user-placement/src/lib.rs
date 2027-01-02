@@ -264,12 +264,11 @@ pub fn coalesce_text_prefix(
     order: &[OutputSectionId],
     starts: &[(String, u64)],
 ) -> bool {
+    let placed: rustc_hash::FxHashSet<&[u8]> = starts.iter().map(|(name, _)| name.as_bytes()).collect();
     if segments.is_empty()
         || segments.iter().any(|segment| {
             segment.flags & PF_W != 0
-                || order[segment.first..=segment.last]
-                    .iter()
-                    .any(|id| starts.iter().any(|(name, _)| name.as_bytes() == sections[*id].name.as_ref()))
+                || order[segment.first..=segment.last].iter().any(|id| placed.contains(sections[*id].name.as_ref()))
         })
     {
         return false;

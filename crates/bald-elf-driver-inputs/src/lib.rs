@@ -213,7 +213,8 @@ pub fn check_shlib_undefined_with_action<'link>(
         let found = defined(&key) || defined(&[name, b"@@", version].concat());
         (!found).then_some(key)
     };
-    let wraps = |name: &[u8]| wrap.iter().any(|wrapped| wrapped.as_bytes() == name);
+    let wrapped: rustc_hash::FxHashSet<&[u8]> = wrap.iter().map(String::as_bytes).collect();
+    let wraps = |name: &[u8]| wrapped.contains(name);
     let unanswered =
         |loaded: bool,
          direct: &[&bald_dynamic::SharedObject],
