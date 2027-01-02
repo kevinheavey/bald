@@ -46,7 +46,8 @@ def object : bald_macho_input.MachoObject where
   has_weak_definitions := false
   lto_generated := false
   lto_mtime := 0#u32
-  lto_weak_losers := none, outranked := false
+  lto_weak_losers := none
+  outranked := false
   sections := vec [part 0#u32 4#u64 (vec []), part 0#u32 4#u64 (vec []), part 0#u32 4#u64 (vec []), part 0#u32 4#u64 (vec []), part 1#u32 96#u64 records, part 0#u32 4#u64 (vec []), part 2#u32 32#u64 (vec [⟨0#i32, 4#u32⟩, ⟨24#i32, 3#u32⟩])]
   symbols := vec [symbol 15#u8, symbol 15#u8, symbol 14#u8]
   references := ()

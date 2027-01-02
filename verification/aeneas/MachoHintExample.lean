@@ -66,7 +66,7 @@ theorem sound : setting.Sound fun _ => none where
 def hint : bald_macho_read.hints.MachoLoh := ⟨7#u8,Std.Array.make 3#usize [0#u64,4#u64,0#u64]⟩
 
 def object : bald_macho_input.MachoObject :=
-  ⟨none,"",few [] (by decide),0#i32,0#i32,0#u32,0#u32,0#u8,0#u32,false,false,0#u32,none,⟨few [code] (by decide)⟩,⟨few [] (by decide)⟩,(),false,
+  ⟨none,"",few [] (by decide),0#i32,0#i32,0#u32,0#u32,0#u8,0#u32,false,false,0#u32,none,false,⟨few [code] (by decide)⟩,⟨few [] (by decide)⟩,(),false,
     few [] (by decide),few [] (by decide),few [] (by decide),⟨few [] (by decide)⟩,⟨few [hint] (by decide)⟩,(0#u32,0#u32),⟨few [] (by decide)⟩,
     0#usize,0#usize⟩
 

@@ -93,7 +93,8 @@ def object : bald_macho_input.MachoObject where
   has_weak_definitions := false
   lto_generated := false
   lto_mtime := 0#u32
-  lto_weak_losers := none, outranked := false
+  lto_weak_losers := none
+  outranked := false
   sections := .from [⟨toStr "",toStr "",0#u64,8#u64,0#u32,0#u32,0#u64,0#u32,0#u32,.new _,none⟩] (by simp; scalar_tac)
   symbols := .new _
   references := ()

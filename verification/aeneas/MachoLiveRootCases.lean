@@ -50,7 +50,8 @@ def object (flags : Std.U32) : bald_macho_input.MachoObject (σ := Unit) where
   has_weak_definitions := false
   lto_generated := false
   lto_mtime := 0#u32
-  lto_weak_losers := none, outranked := false
+  lto_weak_losers := none
+  outranked := false
   sections := vec [part 0, part 9, part 10, part 0, part 0, part 13]
   symbols := vec [symbol 14 0x20 0, symbol 15 0x80 0, symbol 15 0xa0 0, symbol 14 0 0, symbol 0x11 0 8, symbol 1 0 8, symbol 14 0 0, symbol 15 0 0]
   references := ()
