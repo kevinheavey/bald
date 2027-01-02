@@ -578,7 +578,6 @@ fn link_full_two_stage<'arg: 'link, 'link>(
     let mut precreated_post_pool =
         if plan.precreate_post { Some(build_route_pool(plan.post_workers, runtime.riscv64)?) } else { None };
     timer.phase("startup");
-    bald_memory_advice::metadata_pages(true);
     let one_shot = input_context.storage().is_one_shot();
     if matches!(fast_relink_check, FastRelinkCheck::PrecreatedPostPool) {
         let Some(post_pool) = precreated_post_pool.as_ref() else {
@@ -611,6 +610,9 @@ fn link_full_two_stage<'arg: 'link, 'link>(
         }
         timer.phase("fast-relink");
     }
+    // Not before a relink attempt: its threads would each clear a whole huge
+    // page when they first touch the same one.
+    bald_memory_advice::metadata_pages(true);
     let start_preparation =
         || prepopulate_full_link(input_context, args, output_transaction, runtime, input_estimate, plan.post_workers);
     configure_parse(input_context, args, input_estimate);

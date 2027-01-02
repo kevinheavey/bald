@@ -96,7 +96,7 @@ pub struct Shelf<'l, 'c, 'link> {
     /// The full link folded identical sections: the image has no place for those it folded, though it keeps them.
     pub folded: bool,
 }
-/// What says whether an input's record is one to read the input for.
+/// What says whether an input's or a member's record is one to read it for.
 type Keep<'a> = dyn Fn(&str, &bald_input_cache_format::EntryView<'_>) -> bool + Sync + 'a;
 /// What one object says: names it uses and defines, and whether it is unreadable.
 type Found = (Vec<(Vec<u8>, bool)>, Vec<(Vec<u8>, bool)>, bool);
@@ -304,9 +304,9 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
         // A large link's records hold millions of names to ask `keep` of.
         let entries: Vec<_> = self.loaded.index.iter().collect();
         let mut paths: Vec<(String, bool)> = (par.into_iter(entries))
-            .filter_map(|(key, entry)| Some((std::str::from_utf8(key).ok().filter(|key| keep(key, entry))?, entry)))
+            .filter_map(|(key, entry)| Some((std::str::from_utf8(key).ok()?, entry)))
             .filter(|(key, _)| !key.ends_with(')') && !changed.contains(key))
-            .filter(|(key, _)| noted.is_none_or(|noted| noted.contains(key)))
+            .filter(|(key, entry)| noted.is_none_or(|noted| noted.contains(key)) && keep(key, entry))
             .map(|(key, entry)| (key.to_owned(), entry.meta().is_empty()))
             .collect();
         // A codegen unit a re-placing patch added has no record of its names
@@ -342,8 +342,9 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
             })
             .collect()
     }
-    /// Every unchanged object of `maps` the link has or could select; any unreadable input.
-    fn objects(&self, par: &Par, maps: &[Mapped<'link>]) -> (Vec<Member<'_>>, Option<String>) {
+    /// Every unchanged object of `maps` the link has or could select, without
+    /// the archive members whose records `keep` refuses; any unreadable input.
+    fn objects(&self, par: &Par, maps: &[Mapped<'link>], keep: &Keep<'_>) -> (Vec<Member<'_>>, Option<String>) {
         let placed: FxHashSet<&str> = (self.state.iter().flat_map(|s| &s.objects)).map(|o| o.key.as_str()).collect();
         let keys = self.recorded.get_or_init(par, |par| AllRecordedKeys::new(par, self.loaded));
         let inputs: Vec<_> = (maps.iter().map(|(path, map)| (path.as_str(), *map)))
@@ -376,15 +377,21 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
                 let Some(members) = bald_elf_archive_patch::regular_members(data) else {
                     return (Vec::new(), Some(path.to_owned()));
                 };
+                // A changed archive's records are of what it was.
+                let unchanged = input < maps.len();
                 // A rebuilt archive's members are renamed: each is its unit.
                 let objects = members
                     .into_iter()
-                    .map(|(name, member)| {
+                    .filter_map(|(name, member)| {
                         let key = format!("{path}({name})");
+                        if unchanged && self.loaded.index.get(key.as_str()).is_some_and(|entry| !keep(&key, entry)) {
+                            return None;
+                        }
                         let recorded = keys
                             .get(&key)
                             .or_else(|| placed.contains(bald_elf_replace_old::stable(&key).as_str()).then_some(key));
-                        Member { path: path.to_owned(), name: Some(name), data: member, archive: Some(data), recorded }
+                        let path = path.to_owned();
+                        Some(Member { path, name: Some(name), data: member, archive: Some(data), recorded })
                     })
                     .collect();
                 (objects, None)
@@ -406,11 +413,12 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
         }
     }
     pub fn tables(&self, par: &bald_par::Par) -> Tables<'_> {
-        self.tables_of(par, self.maps(par))
+        self.tables_of(par, self.maps(par), &|_, _| true)
     }
     /// As [`Self::tables`], of the objects that name one of `names` and of
-    /// those that hold others (an archive): what they say of `names` is all
-    /// that any says, and a large link's other objects are not read.
+    /// those that hold others (an archive, less the members the link selected
+    /// that name none): what they say of `names` is all that any says, and a
+    /// large link's other objects are not read.
     fn tables_for(&self, par: &Par, names: &FxHashSet<Vec<u8>>) -> Tables<'_> {
         let key = |n: &Vec<u8>| bald_input_name::name_key(self.keys, n);
         let wanted = Wanted::new(names.iter().map(|name| (key(name), ())));
@@ -421,7 +429,7 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
                 || entry.meta().iter().any(|m| wanted.get(m).is_some())
                 || placed.contains(bald_elf_replace_old::stable(key).as_str())
         };
-        self.tables_of(par, &self.mapped(par, &names))
+        self.tables_of(par, &self.mapped(par, &names), &names)
     }
     /// As [`Self::tables_for`], for the objects the link has that name one
     /// of `names` (`Tables::users`): an archive is read for a member it
@@ -445,7 +453,7 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
             Some(&holds) => holds,
             None => named(key, entry),
         };
-        self.tables_of(par, &self.mapped(par, &keep))
+        self.tables_of(par, &self.mapped(par, &keep), &named)
     }
     /// The link's objects with one of the stable names `keys`, and no
     /// others read: each one's stable name and bytes.
@@ -456,7 +464,7 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
             let key = bald_elf_replace_old::stable(key);
             keys.contains(&key) || archives.contains(key.as_str())
         };
-        let (objects, _) = self.objects(par, &self.mapped(par, &keep));
+        let (objects, _) = self.objects(par, &self.mapped(par, &keep), &|_, _| true);
         let keyed = |member: &Member<'_>| Some(bald_elf_replace_old::stable(member.recorded.as_deref()?));
         let objects = objects.into_iter().filter_map(|member| Some((keyed(&member)?, member.data)));
         objects.filter(|(key, _)| keys.contains(key)).collect()
@@ -471,8 +479,8 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
     ) -> &'t Tables<'s> {
         tables.get().unwrap_or_else(|| narrowed.get_or_init(|| self.tables_for(par, names)))
     }
-    fn tables_of(&self, par: &Par, maps: &[Mapped<'link>]) -> Tables<'_> {
-        let (objects, mut incomplete) = self.objects(par, maps);
+    fn tables_of(&self, par: &Par, maps: &[Mapped<'link>], keep: &Keep<'_>) -> Tables<'_> {
+        let (objects, mut incomplete) = self.objects(par, maps, keep);
         let read: Vec<Result<Option<Table<'_>>, Member<'_>>> = (par.into_iter(objects))
             .map(|member| {
                 if let Some((symtab, strtab, first_global)) = bald_elf_replace_elf::symbol_tables(member.data) {

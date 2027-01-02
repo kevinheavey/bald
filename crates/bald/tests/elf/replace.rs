@@ -1949,6 +1949,27 @@ fn a_member_still_demanded_stays_selected() {
     assert!(!log.contains("bald: replace-inputs:"), "{log}");
 }
 
+/// An edit calls more of an unchanged archive: a function of a member the
+/// link selected is found among members that do not name it, and one of a
+/// member it did not select has that added.
+#[test]
+fn a_new_call_finds_its_member_of_an_unchanged_archive() {
+    for call in ["second", "late"] {
+        let Some((mut t, main)) = replacement_main() else { return };
+        let members = [
+            t.pie("other.c", "int other(int x) { return x - 3; }\n"),
+            t.pie("m.c", "int first(int x) { return x + 11; }\nint second(int x) { return x * 13; }\n"),
+            t.pie("late.c", "int late(int x) { return x * 77; }\n"),
+        ];
+        let archive = pack_archive(&t, "libm.a", &members, "pack the archive");
+        let decl = "int other(int), first(int), second(int), late(int);";
+        let client = t.pie("lib.c", &value_library(decl, "return other(x) + first(x);"));
+        let inputs = initial_link([main, client, archive], &t);
+        let result = format!("other(calls) + first(calls) + {call}(calls)");
+        relink_edit(&mut t, &inputs, "lib.c", &counting_library(decl, &result), "replace");
+    }
+}
+
 /// An earlier archive has a copy of one of a selected member's names, and
 /// an edit stops calling another: GNU ld still meets the member's unique
 /// name undefined at its archive and selects it, so the edit is re-placed.
