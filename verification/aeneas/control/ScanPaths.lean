@@ -94,10 +94,10 @@ theorem both_allocated (input output : Nat) :
 
 theorem inputs :
     writes data_fn_gather [
-      (41,"_59",.use (.copy "_7.prepare.binding.lld" .bool)),
-      (41,"_58",.construct "()<bool, bool>" none [.move "_59" .bool,.move "_60" .bool]),
-      (41,"_56",.use (.copy "_58.0" .bool)), (41,"_63",.use (.copy "_56" .bool)),
-      (47,"_66",.use (.copy "_56" .bool)), (53,"_69",.use (.copy "_56" .bool))] &&
+      (41,"_58",.use (.copy "_7.prepare.binding.lld" .bool)),
+      (41,"_57",.construct "()<bool, bool>" none [.move "_58" .bool,.move "_59" .bool]),
+      (41,"_55",.use (.copy "_57.0" .bool)), (41,"_62",.use (.copy "_55" .bool)),
+      (47,"_65",.use (.copy "_55" .bool)), (53,"_68",.use (.copy "_55" .bool))] &&
     allocation data_fn_section && directInputs data_fn_direct &&
     writes data_fn_rows [
       (0,"_10",.use (.copy "(*(*(*_2).obj).sections)[copy _11].sh_flags" .u64)),
@@ -174,20 +174,20 @@ def deferredSite (t : Table) := writes t [
   (15,"_24",.call "alloc::vec::{alloc::vec::Vec<T>}::push" [.move "_25" .other,.move "_28" .other])]
 
 def nonallocInputs (t : Table) := writes t [
-  (425,"_690",.use (.copy "_7.prepare.gc_sections" .bool)),
-  (438,"_714",.use (.copy "_707" .bool)),
-  (439,"_716",.other "&_697"),
-  (439,"_715",.call "alloc::vec::{alloc::vec::Vec<T>}::is_empty" [.move "_716" .other]),
-  (442,"_725",.other "&_697"),
-  (443,"_727",.use (.copy "_56" .bool)),
-  (443,"_726",.not (.move "_727" .bool)),
-  (443,"_717",.call "bald_layout_dyn_inputs::nonalloc::referenced"
-    [.move "_718" .other,.move "_719" .other,.move "_720" .other,.move "_721" .other,
-     .move "_722" .other,.move "_726" .bool]),
-  (444,"_729",.other "&two-phase-mut _620"),
-  (444,"_730",.use (.move "_717" .other)),
-  (444,"_728",.call "alloc::vec::{impl core::iter::traits::collect::Extend<T> for alloc::vec::Vec<T>}::extend"
-    [.move "_729" .other,.move "_730" .other])]
+  (425,"_689",.use (.copy "_7.prepare.gc_sections" .bool)),
+  (438,"_713",.use (.copy "_706" .bool)),
+  (439,"_715",.other "&_696"),
+  (439,"_714",.call "alloc::vec::{alloc::vec::Vec<T>}::is_empty" [.move "_715" .other]),
+  (442,"_724",.other "&_696"),
+  (443,"_726",.use (.copy "_55" .bool)),
+  (443,"_725",.not (.move "_726" .bool)),
+  (443,"_716",.call "bald_layout_dyn_inputs::nonalloc::referenced"
+    [.move "_717" .other,.move "_718" .other,.move "_719" .other,.move "_720" .other,
+     .move "_721" .other,.move "_725" .bool]),
+  (444,"_728",.other "&two-phase-mut _619"),
+  (444,"_729",.use (.move "_716" .other)),
+  (444,"_727",.call "alloc::vec::{impl core::iter::traits::collect::Extend<T> for alloc::vec::Vec<T>}::extend"
+    [.move "_728" .other,.move "_729" .other])]
 
 def sections : IO Unit := do
   require fn_dropped [(0,"::DROPPED")]
@@ -272,7 +272,7 @@ def sections : IO Unit := do
     [(443,"::nonalloc::referenced","find"),(444,"::extend","extend")]
     {entry := 425,stop := [458]} [425,438,440]
   rejectChanges data_fn_gather nonallocInputs [
-    (425,"_690",.use (.bool true)),(443,"_726",.use (.move "_727" .bool))]
+    (425,"_689",.use (.bool true)),(443,"_725",.use (.move "_726" .bool))]
 
 def collect : IO Unit := do
   -- Only links with an IFUNC take the loop that asks what one needs, and the target's hook runs after that.

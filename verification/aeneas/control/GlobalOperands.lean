@@ -48,20 +48,20 @@ def lookup (t : Table) := arguments t && writes t [
   (1,"_12",indexOf "File" "_13"), (2,"_11",.other "&(*(*_1).files)[copy _12]"),
   (2,"_16",.use (.copy "_10.sym" .other)), (2,"_15",indexOf "Symbol" "_16"),
   (3,"_14",.other "&(*(*(*_11)).symbols)[copy _15]"), (3,"_18",.other "&(*_11)"),
-  (3,"_19",.use (.copy "_10" .other)), (3,"_22",.other "&(*_7)"),
-  (3,"_24",.use (.copy "_10.file" .other)), (3,"_23",indexOf "File" "_24"),
-  (4,"_21",.call indexing [.move "_22" .other,.move "_23" .usize]),
-  (5,"_20",.other "&(*(*_21)) with_metadata(read (*_21).metadata)"),
+  (3,"_19",.use (.copy "_10" .other)), (3,"_23",.other "&(*_7)"),
+  (3,"_25",.use (.copy "_10.file" .other)), (3,"_24",indexOf "File" "_25"),
+  (4,"_22",.call indexing [.move "_23" .other,.move "_24" .usize]),
+  (5,"_21",.other "&(*_22)"), (5,"_20",.other "&(*_21)"),
   (5,"_17",.call (helper "placed_section") [.move "_18" .other,.move "_19" .other,.move "_20" .other]),
-  (7,"_30",.use (.copy "_17" .other)),
-  (7,"_29",.call (option ++ "is_some_and") [.move "_30" .other,.move "_31" .other]),
-  (10,"_35",.use (.copy "_17" .other)), (10,"_34",.call (helper "unwind_section") [.move "_35" .other]),
-  (12,"_36",.use (.copy "(_34 as variant core::option::Option::Some)._0" .other))] &&
-  captures t 7 "_31" (general ++ "{closure}<") []
+  (7,"_31",.use (.copy "_17" .other)),
+  (7,"_30",.call (option ++ "is_some_and") [.move "_31" .other,.move "_32" .other]),
+  (10,"_36",.use (.copy "_17" .other)), (10,"_35",.call (helper "unwind_section") [.move "_36" .other]),
+  (12,"_37",.use (.copy "(_35 as variant core::option::Option::Some)._0" .other))] &&
+  captures t 7 "_32" (general ++ "{closure}<") []
 
 def dropped (t : Table) := writes t [
   (0,"_3",.use (.move "_2.0" .other)), (0,"_4",.use (.copy "_3.1" .other)),
-  (0,"_5",.other "&(*_4).out_sec"), (0,"_6",.other "&(*_7)"), (0,"_0",target "_5" "_6")] &&
+  (0,"_5",.other "&_4.out_sec"), (0,"_6",.other "&(*_7)"), (0,"_0",target "_5" "_6")] &&
   promoted t 0 "_7" "{closure}::{promoted_const}"
 
 def constant (name : String) (t : Table) := writes t [

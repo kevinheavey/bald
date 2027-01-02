@@ -26,14 +26,14 @@ def packing (t : Table) := writes t [
     [.move "_27" .other,.move "_28" .u64,.move "_29" .u64])]
 
 def wide (t : Table) := writes t [
-  (191,"_293",.other "&two-phase-mut _14.symbolic"),
-  (191,"_295",.use (.copy "_155" .u64)),
-  (191,"_297",.use (.copy "_189" .u64)),
-  (191,"_296",.cast .i64 (.move "_297" .u64)),
-  (191,"_294",.construct "()<u64, u32, u32, i64>" none [
-    .move "_295" .u64, .read "core::num::{u32}::MAX" .u32,
-    .read "bald_elf_types::R_X86_64_RELATIVE64" .u32, .move "_296" .i64]),
-  (191,"_26",.call "alloc::vec::{alloc::vec::Vec<T>}::push" [.move "_293" .other,.move "_294" .other])]
+  (194,"_296",.other "&two-phase-mut _14.symbolic"),
+  (194,"_298",.use (.copy "_156" .u64)),
+  (194,"_300",.use (.copy "_190" .u64)),
+  (194,"_299",.cast .i64 (.move "_300" .u64)),
+  (194,"_297",.construct "()<u64, u32, u32, i64>" none [
+    .move "_298" .u64, .read "core::num::{u32}::MAX" .u32,
+    .read "bald_elf_types::R_X86_64_RELATIVE64" .u32, .move "_299" .i64]),
+  (194,"_26",.call "alloc::vec::{alloc::vec::Vec<T>}::push" [.move "_296" .other,.move "_297" .other])]
 
 theorem wideRecord :
     writes data_fn_routeX32 [(0,"_1",.construct "bald_elf_types::Arch" (some 22) [])] &&
@@ -74,16 +74,16 @@ def eligible (a : Wire.Arch) : IO Unit := do
   let extra := match a with
     | .Sparc64 => "Sparc64" | .Ppc32 => "Ppc32" | _ => "*"
   check "other PIE targets" fn_pie [[extra != "*"]]
-    [(259,"const true",true),(260,"const false",false)] []
-    {entry := 258, stop := [261], choices := [[(258,extra)]]}
+    [(262,"const true",true),(263,"const false",false)] []
+    {entry := 261, stop := [264], choices := [[(261,extra)]]}
   decisions "PIE site" fn_pie 5
-    (fun b => [(96,bit (b 0)),(219,bit (b 1)),(228,arm (b 2) "Some" "*"),(236,bit (b 3)),
-      (244,u),(247,v),(250,w),(253,x),(256,x86),(258,extra),(261,bit (extra != "*")),(263,arm (b 4) "Some" "*")])
+    (fun b => [(97,bit (b 0)),(222,bit (b 1)),(231,arm (b 2) "Some" "*"),(239,bit (b 3)),
+      (247,u),(250,v),(253,w),(256,x),(259,x86),(261,extra),(264,bit (extra != "*")),(266,arm (b 4) "Some" "*")])
     (fun b => Mir.piePath (b 0) (b 1) (b 2) (b 3) (Mir.eligible a) (b 4))
-    [(97,".sym",.base),(220,"::sym",.localTLS),(229,"::Some",.symbolic),
-     (237,"::sym",.tp),(264,"::Some",.irel),(16,"::next",.skip)]
-    {entry := 96, stop := [97,220,229,237,264,16]}
-    ([96,219,228,236] ++ if Mir.eligible a then [263] else [])
+    [(98,".sym",.base),(223,"::sym",.localTLS),(232,"::Some",.symbolic),
+     (240,"::sym",.tp),(267,"::Some",.irel),(16,"::next",.skip)]
+    {entry := 97, stop := [98,223,232,240,267,16]}
+    ([97,222,231,239] ++ if Mir.eligible a then [266] else [])
 
 def select : IO Unit := do
   require fn_route [(0,"::typed_relative_site"),(2,"::eq"),(4,"::Wide"),
@@ -97,24 +97,24 @@ def select : IO Unit := do
   -- The input's own alignment says nothing if only layout knows the SUBALIGN.
   decisions "input alignment" fn_inputAlignment 1 (fun b => [(1,bit (b 0))]) (fun b => b 0)
     [(2,"const 1",true),(3,"::subalign",false)] {} [1]
-  let outputs := [(188,"::rtype",false),(191,"R_X86_64_RELATIVE64",true)]
+  let outputs := [(191,"::rtype",false),(194,"R_X86_64_RELATIVE64",true)]
   for isWide in [false,true] do
-    rejectExchange fn_pie 187 "Wide" "Typed" [[isWide]] outputs
-      {entry := 187, stop := [188,191], choices := [[(187,arm isWide "Wide" "Typed")]]}
-  rejectChanges data_fn_pie wide [(191,"_295",.use (.copy "_189" .u64))]
+    rejectExchange fn_pie 190 "Wide" "Typed" [[isWide]] outputs
+      {entry := 190, stop := [191,194], choices := [[(190,arm isWide "Wide" "Typed")]]}
+  rejectChanges data_fn_pie wide [(194,"_298",.use (.copy "_190" .u64))]
   rejectChanges data_fn_route packing [
     (13,"_29",.binary .and (.move "_30" .u64) (.move "_31" .u64)),
     (13,"_28",.use (.copy "_9" .u64))]
-  require fn_pie [(95,"::base_relative_site"),(218,"::module_tls_word"),(227,"::symbolic_word_gidx"),
-    (235,"::tp_word"),(255,"::is_x86_family"),(262,"::irelative_site")]
+  require fn_pie [(96,"::base_relative_site"),(221,"::module_tls_word"),(230,"::symbolic_word_gidx"),
+    (238,"::tp_word"),(258,"::is_x86_family"),(265,"::irelative_site")]
   for a in Wire.all do
     eligible a
   decisions "fixed executable" fn_fixed 7
-    (fun b => [(32,bit (b 0)),(33,bit (b 1)),(35,bit (b 2)),(37,bit (b 3)),
-      (39,arm (b 4) "Some" "*"),(115,arm (b 5) "Some" "*"),(118,bit (b 6))])
+    (fun b => [(33,bit (b 0)),(34,bit (b 1)),(36,bit (b 2)),(38,bit (b 3)),
+      (40,arm (b 4) "Some" "*"),(116,arm (b 5) "Some" "*"),(119,bit (b 6))])
     (fun b => Mir.fixedPath (b 0) (b 1) (b 2) (b 3) (b 4) (b 5) (b 6))
-    [(40,"::Some",.irel),(120,"::from_usize_unchecked",.symbolic),(13,"::next",.skip)]
-    {entry := 32, stop := [40,120,13]} [32,33,35,37,39,115,118]
+    [(41,"::Some",.irel),(121,"::from_usize_unchecked",.symbolic),(13,"::next",.skip)]
+    {entry := 33, stop := [41,121,13]} [33,34,36,38,40,116,119]
 
 end BackendRoutes
 

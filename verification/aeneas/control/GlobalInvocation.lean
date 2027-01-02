@@ -139,7 +139,7 @@ open Control_bald_layout_assign_values
 by the name printed in the corresponding control instruction. -/
 def constructors : Bool :=
   ((Observe.read blocks 162).join.bind fun b => b.ops.head?) ==
-    some (.assign "_157" "bald_resolve_types::Definition::LinkerDefined {  }")
+    some (.assign "_158" "bald_resolve_types::Definition::LinkerDefined {  }")
 
 theorem validated (c : Call) :
     Inputs.placement ∧ Inputs.sources data_fn_general ∧ Inputs.overrides data_fn_general ∧

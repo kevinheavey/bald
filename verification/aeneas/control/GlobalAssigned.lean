@@ -11,20 +11,20 @@ def cleared : Assignment := ⟨.ok,.zero⟩
 namespace Dynamic
 
 def effect (q : Tests) : Assignment :=
-  if q.bit "_179" && q.bit "_183" then cleared else ⟨.ok,.dynamic⟩
+  if q.bit "_180" && q.bit "_184" then cleared else ⟨.ok,.dynamic⟩
 
 theorem stored (q : Tests) : decode (expected q) = some (effect q) := by
   unfold expected effect
-  cases q.bit "_179" <;> cases q.bit "_183" <;> rfl
+  cases q.bit "_180" <;> cases q.bit "_184" <;> rfl
 
 end Dynamic
 
 namespace Linker
 
 def effect (q : Tests) : Assignment :=
-  if q.bit "_207" then cleared
-  else if q.variant "_213" then ⟨.failed,.previous⟩
-  else if q.variant "_240" then ⟨.ok,.linker⟩ else ⟨.failed,.previous⟩
+  if q.bit "_208" then cleared
+  else if q.variant "_214" then ⟨.failed,.previous⟩
+  else if q.variant "_241" then ⟨.ok,.linker⟩ else ⟨.failed,.previous⟩
 
 theorem stored (q : Tests) : decode (expected q) = some (effect q) := by
   unfold expected provided effect
@@ -39,14 +39,14 @@ end Linker
 namespace Weak
 
 def effect (q : Tests) : Assignment :=
-  if q.bit "_129" || (q.bit "_134" && q.bit "_135") || q.bit "_142" then cleared
-  else if q.bit "_148" && q.bit "_153" && q.bit "_155" then ⟨.retry,.previous⟩
+  if q.bit "_130" || (q.bit "_135" && q.bit "_136") || q.bit "_143" then cleared
+  else if q.bit "_149" && q.bit "_154" && q.bit "_156" then ⟨.retry,.previous⟩
   else cleared
 
 theorem stored (q : Tests) : decode (expected q) = some (effect q) := by
   unfold expected active retry effect
-  cases q.bit "_129" <;> cases q.bit "_134" <;> cases q.bit "_135" <;> cases q.bit "_142" <;>
-    first | rfl | (cases q.bit "_148" <;> cases q.bit "_153" <;> cases q.bit "_155" <;> rfl)
+  cases q.bit "_130" <;> cases q.bit "_135" <;> cases q.bit "_136" <;> cases q.bit "_143" <;>
+    first | rfl | (cases q.bit "_149" <;> cases q.bit "_154" <;> cases q.bit "_156" <;> rfl)
 
 end Weak
 

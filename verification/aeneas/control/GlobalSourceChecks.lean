@@ -20,19 +20,19 @@ def changes : IO Unit := do
   rejectChanges data_fn_general lookup [
     (0,"_4",.use (.move "_3.1" .other)), (0,"_5",.use (.move "_3.0" .other)),
     (2,"_11",.other "&(*(*_1).files)[copy _15]"), (3,"_19",.use (.copy "_10.file" .other)),
-    (5,"_17",.call (helper "placed_section") [.move "_18" .other,.move "_19" .other,.move "_22" .other]),
-    (12,"_36",.use (.copy "_17" .other))]
+    (5,"_17",.call (helper "placed_section") [.move "_18" .other,.move "_19" .other,.move "_23" .other]),
+    (12,"_37",.use (.copy "_17" .other))]
   rejectChanges data_fn_discard (constant "DROPPED") [
     (0,"_1",.use (.read "bald_layout_placement::EH_FRAME_SEC" .other))]
   rejectChanges data_fn_general sources [
-    (13,"_44",.use (.copy "(*_14).st_size" .u64)), (31,"_53",.use (.copy "_19" .other)),
-    (42,"_79",.use (.copy "_47" .u64)), (43,"(*_5)",.use (.read (symbolValue ++ "ZERO") .other)),
-    (80,"_103",.use (.read (symbolValue ++ "ZERO") .other)),
-    (134,"_116",.use (.copy "_113" .u64)), (162,"_157",.construct "bald_resolve_types::Definition" (some 4) []),
-    (162,"_159",.use (.int .usize 0)), (162,"_162",.other "&mut (*_4)")]
+    (13,"_45",.use (.copy "(*_14).st_size" .u64)), (31,"_54",.use (.copy "_19" .other)),
+    (42,"_80",.use (.copy "_48" .u64)), (43,"(*_5)",.use (.read (symbolValue ++ "ZERO") .other)),
+    (80,"_104",.use (.read (symbolValue ++ "ZERO") .other)),
+    (134,"_117",.use (.copy "_114" .u64)), (162,"_158",.construct "bald_resolve_types::Definition" (some 4) []),
+    (162,"_160",.use (.int .usize 0)), (162,"_163",.other "&mut (*_4)")]
   rejectChanges data_fn_general overrides [
-    (114,"_254",.use (.int .usize 0)), (115,"_255",.use (.copy "_249" .u64)), (116,"_258",.use (.copy "_239" .u64)),
-    (185,"_194",.use (.bool true)), (186,"_188",.use (.copy "_190.1" .other))]
+    (114,"_255",.use (.int .usize 0)), (115,"_256",.use (.copy "_250" .u64)), (116,"_259",.use (.copy "_240" .u64)),
+    (185,"_195",.use (.bool true)), (186,"_189",.use (.copy "_191.1" .other))]
   rejectChanges data_fn_dynamic shared [
     (29,"_37",.use (.copy "_17" .u64)), (32,"_4",.use (.read (symbolValue ++ "ZERO") .other)),
     (40,"_58",.use (.copy "(*_56).size" .u64)), (48,"_61",.use (.read (symbolValue ++ "ZERO") .other))]
@@ -78,7 +78,7 @@ def changes : IO Unit := do
     (0,"_5",.use (.move "_3.0" .other)), (3,"_13",.use (.copy "(*_10).st_name" .u16)),
     (4,"_16",.binary .le (.move "_17" .u16) (.read "bald_elf_types::SHN_LORESERVE" .u16)),
     (6,"_18",.binary .eq (.move "_19" .u8) (.read "bald_elf_types::STT_GNU_IFUNC" .u8)),
-    (9,"_28",.use (.copy "_17" .u16)), (11,"_33",.use (.copy "(*_29).offset" .other)),
+    (9,"_28",.use (.copy "_17" .u16)), (11,"_33",.use (.copy "_29.offset" .other)),
     (38,"_90",.binary .ne (.move "_91" .u8) (.read "bald_elf_types::STT_TLS" .u8))]
   rejectChanges data_fn_fast fallback [
     (70,"_116",.use (.int .usize 0)), (70,"_118",.other "&mut (*_5)"), (70,"_119",.other "&mut (*_4)"),
@@ -97,7 +97,7 @@ end GlobalEffects.Fast
 def main : IO Unit := do
   GlobalEffects.Inputs.changes
   let ns ← GlobalEffects.Inputs.counts
-  unless ns == [27,6,2,57,27,38,4] do
+  unless ns == [28,6,2,57,27,38,4] do
     throw (IO.userError s!"changed operand coverage in resolve_general: {ns}")
   IO.println s!"Rejected {ns.sum} typed deletions and 26 changed operands in resolve_general."
   GlobalEffects.Fast.changes

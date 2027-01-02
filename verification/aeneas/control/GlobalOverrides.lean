@@ -13,24 +13,24 @@ def isCopy (t : Table) := writes t [
     [.move "_4" .other,.move "_5" .other])]
 
 def aliases (t : Table) := writes t [
-  (109,"_242",.other "&(*_1)"), (109,"_245",.other "&(*_4)"),
-  (109,"_244",.call "bald_resolve_types::{bald_resolve_types::Global<'link>}::name" [.move "_245" .other]),
-  (110,"_243",.other "&(*_244) with_metadata(read _244.metadata)"),
-  (110,"_241",.call (resolver ++ "linker_value") [.move "_242" .other,.move "_243" .other]),
-  (111,"_240",.call branch [.move "_241" .other]),
-  (113,"_248",continued "_240"), (113,"_239",.use (.copy "_248" .u64)),
-  (114,"_252",.other "&(*_1)"), (114,"_254",.use (.copy "_2" .usize)), (114,"_253",.call globalId [.move "_254" .usize]),
-  (115,"_255",.use (.copy "_239" .u64)),
-  (115,"_251",.call (resolver ++ "anchor_value") [.move "_252" .other,.move "_253" .other,.move "_255" .u64]),
-  (116,"_249",.use (.copy "_251.0" .u64)), (116,"_257",.other "&(*_1)"), (116,"_258",.use (.copy "_249" .u64)),
-  (116,"_256",.call (resolver ++ "anchor_word") [.move "_257" .other,.move "_258" .u64]), assignment 117 "_256"]
+  (109,"_243",.other "&(*_1)"), (109,"_246",.other "&(*_4)"),
+  (109,"_245",.call "bald_resolve_types::{bald_resolve_types::Global<'link>}::name" [.move "_246" .other]),
+  (110,"_244",.other "&(*_245) with_metadata(read _245.metadata)"),
+  (110,"_242",.call (resolver ++ "linker_value") [.move "_243" .other,.move "_244" .other]),
+  (111,"_241",.call branch [.move "_242" .other]),
+  (113,"_249",continued "_241"), (113,"_240",.use (.copy "_249" .u64)),
+  (114,"_253",.other "&(*_1)"), (114,"_255",.use (.copy "_2" .usize)), (114,"_254",.call globalId [.move "_255" .usize]),
+  (115,"_256",.use (.copy "_240" .u64)),
+  (115,"_252",.call (resolver ++ "anchor_value") [.move "_253" .other,.move "_254" .other,.move "_256" .u64]),
+  (116,"_250",.use (.copy "_252.0" .u64)), (116,"_258",.other "&(*_1)"), (116,"_259",.use (.copy "_250" .u64)),
+  (116,"_257",.call (resolver ++ "anchor_word") [.move "_258" .other,.move "_259" .u64]), assignment 117 "_257"]
 
 def imported (t : Table) := writes t [
-  (176,"_177",.use (.copy "((*_4).2 as variant bald_resolve_types::Definition::Dynamic).weak" .bool)),
-  (184,"_191",.other "&(*_1)"), (184,"_193",.use (.copy "_2" .usize)), (184,"_192",.call globalId [.move "_193" .usize]),
-  (185,"_194",.use (.copy "_177" .bool)),
-  (185,"_190",.call (resolver ++ "dynamic_value") [.move "_191" .other,.move "_192" .other,.move "_194" .bool]),
-  (186,"_188",.use (.copy "_190.0" .other)), (186,"_195",.use (.copy "_188" .other)), assignment 186 "_195"]
+  (176,"_178",.use (.copy "((*_4).2 as variant bald_resolve_types::Definition::Dynamic).weak" .bool)),
+  (184,"_192",.other "&(*_1)"), (184,"_194",.use (.copy "_2" .usize)), (184,"_193",.call globalId [.move "_194" .usize]),
+  (185,"_195",.use (.copy "_178" .bool)),
+  (185,"_191",.call (resolver ++ "dynamic_value") [.move "_192" .other,.move "_193" .other,.move "_195" .bool]),
+  (186,"_189",.use (.copy "_191.0" .other)), (186,"_196",.use (.copy "_189" .other)), assignment 186 "_196"]
 
 /-- Block 32 stores the PLT address, 41 that of a copy, and 48 returns the value. -/
 def plt (t : Table) := writes t [

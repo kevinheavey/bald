@@ -97,13 +97,15 @@ def stored (t : Table) := writes t [
 
 /-- The write goes to the row of the input's file and section. `StoredOffsets.Writes` assumes that. -/
 def written (t : Table) := writes t [
-  (0,"_4",.use (.copy "_3" .u64)),(0,"_7",.use (.copy "_2" .other)),
-  (0,"_6",.call "bald_input_types::{bald_input_types::InputSectionId}::file" [.move "_7" .other]),
-  (1,"_5",.call "bald_input_types::{bald_input_types::FileId}::index" [.move "_6" .other]),
-  (2,"_11",.use (.copy "_2" .other)),
+  (0,"_8",.use (.copy "_2" .other)),
+  (0,"_7",.call "bald_input_types::{bald_input_types::InputSectionId}::file" [.move "_8" .other]),
+  (1,"_6",.call "bald_input_types::{bald_input_types::FileId}::index" [.move "_7" .other]),
+  (2,"_5",.other "&two-phase-mut (*_1)[copy _6]"), (2,"_11",.use (.copy "_2" .other)),
   (2,"_10",.call "bald_input_types::{bald_input_types::InputSectionId}::section" [.move "_11" .other]),
   (3,"_9",.call "bald_input_types::{bald_input_types::SectionId}::index" [.move "_10" .other]),
-  (4,"(*(*_1)[copy _5])[copy _9].offset",.use (.move "_4" .u64))]
+  (4,"_12",.use (.copy "_3" .u64)),
+  (4,"_4",.call "bald_layout_placement::{bald_layout_placement::Placements}::set_offset"
+    [.move "_5" .other,.move "_9" .usize,.move "_12" .u64])]
 
 /-- Check the order as well as the operands. Without the checked temporary,
 every local after it shifts down one place. Both map_or's default argument
@@ -202,20 +204,20 @@ def verify : IO Unit := do
   -- The serial caller stores an input with its alignment and advance. StoreInput.lean
   -- proves what the store does. Only a successful one may publish the offset.
   decisions "contribution advance" fn_assign 2
-    (fun b => [(104,Observe.bit (b 0)),(106,Observe.bit (b 1))]) (fun b => b 0 && b 1)
-    [(107,"::incremental_slot(",true),(110,"_230 = copy _64",false)]
-    {entry := 104,stop := [111]} [104,106]
-  require fn_assign [(104,"(*(*_1)._10)"),(105,"::incremental_pad_eligible"),
-    (107,"_237 = copy _64"),(107,"::incremental_slot(move _237)"),
-    (111,"_242 = copy _65"),(111,"_243 = copy _230"),(111,"align: move _242, advance: move _243"),
-    (111,"_246 = &two-phase-mut (*_226)"),(111,"_247 = copy _238"),(112,"::store<"),
+    (fun b => [(106,Observe.bit (b 0)),(108,Observe.bit (b 1))]) (fun b => b 0 && b 1)
+    [(109,"::incremental_slot(",true),(112,"_234 = copy _68",false)]
+    {entry := 106,stop := [113]} [106,108]
+  require fn_assign [(106,"(*(*_1)._10)"),(107,"::incremental_pad_eligible"),
+    (109,"_241 = copy _68"),(109,"::incremental_slot(move _241)"),
+    (113,"_246 = copy _69"),(113,"_247 = copy _234"),(113,"align: move _246, advance: move _247"),
+    (113,"_250 = &two-phase-mut (*_230)"),(113,"_251 = copy _242"),(114,"::store<"),
     -- SerialRows.lean proves that write_row changes the row of this section and no other.
-    (114,"_244 = copy _252"),(114,"_261 = copy _56"),(114,"_262 = copy _94"),(114,"_263 = copy _244"),
-    (114,"::write_row<"),(114,"(move _260, move _261, move _262, move _263)")]
-  sequences "checked contribution" fn_assign 1 (fun b => [(113,arm (b 0) "Err" "Ok")])
+    (116,"_248 = copy _256"),(116,"_265 = copy _60"),(116,"_266 = copy _98"),(116,"_267 = copy _248"),
+    (116,"::write_row<"),(116,"(move _264, move _265, move _266, move _267)")]
+  sequences "checked contribution" fn_assign 1 (fun b => [(115,arm (b 0) "Err" "Ok")])
     (fun b => if b 0 then [0] else [0,1])
-    [(112,"::store<",0),(114,"::write_row<",1)]
-    {entry := 112,stop := [116,123]} [113]
+    [(114,"::store<",0),(116,"::write_row<",1)]
+    {entry := 114,stop := [118,125]} [115]
   -- SectionAppend.lean proves what append itself does to every section.
   sequences "append" fn_append 1 (fun b => [(9,residual (b 0))]) (fun b => if b 0 then [0] else [0,1])
     [(7,"::place(",0),(10,"(*_1).size = move _25",1)] {} [9]
@@ -233,7 +235,7 @@ def verify : IO Unit := do
     (fun b => if b 0 then [0,1] else [0])
     [(2,"::next<",0),(8,"::set_offset",1)] {entry := 2,stop := [9]} [3]
   check "offset of one input" fn_write [[0,1,2,3,4]]
-    [(0,"::file(",0),(1,"::index(",1),(2,"::section(",2),(3,"::index(",3),(4,".offset",4)]
+    [(0,"::file(",0),(1,"::index(",1),(2,"::section(",2),(3,"::index(",3),(4,"::set_offset",4)]
   let wrap := wrapping data_fn_geometry
   let subtraction := if wrap then "_16 = move _17 wrap.- move _18" else "_21 = copy _17 panic.- copy _18"
   let pair := if wrap then "_0 = (move _28, move _29)" else "_0 = (move _29, move _30)"
@@ -268,8 +270,11 @@ def verify : IO Unit := do
   rejectChanges data_fn_paired paired [(0,"_5",.use (.copy "(*_3.1).1" .u64))]
   rejectChanges data_fn_store stored [(8,"_14",.use (.copy "_9" .u64))]
   rejectChanges data_fn_write written
-    [(2,"_11",.use (.copy "_7" .other)),
-     (4,"(*(*_1)[copy _5])[copy _9].offset",.use (.int .u64 0))]
+    [(2,"_11",.use (.copy "_8" .other)),
+     (2,"_5",.other "&two-phase-mut (*_1)[copy _9]"),
+     (4,"_12",.use (.int .u64 0)),
+     (4,"_4",.call "bald_layout_placement::{bald_layout_placement::Placements}::set_offset"
+       [.move "_5" .other,.move "_6" .usize,.move "_12" .u64])]
   rejectChanges data_fn_checked growth (growthSites 31 47)
   IO.println "Section ordering, padding, deletion, placement and cursor advance checked"
 

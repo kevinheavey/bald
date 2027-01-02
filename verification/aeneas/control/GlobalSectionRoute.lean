@@ -19,31 +19,31 @@ theorem error : Delivers graph 50 (fun _ => [.error]) := emit 50 [Event.error] s
 namespace Section
 
 def record (q : Tests) : List Event :=
-  if q.bit "_80" then if q.variant "_86" then [.success] else [.error]
+  if q.bit "_81" then if q.variant "_87" then [.success] else [.error]
   else [.success]
 
 def assigned (q : Tests) : List Event := [.set .computed] ++ record q
 
 def ordinary (q : Tests) : List Event :=
-  [.read .section] ++ if q.variant "_48" then assigned q else [.error]
+  [.read .section] ++ if q.variant "_49" then assigned q else [.error]
 
 def frame (q : Tests) : List Event :=
-  [.read .frame] ++ if q.variant "_37" then assigned q else [.error]
+  [.read .frame] ++ if q.variant "_38" then assigned q else [.error]
 
 def expected (q : Tests) : List Event :=
-  if q.bit "_29" then [.set .zero,.success]
-  else if q.variant "_34" then frame q
+  if q.bit "_30" then [.set .zero,.success]
+  else if q.variant "_35" then frame q
   else ordinary q
 
 private theorem write : Delivers graph 43 assigned :=
-  after 43 [Event.set .computed] (.value "move _80") (choose 47 (.variant "_86") success error) success
+  after 43 [Event.set .computed] (.value "move _81") (choose 47 (.variant "_87") success error) success
 
 theorem route : Delivers graph 8 expected := by
   have word : Delivers graph 33 ordinary :=
-    emit 33 [Event.read .section] (choose 36 (.variant "_48") write error)
+    emit 33 [Event.read .section] (choose 36 (.variant "_49") write error)
   have label : Delivers graph 13 frame :=
-    emit 13 [Event.read .frame] (choose 16 (.variant "_37") write error)
-  exact choose 8 (.value "move _29") zero (choose 11 (.variant "_34") label word)
+    emit 13 [Event.read .frame] (choose 16 (.variant "_38") write error)
+  exact choose 8 (.value "move _30") zero (choose 11 (.variant "_35") label word)
 
 end Section
 end GlobalEffects

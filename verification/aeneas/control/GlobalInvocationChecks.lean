@@ -21,27 +21,27 @@ def run : IO Unit := do
   check .absolute [] [] ⟨.ok,.absolute⟩
   check .discarded [] [] cleared
   check .deferred [] [] cleared
-  check .section ["move _29"] ["_34"] cleared
+  check .section ["move _30"] ["_35"] cleared
   check .section [] [] ⟨.failed,.previous⟩
-  check .section [] ["_34"] ⟨.failed,.previous⟩
-  check .section [] ["_34","_37"] ⟨.ok,.frame⟩
-  check .section [] ["_48"] ⟨.ok,.section⟩
-  check .section ["move _80"] ["_48"] ⟨.failed,.section⟩
-  check .section ["move _80"] ["_48","_86"] ⟨.ok,.section⟩
-  check .section ["move _80"] ["_34","_37"] ⟨.failed,.frame⟩
-  check .linker ["move _207"] ["_213","_240"] cleared
-  check .linker [] ["_213","_240"] ⟨.failed,.previous⟩
+  check .section [] ["_35"] ⟨.failed,.previous⟩
+  check .section [] ["_35","_38"] ⟨.ok,.frame⟩
+  check .section [] ["_49"] ⟨.ok,.section⟩
+  check .section ["move _81"] ["_49"] ⟨.failed,.section⟩
+  check .section ["move _81"] ["_49","_87"] ⟨.ok,.section⟩
+  check .section ["move _81"] ["_35","_38"] ⟨.failed,.frame⟩
+  check .linker ["move _208"] ["_214","_241"] cleared
+  check .linker [] ["_214","_241"] ⟨.failed,.previous⟩
   check .linker [] [] ⟨.failed,.previous⟩
-  check .linker [] ["_240"] ⟨.ok,.linker⟩
+  check .linker [] ["_241"] ⟨.ok,.linker⟩
   check .dynamic [] [] ⟨.ok,.dynamic⟩
-  check .dynamic ["move _183"] [] ⟨.ok,.dynamic⟩
-  check .dynamic ["move _179","move _183"] [] cleared
+  check .dynamic ["move _184"] [] ⟨.ok,.dynamic⟩
+  check .dynamic ["move _180","move _184"] [] cleared
   check .weak [] [] cleared
-  let redirect := ["move _148","move _153","move _155"]
-  check .weak ("move _142" :: redirect) [] cleared
+  let redirect := ["move _149","move _154","move _156"]
+  check .weak ("move _143" :: redirect) [] cleared
   check .weak redirect [] ⟨.retry,.previous⟩
   for ok in [true,false] do
-    let caller : Call := ⟨query .weak redirect [],query .weak [] (if ok then ["_240"] else []),some (fun _ => !ok)⟩
+    let caller : Call := ⟨query .weak redirect [],query .weak [] (if ok then ["_241"] else []),some (fun _ => !ok)⟩
     let want : Assignment := if ok then ⟨.ok,.linker⟩ else ⟨.failed,.previous⟩
     let delegated : List Fast.Signal := if ok then [.delegate,.compact,.success] else [.delegate,.error]
     unless caller.resolve == want &&

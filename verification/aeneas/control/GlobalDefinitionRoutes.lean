@@ -11,18 +11,18 @@ set_option maxHeartbeats 6000000
 namespace Linker
 
 def provided (q : Tests) : List Event :=
-  [.read .linker] ++ if q.variant "_240" then [.set .linker,.success] else [.error]
+  [.read .linker] ++ if q.variant "_241" then [.set .linker,.success] else [.error]
 
 def expected (q : Tests) : List Event :=
-  if q.bit "_207" then [.set .zero,.success] -- a table or header that the image lacks
-  else if q.variant "_213" then [.error] -- unplaced start/stop
+  if q.bit "_208" then [.set .zero,.success] -- a table or header that the image lacks
+  else if q.variant "_214" then [.error] -- unplaced start/stop
   else provided q
 
 theorem route : Delivers graph 87 expected := by
-  have store := either 117 [Event.set .linker] (.value "move _259") success
+  have store := either 117 [Event.set .linker] (.value "move _260") success
   have value : Delivers graph 110 provided :=
-    emit 110 [Event.read .linker] (choose 112 (.variant "_240") store error)
-  exact choose 87 (.value "move _207") zero (choose 90 (.variant "_213") error value)
+    emit 110 [Event.read .linker] (choose 112 (.variant "_241") store error)
+  exact choose 87 (.value "move _208") zero (choose 90 (.variant "_214") error value)
 
 end Linker
 
@@ -48,11 +48,11 @@ def outcome : Kind → Tests → List Event
 theorem route (k : Kind) : Delivers graph (entry k) (outcome k) := by
   cases k with
   | «section» => exact Section.route
-  | common => exact emit 80 [Event.read .common] (either 81 [] (.value "move _104") success)
+  | common => exact emit 80 [Event.read .common] (either 81 [] (.value "move _105") success)
   | linker => exact Linker.route
-  | absolute => exact either 135 [Event.set .absolute] (.value "move _117") success
+  | absolute => exact either 135 [Event.set .absolute] (.value "move _118") success
   | weak => exact Weak.route
-  | deferred => exact either 172 [Event.set .zero] (.value "move _169") success
+  | deferred => exact either 172 [Event.set .zero] (.value "move _170") success
   | discarded => exact zero
   | dynamic => exact Dynamic.route
 

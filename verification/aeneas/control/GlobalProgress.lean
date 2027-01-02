@@ -31,7 +31,8 @@ def question : Test → Prompt
   | .value _ => .branch "true" "false"
   | .variant "(*_4).2" => .definition
   | .variant name =>
-    if ["_37","_48","_86","_240","_93","_113"].contains name then
+    -- resolve_general supplies the first four, resolve_fast the last two.
+    if ["_38","_49","_87","_241","_93","_113"].contains name then
       .branch "core::ops::control_flow::ControlFlow::Continue" "core::ops::control_flow::ControlFlow::Break"
     else .branch "core::option::Option::Some" "*"
 

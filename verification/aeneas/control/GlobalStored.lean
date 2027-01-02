@@ -44,15 +44,15 @@ def decode := interpret .previous none
 namespace Section
 
 def status (q : Tests) : End :=
-  if q.bit "_80" then if q.variant "_86" then .ok else .failed else .ok
+  if q.bit "_81" then if q.variant "_87" then .ok else .failed else .ok
 
 def via (q : Tests) (picked : Word) (ok : Bool) : Assignment :=
   if ok then ⟨status q,picked⟩ else ⟨.failed,.previous⟩
 
 def effect (q : Tests) : Assignment :=
-  if q.bit "_29" then ⟨.ok,.zero⟩
-  else if q.variant "_34" then via q .frame (q.variant "_37")
-  else via q .section (q.variant "_48")
+  if q.bit "_30" then ⟨.ok,.zero⟩
+  else if q.variant "_35" then via q .frame (q.variant "_38")
+  else via q .section (q.variant "_49")
 
 theorem stored (q : Tests) : decode (expected q) = some (effect q) := by
   unfold expected ordinary frame assigned record effect via status
