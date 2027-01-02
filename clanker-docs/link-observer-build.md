@@ -260,60 +260,10 @@ compiled blocks were deleted on 2026-12-25.
 
 ### From changed files to publication
 
-[The candidate proof](../verification/aeneas/LinkCandidateFiles.lean)
-takes the before and after object files, a lookup of predecessor
-blobs, and the decoder, fingerprint and aggregate functions. It
-checks the file guards and enumerates every section of every changed
-object in order. A [row](../verification/aeneas/LinkCandidatePrepare.lean)
-must either justify a skip from the old record and new fingerprint
-alone or supply a placed, unrelaxed ordinary section. In particular a
-matching output comparison still has to read the old mapping.
-
-[The audit](../verification/aeneas/LinkCandidateReplay.lean), a model that nothing compares with
-the compiled builder, checks that
-these inputs reproduce the independent forecast's bodies. This includes
-the exact source bytes, windows, executable bits and hash comparisons.
-Success establishes the input encoding for the translated Rust functions
-and every ordered store. Every permutation of split writes gives the
-forecast file. For a nonempty window-only program,
-[the direct theorem](../verification/aeneas/LinkCandidateDirect.lean)
-also derives acceptance by the validator and the unique publication
-result for each choice of service outcomes. It allows the two sorts
-to differ. The proof assumes the blob and fingerprint services, the
-host capacity bound and successful forecast. It needs no observed
-section decisions, validation result, queue or successor file.
-
-[The projection](../verification/aeneas/LinkCandidateProjection.lean)
-matches the two readers at the level of raw records, before either
-selects a section. The contract covers the bytes, extents, flags,
-fingerprints, windows, table identities, placements and sparse hash
-addresses in file and section order. It assumes the x86-64 case without
-deletions and representable, nonzero stored hash offsets.
-[The alignment theorem](../verification/aeneas/LinkCandidateAligned.lean)
-then derives the builder audit from the standalone cache check.
-
-[The execution proof](../verification/aeneas/LinkCandidateExecute.lean)
-uses those records for both the ordered output writes and the
-[hash notes](../verification/aeneas/LinkCandidateNotes.lean) of a
-successful repair. Hash offsets come from the translated Rust lookup.
-Both an absent field and a matching hash suppress a note. The absolute
-offsets fit the host. [Publication](../verification/aeneas/LinkCandidatePublication.lean)
-adds the window validator, mutation route and agreement with a separate
-fresh link. The raw-record contract specifies the services that the
-native differential tests exercise. It leaves decoding, hashing and
-the system calls outside the theorem.
-
-[The general publication theorem](../verification/aeneas/LinkCandidateCombined.lean)
-covers every decision supported by this forecast, including mixed and
-empty plans. It derives the validator's reply from the cache and object
-files, then [passes the returned operations](../verification/aeneas/LinkValidationPublication.lean)
-to commit. It allows different sorts for validation and worker
-selection. The unique result includes the mapping if written, worker
-decision, ranges forwarded to publication and digests, discard request
-and cache commit decision. On a clean skip the old file is already
-the forecast. In each case the forecast agrees with the independently
-audited fresh Lean link. Service outcomes and allocation success
-remain assumptions. A failure after mutation can still require cleanup.
+The proofs about the shipped Rust are in [link-cache.md](link-cache.md#from-a-plan-to-the-file-of-a-full-link):
+what a plan holds, what the check of a plan accepts, and that the patched file is the one of a full link.
+Older proofs (`LinkCandidate*`, `LinkValidation*`) went from the changed files to publication with models of the
+builder and the validator that were written by hand. They were deleted on 2027-01-02, since nothing compared the models with the code.
 
 ### From the Rust comparison to the published fields
 
@@ -613,21 +563,7 @@ mutable borrows and the serial file without a supplied plan. It assumes
 the normal iterator, destructor, sort and Rayon contracts, immutable
 inputs, available memory and the streaming copy primitive.
 
-[Validation](../verification/LinkPatchValidate.lean) checks both file
-limits, the reserved slot, the order and ends of the protected ranges,
-and overlap after sorting the nonempty destinations. For ordinary
-same-size edits, [the constructor proof](../verification/aeneas/LinkValidationAssembly.lean)
-starts with the result of Rust's section decision and reads the offsets,
-size and borrowed intervals from its actual `OutputPatch`.
-The validator in these proofs is a model written by hand. It is
-[not tied to the compiled validator](link-cache.md#what-the-check-of-a-plan-accepts)
-any more: what the shipped function accepts is proved there about the
-Rust itself. The model has no auxiliary writes, loader changes, build ID
-or slot extension, and assumes successful preliminary guards.
-[The direct theorem](../verification/aeneas/LinkValidationPlan.lean)
-derives acceptance, disjointness and the unique commit effect from a
-successful forecast and any grouping and enumeration of its admitted
-Rust inputs. The destination and worker sorts can break ties independently.
+What the shipped check of a plan accepts is [proved about the Rust](link-cache.md#what-the-check-of-a-plan-accepts).
 
 [The commit proof](../verification/aeneas/LinkMutationQueue.lean)
 follows the caller of `parallel_windows` inside Rust's
@@ -694,16 +630,8 @@ and in-place updates to RISC-V code.
 
 ### Validating selective copies
 
-[The gap validator](../verification/LinkPatchGapValidation.lean)
-allows independent source and destination offsets. For an equal-size
-slot it succeeds exactly when the destination fits, the two sequences
-advance without overlap, and each copy fits its file and section.
-This includes empty intervals, a nonzero file offset and adjacent
-copies. For unrelaxed comparisons with the same relative offsets, it
-produces the corresponding slices of the original input file.
-
-For the shipped validator, [`gaps_exact`](../verification/aeneas/PlanSections.lean)
-proves the coordinates, the order and the input bytes of these copies.
+[`gaps_exact`](../verification/aeneas/PlanSections.lean)
+proves the coordinates, the order and the input bytes of the copies that the shipped check accepts.
 
 [The mixed plan](../verification/LinkPatchMixed.lean) keeps one
 reservation per changed section. A window writes around relocation
@@ -714,16 +642,6 @@ each destination followed by the output and slot ranges.
 preserves the disjoint reservations and the complete file. This also
 holds for arbitrary permutations of the split writes. The eight-copy
 limit gives at most ten dirty intervals per operation.
-
-[The combined proof](../verification/aeneas/LinkValidationMixed.lean)
-uses the [actual vector](../verification/aeneas/LinkDecisionPolicy.lean)
-from the translated comparison. It proves that filtering the intervening
-ranges preserves their order. The [constructor and validator](../verification/aeneas/LinkValidationGapAssembly.lean)
-then agree on every coordinate, even when different source slices
-contain the same bytes. For any grouping of the admitted files and any
-permitted destination sort the proof derives the ordered operations,
-validation success and forecast bytes. It allows unchanged, whole
-window and selective decisions in the same invocation.
 
 [The commit theorem](../verification/aeneas/LinkMutationBatch.lean)
 checks every tag passed to the parallel driver. A single selective
@@ -746,10 +664,7 @@ operations. The distinct null verdict uses a separate cache path.
 adds one header per operation to the copy queue. The header records
 the operation kind, destination extent and number of copies. The
 checker accepts a permutation of whole operations and preserves copy
-order within each one. [The receipt theorem](../verification/aeneas/LinkCandidateReceipt.lean)
-lifts that permutation through skipped inputs, constructs a validator
-enumeration and relates the recorded ranges and publication to its
-unique effect. The forecast uses the old image, input pair and cache.
+order within each one. The forecast uses the old image, input pair and cache.
 The measured order is only needed to check the resulting receipt.
 
 [The mixed history](../verification/link_mixed_history.py) adds a

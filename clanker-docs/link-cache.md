@@ -153,8 +153,10 @@ changed functions takes 1.0% fewer instructions than before, one of 500 grown fu
 - *Good plans get through.* The old proofs said for whole windows, gaps and plans that a good one is accepted. The new ones say so for most of the
   single checks, such as bounds, windows, gaps and overlap, but not for a whole section or plan. A check that refuses too much costs a full link. It cannot leave a
   wrong file.
-- *The model in `LinkCandidate*`.* These older proofs use a copy of the check that is written by hand in Lean (`Validation.validate`). Nothing
-  compares it with the compiled code any more. They still hold, but say less about Bald.
+- *The model in `LinkCandidate*`.* These older proofs used a copy of the check that was written by hand in Lean (`Validation.validate`). Nothing
+  compared it with the compiled code any more, so they were deleted on 2027-01-02, with the rest of `LinkValidation*`. With them went the theorem that leads from a
+  forecast through this model and `LinkMutation*` to the published file. [`patch_leaves_full_link`](#from-a-plan-to-the-file-of-a-full-link) is about the shipped check instead,
+  and assumes what it lists there.
 
 **Not proved yet:**
 
@@ -269,7 +271,7 @@ before, one of 500 grown functions 0.5%, and others the same (callgrind, one thr
 (`LinkBuilder{File,FileValues,Iteration,SectionCalls,SectionValues,Callbacks,CallbackValues,Checks}`):
 
 - *The compiled code.* The old files checked it for the plain copy of a section. The new proofs trust that Charon and Aeneas translate the source faithfully.
-- *`LinkCandidateReplay`* had three of the old checks as a precondition. Its model of the builder is not tied to Bald any more.
+- *`LinkCandidateReplay`* had three of the old checks as a precondition. It is gone, too.
 
 The 37 guards of the old files were edits of compiled blocks that a check had to notice. Each point is now covered by a fault in the source that breaks a proof,
 or cannot be written in Rust:

@@ -1,2 +1,0 @@
-input-cache-patch +outputs {bald_input_cache_patch::PatchFile*}::outputs
-input-cache-patch +output outputs::{impl * for *::outputs::{closure}*}::call_mut

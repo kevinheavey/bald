@@ -1,7 +1,6 @@
 import Lean
 import LinkPatchEvidence
 import LinkPatchGroupedReceipt
-import LinkPatchGapValidation
 import LinkPatchMixedProofs
 import LinkPatchBodies
 import LinkPatchRefreshProofs
@@ -44,32 +43,6 @@ private def entry : Stored.Entry := ⟨"unit",0,0,cacheBytes⟩
 #guard Partition.work [⟨0,[1,2,3,4,5],[⟨1,3⟩,⟨3,4⟩]⟩] == 2
 #guard Partition.neighbors [⟨0,[1,2],[]⟩,⟨2,[3],[]⟩]
 #guard !Partition.neighbors [⟨1,[1,2],[]⟩,⟨2,[3],[]⟩]
-
--- Empty destinations are legal. A copied interval includes all its
--- protected holes when checking conflicts with another section.
-private def candidate : Validation.Proposal := ⟨2,4,[7,4,8,3,6],1,[⟨1,3⟩]⟩
-#guard ((candidate.check 6 6).map Copy.input) == some [4,8,3,6]
-#guard (({candidate with src := 2} : Validation.Proposal).check 6 6).isNone
-#guard (({candidate with base := 3} : Validation.Proposal).check 6 6).isNone
-#guard (candidate.check 5 5).isNone
-#guard (({candidate with windows := [⟨1,3⟩,⟨2,4⟩]} : Validation.Proposal).check 6 6).isNone
-#guard (({candidate with windows := [⟨3,2⟩]} : Validation.Proposal).check 6 6).isNone
-#guard (Validation.finishPlan Partition.arrange [candidate.copy,⟨3,[8],[]⟩]).isNone
-#guard (Validation.finishPlan Partition.arrange [⟨6,[8],[]⟩,candidate.copy,⟨3,[],[]⟩]).isSome
-
--- Gaps reserve all four output bytes, but slice only the input ranges
--- that the comparison selected. Input and output progress independently.
-private def validatePieces := Validation.Gaps.check candidate 6 6
-#guard (validatePieces [⟨1,2,0⟩,⟨2,4,2⟩]).map (List.map fun w => (w.offset,w.bytes)) ==
-  some [(2,[8]),(4,[3,6])]
-#guard (validatePieces [⟨2,1,0⟩]).isNone
-#guard (validatePieces [⟨1,3,3⟩]).isNone
-#guard (validatePieces [⟨2,3,0⟩,⟨1,2,2⟩]).isNone
-#guard (validatePieces [⟨0,1,2⟩,⟨1,2,2⟩]).isNone
-#guard (validatePieces [⟨4,5,0⟩]).isNone
-#guard (validatePieces [⟨6,6,0⟩]).isNone
-#guard (validatePieces [⟨4,4,4⟩]).isSome
-#guard (Validation.Gaps.check candidate 6 5 []).isNone
 
 private def mixed := Mixed.program (fun _ => 0)
   [⟨⟨⟨2,[1,2,0,4,5],[⟨1,2⟩,⟨3,4⟩]⟩,false⟩,.output⟩,
@@ -142,9 +115,6 @@ run_cmd do
       ``Selection.indexed_eq, ``Queue.permutation, ``Queue.branch, ``Queue.transfer, ``Queue.applied,
       ``Launch.selected, ``Launch.safe, ``Launch.submitted, ``Launch.bound, ``Launch.count,
       ``Mixed.selected, ``Mixed.safe, ``Mixed.windows, ``Mixed.bounded, ``Mixed.capacity, ``Mixed.uniform, ``Mixed.scheduled,
-      ``Validation.Gaps.checked, ``Validation.Gaps.issued, ``Validation.Gaps.verified, ``Validation.Gaps.accepted,
-      ``Validation.checked_iff, ``Validation.end_eq, ``Validation.scan_eq, ``Validation.verified,
-      ``Validation.ready, ``Validation.neighbors_eq, ``Validation.accepted,
       ``Completion.dispatch, ``Completion.success, ``Completion.accepted, ``Completion.rollback,
       ``Completion.dependency, ``Settlement.publication, ``Settlement.committed, ``Settlement.aborted,
       ``Settlement.declined, ``Settlement.attempted, ``Settlement.withdrawal, ``Settlement.withdrawn,

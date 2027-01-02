@@ -799,7 +799,7 @@ reference_model() (
     mkdir "$out/reference"
     cd "$v"
     PATH="$(dirname "$lean"):$PATH" LEAN_PATH="$out/reference" \
-        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchEvidence LinkPatchGroupedReceipt LinkPatchGapValidation LinkPatchValidate LinkPatchRefreshProofs LinkRetainedHistory LinkGuardHistory LinkHistoryArchProofs
+        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchEvidence LinkPatchGroupedReceipt LinkPatchRefreshProofs LinkRetainedHistory LinkGuardHistory LinkHistoryArchProofs
 )
 
 # Translate the complete validated field operation, including the
@@ -1130,60 +1130,6 @@ patch_mutation() (
     echo "Checked Rust patch entry, staging, writes, early publication and completion replay"
 )
 
-patch_validation() (
-    mkdir "$out/validation"
-    cd "$out/validation"
-    export LEAN_PATH="$PWD:$out/mutation:$out/windows:$out/fields:$out/comparisons:$out/reference:$libs"
-    local crate thm
-    patch_programs "$root" patch-validation.manifest bald-input-cache-patch
-    cp "$src"/LinkValidation*.lean .
-    local modules=(Control_bald_input_cache_patch
-        LinkValidationFiles LinkValidationAssembly LinkValidationPlan
-        LinkValidationGapAssembly LinkValidationMixed LinkValidationPublication LinkValidationEnumeration)
-    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
-        echo "Unexpected declaration in the patch validation proof" >&2
-        exit 1
-    fi
-    python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
-        --flag=-DwarningAsError=true "${modules[@]}" | tee validation.log || renumber_hint --patch
-    for thm in Files.decoded selects assembled planned direct \
-            Combined.coordinates Combined.selects Combined.assembled Combined.planned Combined.direct \
-            Combined.enumerated; do
-        grep -Fxq "'LinkPatch.Validation.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" validation.log
-    done
-    echo "Checked Rust patch outputs and trace-independent execution"
-)
-
-patch_candidates() (
-    mkdir "$out/candidates"
-    cd "$out/candidates"
-    export LEAN_PATH="$PWD:$out/storage:$out/validation:$out/mutation:$out/windows:$out/fields:$out/comparisons:$out/reference:$libs"
-    cp "$src"/LinkBuilderUnion.lean "$src"/LinkCandidate*.lean .
-    local modules=(LinkBuilderUnion LinkCandidateRow LinkCandidatePrepare LinkCandidateIssue
-        LinkCandidateFiles LinkCandidateReplay LinkCandidateDirect
-        LinkCandidateProjection LinkCandidateOrdinary LinkCandidateAligned
-        LinkCandidateHashes LinkCandidateNotes LinkCandidateExecute LinkCandidatePublication LinkCandidateCombined LinkCandidateReceipt)
-    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
-        echo "Unexpected declaration in the patch candidate proof" >&2
-        exit 1
-    fi
-    python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
-        --flag=-DwarningAsError=true "${modules[@]}" | tee candidates.log
-    local thm
-    for thm in viewed counted Row.skipped Row.admitted Row.chosen Row.selected Row.admittedAll \
-        checked fields windows callbacks certified stores direct \
-        Row.skipping Row.ready_eq Row.placement Row.faithful Row.selection Aligned.prepare_eq fromCache \
-        Row.field Row.bounded Row.updated Row.quietNotes Row.notes Aligned.save_eq produced published \
-        combined publishAll confirmed; do
-        grep -Fxq "'LinkPatch.Builder.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" candidates.log
-    done
-    for thm in enumerated complete Row.Bound.present; do
-        grep -Fxq "'LinkPatch.Builder.$thm' depends on axioms: [propext, Quot.sound]" candidates.log
-    done
-    grep -Fxq "'LinkPatch.Builder.Row.table_eq' depends on axioms: [propext]" candidates.log
-    echo "Checked file candidates, hash updates, ordered writes and the validated mutation route"
-)
-
 # Patch proofs need the standalone model, but no freshly translated writer.
 reference_patches() {
     reference_model
@@ -1192,8 +1138,6 @@ reference_patches() {
     patch_comparisons
     run_wave patch_windows patch_storage patch_cuts
     patch_mutation
-    patch_validation
-    patch_candidates
 }
 
 requirements() {

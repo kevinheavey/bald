@@ -14,10 +14,9 @@ decision. Those are listed with the old and new code. Edit the declaration
 that each one is in, then run the tool again: it does not renumber a file
 twice. Lean still has to accept the result (check-aeneas.sh FORK --control).
 
---patch updates the proofs of the patch manifests instead
-(LinkMutation*, LinkValidation*, LinkBuilder*). Their programs have no
-recorded digests, so the old version is taken from the last commit that
-changed those proofs, or from --since.
+--patch updates the proofs of the patch manifest instead
+(LinkMutation*). Their programs have no recorded digests, so the old version
+is taken from the last commit that changed those proofs, or from --since.
 """
 import argparse
 import hashlib
@@ -36,8 +35,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CONTROL = 'verification/aeneas/control'
 DIGESTS = f'{CONTROL}/control.sha256'
 CACHE = ROOT / 'target/control-programs'
-PATCH = {'patch-commit.manifest': ['bald-output-patch', 'bald-output-io', 'bald-fast-relink'],
-         'patch-validation.manifest': ['bald-input-cache-patch']}
+PATCH = {'patch-commit.manifest': ['bald-output-patch', 'bald-output-io', 'bald-fast-relink']}
 # Commits to try, before the one that recorded a digest, for the code it describes.
 TRIES = 8
 

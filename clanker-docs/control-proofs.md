@@ -47,7 +47,8 @@ The verdict is a first reading until a row says "gone". "Covered" means that a n
 | `ShardGuards`, `ShardPaths` | Equal strings share one entry of the merge table | 1 | Covered: `MergeLongTable`, `MergeProbe` |
 | `Placement` | Segments and pages | 1 | Partly covered by `DynPlaceRefines`. Rewrite the rest |
 | `Wire`, `WireSwap`, `Records` | Records have the ABI's fields in the target's byte order | 1 | Rewrite |
-| `LinkMutation*`, `LinkValidation*`, `LinkBuilder*`, `LinkCandidate*` (48 modules) | A patch of an existing output writes the bytes that a new link would | 2 | Undecided. No digests, few repairs, but they quote blocks. `LinkCandidate*` uses models of the builder and the validator that nothing ties to the code: to be replaced, by `build_sound` and `plan_sound` (stream 93) for what a valid plan is and `replaced` (stream 94) for what the patch writes |
+| `LinkMutation*`, `LinkBuilder*` | A patch of an existing output writes the bytes that a new link would | 2 | Undecided. No digests, few repairs, but `LinkMutation*` quotes blocks |
+| `LinkValidation*`, `LinkCandidate*` | The same, from the changed files to publication | 2 | Gone: they rested on models of the builder and the validator that nothing tied to the code. `build_sound`, `plan_sound` and `patch_leaves_full_link` say it of the Rust |
 | `LinkWindow*`, `LinkCut*`, `LinkDecision*`, `LinkTargetRela` (38 modules) | The parts of a patch that copy and compare section contents | 2 | Partly covered: `CopyWindow`, `CompareGaps`. Undecided |
 
 `LinkReferencePartSites` and `LinkReferenceDynamicRuntimeSharedSites` only share the name. They quote no compiled code.

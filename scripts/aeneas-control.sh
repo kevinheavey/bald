@@ -106,13 +106,8 @@ control_programs() {
 patch_programs() {
     local tree=$1 manifest=$2 crate
     shift 2
-    local -a args
     for crate in "$@"; do
-        args=()
-        if [[ $crate == bald-input-cache-patch ]]; then
-            args=(--include bald_input_cache_fingerprint::PatchBlobView)
-        fi
-        frontend --ullbc "${args[@]}" --dest-file "$PWD/${crate//-/_}.ullbc" \
+        frontend --ullbc --dest-file "$PWD/${crate//-/_}.ullbc" \
             -- --locked --no-default-features --lib -p "$crate"
         control_program "$aeneas" "$tree/verification/aeneas/control/$manifest" "$crate"
     done
