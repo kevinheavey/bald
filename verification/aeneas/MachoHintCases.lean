@@ -66,7 +66,7 @@ def HintNext := (locate second 32#u64 36#u64).map (·.isSome)
 def HintSlide := seen (ObjectCode.Insts.Bald_macho_lohCode.pointer (object [] none) 0x2000#u64) (·.isSome)
 def HintSlot := (seen (ObjectCode.Insts.Bald_macho_lohCode.pointer (object [0x2000#u64] none) 0x2000#u64) (·.map (·.val))).join
 /-- Only code has hints. -/
-def HintCode := seen (code_ranges ⟨none,"",few [],0#i32,0#i32,0#u32,0#u32,0#u8,0#u32,false,false,0#u32,none,
+def HintCode := seen (code_ranges ⟨none,"",few [],0#i32,0#i32,0#u32,0#u32,0#u8,0#u32,false,false,0#u32,none,false,
   ⟨few [⟨toStr "__TEXT",toStr "__const",0#u64,8#u64,0#u32,0#u32,0#u64,0#u32,0#u32,⟨few []⟩,none⟩]⟩,⟨few []⟩,(),false,few [],few [],few [],
   ⟨few []⟩,⟨few []⟩,(0#u32,0#u32),⟨few []⟩,0#usize,0#usize⟩) fun v => v.val.length
 
