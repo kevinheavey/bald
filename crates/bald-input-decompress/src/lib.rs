@@ -1,4 +1,3 @@
-use bald_binary_read::endian::{ByteOrder, Le};
 pub mod sections;
 
 use anyhow::{Context, Result};
@@ -202,40 +201,14 @@ pub fn inflate(ch_type: u32, size: u64, stream: &[u8]) -> Result<Vec<u8>> {
             if let Some(out) = native_zstd(size, stream) {
                 return Ok(out);
             }
-            // Large single frames can grow the streaming decoder's vector
-            // several times. Let it decode into the exact destination when
-            // the compressed size supports that allocation.
-            if let Ok(len) = usize::try_from(size)
-                && (4 << 20..=stream.len().saturating_mul(8)).contains(&len)
-            {
-                let mut out = vec![0; len];
-                if ruzstd::decoding::FrameDecoder::new().decode_all(stream, &mut out).ok() == Some(len) {
-                    return Ok(out);
-                }
-            }
-            use std::io::Read;
-            let mut out = Vec::new();
-            let _ = out.try_reserve_exact(size as usize);
-            // A stream may hold several frames (a parallel compressor writes
-            // one per chunk); lld and binutils decode them all.
-            let mut rest = stream;
-            while !rest.is_empty() && out.len() as u64 <= size {
-                if let Some(header) = rest.get(..8)
-                    && Le::get_at::<u32>(header, 0) & !0xf == 0x184d2a50
-                {
-                    let length = Le::get_at::<u32>(header, 4) as usize;
-                    rest = rest
-                        .get(8..)
-                        .and_then(|bytes| bytes.get(length..))
-                        .context("truncated zstd skippable frame")?;
-                    continue;
-                }
-                let dec = ruzstd::decoding::StreamingDecoder::new(&mut rest).map_err(|e| msg(format!("zstd: {e}")))?;
-                // Stop one byte beyond the declared size. `read_to_end`
-                // without this bound lets a malformed stream expand without
-                // limit before the size-mismatch check below rejects it.
-                dec.take(size + 1 - out.len() as u64).read_to_end(&mut out).map_err(|e| msg(format!("zstd: {e}")))?;
-            }
+            // Every frame decodes into the one destination: a parallel compressor
+            // writes several, and lld and binutils decode them all. Output past
+            // the declared size is an error, so a malformed stream cannot expand
+            // without limit.
+            let len = usize::try_from(size).context("decompressed section exceeds the address space")?;
+            let mut out = zeroed(len).context("no memory for the decompressed section")?;
+            let written = zrip::decompress_to_slice(stream, &mut out).map_err(|e| msg(format!("zstd: {e}")))?;
+            out.truncate(written);
             out
         }
         other => return Err(msg(format!("unknown compression type {other}"))),

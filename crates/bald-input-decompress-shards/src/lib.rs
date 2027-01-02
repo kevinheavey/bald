@@ -56,7 +56,7 @@ pub fn sharded_zstd(par: &bald_par::Par, size: u64, mut stream: &[u8]) -> Option
         if zstd_safe::decompress(&mut *bytes, frame).ok() == Some(bytes.len()) {
             return true;
         }
-        ruzstd::decoding::FrameDecoder::new().decode_all(frame, bytes).ok() == Some(bytes.len())
+        zrip::decompress_to_slice(frame, bytes).ok() == Some(bytes.len())
     });
     valid.then_some(out)
 }

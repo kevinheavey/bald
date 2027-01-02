@@ -17,10 +17,8 @@ fn high_ratios_do_not_grow_and_copy_the_contents() {
         assert!(stream.len() * 100 < SIZE, "{} bytes", stream.len());
         let (out, counts) = ALLOCATOR.count(|| inflate(kind, SIZE as u64, &stream));
         assert!(out.unwrap() == raw);
-        // Doubling a buffer asked for twice the size in all. The zstd decoder
-        // written in Rust also has a window, here as large as the contents.
-        let windowed = kind == ELFCOMPRESS_ZSTD && !cfg!(feature = "native-zstd");
-        assert!(windowed || counts.bytes < SIZE + SIZE / 4, "type {kind}: {} bytes", counts.bytes);
+        // Doubling a buffer asked for twice the size in all.
+        assert!(counts.bytes < SIZE + SIZE / 4, "type {kind}: {} bytes", counts.bytes);
     }
 }
 

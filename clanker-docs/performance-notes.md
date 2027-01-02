@@ -4048,8 +4048,8 @@ feature now also uses its single-threaded level 1 encoder for shards
 of at least 128 KiB. Parallelism stays at the same fixed 256 KiB
 boundaries. Request the same window, checksum and absence of content
 size that the parallel decoder recognizes. Short tails still use
-ruzstd because libzstd can shrink the window there. Rust-only builds
-keep the old encoder. Switching encoders changes compressed bytes and
+the Rust encoder because libzstd can shrink the window there. Rust-only
+builds keep the old encoder (ruzstd then, zrip since). Switching encoders changes compressed bytes and
 content-based build IDs. Worker count does not. Reuse stores already
 include the running executable's identity.
 

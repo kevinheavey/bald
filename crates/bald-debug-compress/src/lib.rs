@@ -19,6 +19,7 @@ use miniz_oxide::deflate::core::{
     CompressorOxide, TDEFLFlush, TDEFLStatus, compress_to_output, create_comp_flags_from_zip_params,
 };
 use rayon::prelude::*;
+use std::io::Write as _;
 
 /// lld and Mold use 1 MiB. A quarter of that compresses as fast and as small
 /// (the deflate window is 32 KiB), and a section of a few megabytes then
@@ -30,6 +31,9 @@ const SHARD: usize = 256 << 10;
 /// librustc_driver.so took four times as long for 0.2% smaller output; the
 /// level is no part of what the output means, so GNU mode does not copy it.
 pub const ZLIB_LEVEL: u8 = 1;
+
+/// The zstd level of both encoders.
+const ZSTD_LEVEL: i32 = 1;
 
 /// A zlib stream (RFC 1950) of `data` at deflate `level`.
 pub fn zlib(par: &bald_par::Par, data: &[u8], level: u8) -> Vec<u8> {
@@ -104,10 +108,15 @@ fn compress_frame(shard: &[u8]) -> Vec<u8> {
     if shard.len() >= 128 << 10 {
         // Keep the frame header recognized by bald-input-decompress for
         // parallel decoding. On shorter tails libzstd can shrink the window
-        // below 128 KiB, so those still use ruzstd.
+        // below 128 KiB, so those still use zrip.
         return native_frame(shard, false);
     }
-    ruzstd::encoding::compress_to_vec(shard, ruzstd::encoding::CompressionLevel::Fastest)
+    // Streaming keeps the 128 KiB window and leaves out the content size.
+    let options = zrip::Options::default().window_log(17);
+    let mut encoder = zrip::FrameEncoder::with_options(Vec::with_capacity(shard.len() / 2), ZSTD_LEVEL, &options)
+        .expect("valid zstd level");
+    encoder.write_all(shard).expect("writes to a Vec succeed");
+    encoder.finish().expect("writes to a Vec succeed")
 }
 
 // GNU ld 2.47 writes a single segment through 2 MiB. Its larger
@@ -119,7 +128,7 @@ fn native_frame(data: &[u8], single: bool) -> Vec<u8> {
     use zstd_safe::CParameter;
     let mut ctx = zstd_safe::CCtx::create();
     for setting in [
-        CParameter::CompressionLevel(1),
+        CParameter::CompressionLevel(ZSTD_LEVEL),
         CParameter::WindowLog(if single { SEGMENT_LOG } else { 17 }),
         CParameter::ContentSizeFlag(single),
         CParameter::ChecksumFlag(true),
@@ -138,20 +147,7 @@ fn single_segment(data: &[u8]) -> Vec<u8> {
 
 #[cfg(not(feature = "native-zstd"))]
 fn single_segment(data: &[u8]) -> Vec<u8> {
-    // ruzstd streams to an unknown length. Replace its window byte with
-    // the content size. Leave room up front so the blocks never move.
-    let len = data.len();
-    let (descriptor, width, size) = match len {
-        0..=255 => (0x24, 1, len as u32),
-        256..=65_791 => (0x64, 2, len as u32 - 256),
-        _ => (0xa4, 4, len as u32),
-    };
-    let mut out = vec![0; width - 1];
-    ruzstd::encoding::compress(data, &mut out, ruzstd::encoding::CompressionLevel::Fastest);
-    assert!(out[width - 1..].starts_with(b"\x28\xb5\x2f\xfd\x04\x38"));
-    out[..5].copy_from_slice(&[0x28, 0xb5, 0x2f, 0xfd, descriptor]);
-    out[5..5 + width].copy_from_slice(&size.to_le_bytes()[..width]);
-    out
+    zrip::compress(data, ZSTD_LEVEL).expect("valid zstd level")
 }
 
 /// Raw deflate of one shard: a sync flush leaves it byte-aligned with no
