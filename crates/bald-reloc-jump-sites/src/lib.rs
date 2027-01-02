@@ -4,7 +4,7 @@
 use anyhow::Result;
 use bald_elf_types::{Arch, R_AARCH64_JUMP26, R_X86_64_PC32, R_X86_64_PLT32, SHF_EXECINSTR, SHF_WRITE, STT_SECTION};
 use bald_input_types::{ObjectFile, SectionRelocationId};
-use bald_layout_placement::Placement;
+use bald_layout_placement::Placements;
 
 #[derive(Clone, Copy)]
 enum JumpArch {
@@ -48,7 +48,7 @@ fn is_jump(arch: JumpArch, rtype: u32, offset: u64, bytes: &[u8]) -> bool {
     }
 }
 /// Placed, non-writable executable sections: the only code chaining reads.
-fn chained_section(obj: &ObjectFile, placements: &[Placement], si: usize) -> bool {
+fn chained_section(obj: &ObjectFile, placements: &Placements, si: usize) -> bool {
     obj.sections.get(si).is_some_and(|section| section.sh_flags & (SHF_EXECINSTR | SHF_WRITE) == SHF_EXECINSTR)
         && placements.get(si).is_some_and(|placement| placement.out_sec.output_section().is_some())
 }
@@ -59,7 +59,7 @@ fn chained_section(obj: &ObjectFile, placements: &[Placement], si: usize) -> boo
 /// at most `TRAMPOLINE_MAX` bytes, so only symbols that small, or unsized
 /// (assembly labels), have their first instruction read. Only an unnamed
 /// mid-section jump target escapes this check.
-pub fn has_jump_target(arch: Arch, obj: &ObjectFile, placements: &[Placement]) -> Result<bool> {
+pub fn has_jump_target(arch: Arch, obj: &ObjectFile, placements: &Placements) -> Result<bool> {
     const TRAMPOLINE_MAX: u64 = 8;
     let Some(arch) = JumpArch::for_arch(arch) else {
         return Ok(false);
@@ -88,7 +88,7 @@ pub fn has_jump_target(arch: Arch, obj: &ObjectFile, placements: &[Placement]) -
 /// Relocated jumps in one file's placed, non-writable executable sections,
 /// for branch chaining. Nothing here depends on addresses, so layout finds
 /// these while the pool is otherwise idle and chaining later reads only them.
-pub fn jump_sites(arch: Arch, obj: &ObjectFile, placements: &[Placement]) -> Result<Vec<SectionRelocationId>> {
+pub fn jump_sites(arch: Arch, obj: &ObjectFile, placements: &Placements) -> Result<Vec<SectionRelocationId>> {
     let mut sites = Vec::new();
     let Some(arch) = JumpArch::for_arch(arch) else {
         return Ok(sites);

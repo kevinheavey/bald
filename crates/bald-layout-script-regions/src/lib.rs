@@ -370,7 +370,7 @@ pub fn tracks_loads(
         && (script.insert().is_some()
             || !inputs.relocatable
                 && !inputs.layout.headerless
-                && inputs.layout.segments.paging == bald_layout_placement::Paging::Demand
+                && inputs.layout.segments.paging == bald_layout_placement_rules::Paging::Demand
                 && script.phdrs().is_empty()
                 && script.regions().is_empty()
                 && script.overrides().sections.is_empty()
@@ -656,7 +656,7 @@ pub fn insert_entry(
     let script = inputs.layout.sections;
     if inputs.lld
         || inputs.layout.headerless
-        || !matches!(inputs.layout.segments.paging, bald_layout_placement::Paging::Demand)
+        || !matches!(inputs.layout.segments.paging, bald_layout_placement_rules::Paging::Demand)
     {
         return Ok(dot);
     }

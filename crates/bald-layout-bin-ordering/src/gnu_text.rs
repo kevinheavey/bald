@@ -1,6 +1,6 @@
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_bin_order::{inputs_of, lay_out_reordered};
-use bald_layout_placement::{Deletions, Placement};
+use bald_layout_placement::{Deletions, Placements};
 use bald_layout_script_types::OutSecs;
 use bald_par::Par;
 use rayon::iter::ParallelIterator;
@@ -58,7 +58,7 @@ pub fn sort(
     files: &[FileRef<'_>],
     deletions: &Deletions,
     outsecs: &mut OutSecs,
-    placements: &mut [&mut [Placement]],
+    placements: &mut [Placements],
     incremental: bool,
 ) -> anyhow::Result<()> {
     let Some(output) = outsecs.secs.iter().position(|section| section.name.as_ref() == b".text") else {

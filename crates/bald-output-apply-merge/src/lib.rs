@@ -1,10 +1,10 @@
 #![forbid(unsafe_code)]
 
 use anyhow::Result;
+use bald_layout_placement::Placements;
 
 use bald_input_types::{ObjectFile, SectionId, SymbolId, SymbolValue};
 use bald_layout_merge_types::{FragMap, OutputSection, PreparedFragments};
-use bald_layout_placement::Placement;
 use bald_output_apply_types::{Job, RelocationLayout};
 
 #[derive(Clone, Copy)]
@@ -18,7 +18,7 @@ pub struct MergeLayout<'a, 'link> {
     pub tombstone: Option<u64>,
     pub resolution: Option<GlobalSections<'a>>,
     pub files: &'a [bald_input_types::FileRef<'link>],
-    pub placements: &'a [&'link mut [Placement]],
+    pub placements: &'a [Placements],
     pub merge: &'a [FragMap<'link>],
     pub outsecs: &'a [OutputSection],
 }
@@ -350,7 +350,7 @@ impl<'a, 'link, const PREPARED: bool> Cache<'a, 'link, PREPARED> {
             self.last_sym.set(sym_idx);
             return self.offset(obj, addend);
         }
-        let placement = &layout.placements[job.section.file().index()][shndx.index()];
+        let placement = &layout.placements[job.section.file().index()].at(shndx.index());
         let fm = &layout.merge[placement.merge_map().index()];
         self.last_base = layout.outsecs[fm.outsec.index()].addr;
         self.last_shndx.set(shndx);
@@ -421,7 +421,7 @@ fn global_section_value(
     let section = target
         .sym_real_section(reference.sym.index())
         .ok_or_else(|| anyhow::anyhow!("merge section symbol has no input section"))?;
-    let placement = &layout.placements[reference.file.index()][section.index()];
+    let placement = &layout.placements[reference.file.index()].at(section.index());
     let map = placement
         .checked_merge_map()
         .and_then(|id| layout.merge.get(id.index()))
@@ -442,7 +442,7 @@ pub fn merge_value(
     let file = job.section.file().index();
     let symbol = symbol.index();
     let shndx = obj.sym_shndx(symbol) as usize;
-    let placement = &layout.placements[file][shndx];
+    let placement = &layout.placements[file].at(shndx);
     let map = placement
         .checked_merge_map()
         .and_then(|id| layout.merge.get(id.index()))

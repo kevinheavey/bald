@@ -60,7 +60,7 @@ fn collect(
             for site in sites {
                 let si = site.section().index();
                 if section.is_none_or(|(current, ..)| current != si) {
-                    let placement = &layout.placements[fi][si];
+                    let placement = &layout.placements[fi].at(si);
                     let base = placement
                         .out_sec
                         .output_section()

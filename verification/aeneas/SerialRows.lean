@@ -19,7 +19,7 @@ private theorem write_shape (rows : Slice Placement) (n : Std.Usize) (i : Output
     write_row rows n i o = Slice.update rows n ⟨~~~i,o⟩ := by
   unfold write_row
   simp only [bind_ok,lift,core.convert.IntoFrom.into,bald_layout_merge_types.OutputSectionId.get,
-    bald_layout_placement.PlacementTarget.Insts.CoreConvertFromOutputSectionId.from]
+    bald_layout_placement.PlacementTarget.Insts.CoreConvertFromOutputSectionId.from,bald_layout_placement.Placements.set]
 
 theorem write_exact (rows : Slice Placement) (n : Std.Usize) (i : OutputSectionId) (o : Std.U64) (low : n.val < rows.val.length) :
     ∃ new p, write_row rows n i o = ok new ∧ new.val = rows.val.set n.val p ∧ Says p i o := by

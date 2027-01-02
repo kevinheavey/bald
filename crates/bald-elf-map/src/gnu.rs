@@ -59,7 +59,7 @@ pub fn render(
         let placed = contribution(files, layout, id);
         let output = placed
             .map(|v| v.0)
-            .or_else(|| layout.placements[origin.file.index()][section.index()].out_sec.output_section());
+            .or_else(|| layout.placements[origin.file.index()].target(section.index()).output_section());
         let Some(output) = output else { return };
         let mut address =
             symtab_value(files, layout, (global, resolution.values.get(GlobalId::from_usize_unchecked(index))));

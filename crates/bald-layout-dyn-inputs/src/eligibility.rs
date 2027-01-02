@@ -3,11 +3,11 @@ use anyhow::Result;
 use bald_elf_types::SHN_XINDEX;
 use bald_folded_sections::FoldedSections;
 use bald_input_types::{FileId, InputSectionId, ObjectFile, SectionRelocationId};
-use bald_layout_placement::{DROPPED, Placement};
+use bald_layout_placement::{DROPPED, Placements};
 /// Sites come from a successful relocation scan; their tables and indices are valid.
 pub fn retain_local_targets(
     object: &ObjectFile<'_>,
-    placements: &[Placement],
+    placements: &Placements,
     file: FileId,
     folded: &FoldedSections,
     sites: &mut Vec<SectionRelocationId>,
@@ -36,7 +36,7 @@ pub fn retain_local_targets(
     bald_reloc_recovery::excluded::retain_by_symbol(object, sites, |symbol| {
         symbol >= object.first_global
             || object.sym_real_section(symbol).is_none_or(|target| {
-                placements[target.index()].out_sec != DROPPED || folded.contains(&InputSectionId::new(file, target))
+                placements.target(target.index()) != DROPPED || folded.contains(&InputSectionId::new(file, target))
             })
     })
 }

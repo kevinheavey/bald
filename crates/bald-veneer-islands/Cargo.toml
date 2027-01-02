@@ -27,6 +27,7 @@ rayon.workspace = true
 rustc-hash.workspace = true
 
 [dev-dependencies]
+bald-layout-types.workspace = true
 bald-test-support-output-section = { path = "../bald-test-support-output-section" }
 bald-test-support-par.workspace = true
 bald-elf-types.workspace = true

@@ -25,7 +25,7 @@ use bald_elf_arm::{R_ARM_NONE, R_ARM_PREL31, SHT_ARM_EXIDX};
 use bald_elf_types::STB_LOCAL;
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_placement::{Deletions, Placement, PlacementTarget};
+use bald_layout_placement::{Deletions, PlacementTarget, Placements};
 use bald_layout_script_types::{ScriptItem, ScriptSecPlan};
 use bald_par::Par;
 use rayon::prelude::*;
@@ -112,7 +112,7 @@ pub fn entries(obj: &FileRef, index: usize, deleted: &[(u32, u32)], code: u64) -
 pub fn remove(
     par: &Par,
     files: &[FileRef],
-    placements: &mut [&mut [Placement]],
+    placements: &mut [Placements],
     (outsecs, plans): (&mut [OutputSection], &mut [ScriptSecPlan]),
     table: usize,
     dropped: Vec<(usize, usize, usize)>,
@@ -127,7 +127,7 @@ pub fn remove(
 fn remove_in(
     par: &Par,
     files: &[FileRef],
-    placements: &mut [&mut [Placement]],
+    placements: &mut [Placements],
     (outsecs, plans): (&mut [OutputSection], &mut [ScriptSecPlan]),
     table: usize,
     mut dropped: Vec<(usize, usize, usize)>,
@@ -182,7 +182,7 @@ fn remove_in(
             continue;
         }
         removed.insert(section, u64::from(size));
-        cuts.push((placements[section.file().index()][section.section().index()].offset, u64::from(size)));
+        cuts.push((placements[section.file().index()].at(section.section().index()).offset, u64::from(size)));
     }
     cuts.sort_unstable();
     let mut shift = 0;
@@ -194,10 +194,10 @@ fn remove_in(
     par.iter_mut(placements).for_each(|rows| {
         // Index so the concurrent target scan never overlaps a mutable borrow of a row.
         for i in 0..rows.len() {
-            if rows[i].out_sec == target {
-                let offset = rows[i].offset;
+            if rows.target(i) == target {
+                let offset = rows.at(i).offset;
                 let before = cuts.partition_point(|&(cut, _)| cut < offset);
-                rows[i].offset = offset - before.checked_sub(1).map_or(0, |cut| cuts[cut].1);
+                rows.set_offset(i, offset - before.checked_sub(1).map_or(0, |cut| cuts[cut].1));
             }
         }
     });

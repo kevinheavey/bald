@@ -10,7 +10,7 @@ use bald_layout_builtin_order::sort;
 use bald_layout_builtin_step::relro::{linked_rank, ppc64_table};
 use bald_layout_control::{LayoutControl, SeparateCode};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_placement::Placement;
+use bald_layout_placement::Placements;
 use bald_layout_script_order::rank::section_rank;
 use bald_layout_script_order::{anchors, fed_sections, insert_order, order_keys};
 use bald_layout_user_placement as user_placement;
@@ -60,7 +60,7 @@ pub type SectionOrder = (Vec<OutputSectionId>, Vec<i64>, Option<(OutputSectionId
 pub fn order_sections(
     diagnostics: &Diagnostics,
     outsecs: &mut [OutputSection],
-    placements: &[&mut [Placement]],
+    placements: &[Placements],
     merge: &[bald_layout_merge_types::FragMap<'_>],
     opts: &OrderOptions<'_>,
     input_types: &[(OutputSectionId, u32)],
@@ -73,12 +73,8 @@ pub fn order_sections(
 }
 
 /// For [`bald_layout_gnu_notes::place`]: notes of shared libraries go where their inputs put them.
-fn input_ranks(
-    count: usize,
-    placements: &[&mut [Placement]],
-    merge: &[bald_layout_merge_types::FragMap<'_>],
-) -> Vec<usize> {
-    let inputs = placements.iter().flat_map(|file| file.iter()).filter_map(|p| {
+fn input_ranks(count: usize, placements: &[Placements], merge: &[bald_layout_merge_types::FragMap<'_>]) -> Vec<usize> {
+    let inputs = placements.iter().flat_map(|file| (0..file.len()).map(move |i| file.at(i))).filter_map(|p| {
         p.out_sec
             .output_section()
             .or_else(|| (p.out_sec == bald_layout_placement::MERGE_SEC).then(|| merge[p.merge_map().index()].outsec))
@@ -90,7 +86,7 @@ fn input_ranks(
 fn general(
     diagnostics: &Diagnostics,
     outsecs: &mut [OutputSection],
-    placements: &[&mut [Placement]],
+    placements: &[Placements],
     merge: &[bald_layout_merge_types::FragMap<'_>],
     opts: &OrderOptions<'_>,
     input_types: &[(OutputSectionId, u32)],

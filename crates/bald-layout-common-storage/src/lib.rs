@@ -10,6 +10,7 @@ use bald_elf_types::{SHF_ALLOC, SHF_WRITE, SHN_COMMON, SHT_NOBITS, STB_GLOBAL, S
 use bald_error::implementation::integer_context as int_context;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId, ObjectFile, SymbolId, SymbolValue};
+use bald_layout_placement::Placements;
 use bald_resolve_types::{Definition, Resolution};
 use bald_script_claim::Claim;
 use bald_script_sections::{Command, Place, SecCommand, Sections};
@@ -580,7 +581,7 @@ pub fn allocate_block(
     par: &bald_par::Par,
     commons: &[(GlobalId, u64, u64)],
     output: (&mut bald_layout_merge_types::OutputSection, bald_layout_merge_types::OutputSectionId),
-    placements: &mut [&mut [bald_layout_placement::Placement]],
+    placements: &mut [Placements],
     offsets: &mut Vec<(GlobalId, u64)>,
     first: bool,
 ) -> Result<()> {
@@ -591,11 +592,11 @@ pub fn allocate_block(
     if input_size != 0 {
         let shift = bald_arithmetic::checked_align_up_pow2(output.size, input_align).ok_or_else(overflow)?;
         output.size = shift.checked_add(input_size).ok_or_else(overflow)?;
-        let shift_table = |table: &mut &mut [bald_layout_placement::Placement]| {
+        let shift_table = |table: &mut Placements| {
             // Index so the concurrent target scan never overlaps a mutable borrow of a row.
             for i in 0..table.len() {
-                if table[i].out_sec.output_section() == Some(section) {
-                    table[i].offset += shift;
+                if table.target(i).output_section() == Some(section) {
+                    table.set_offset(i, table.at(i).offset + shift);
                 }
             }
         };
@@ -635,7 +636,7 @@ pub fn requires_all_storage(script: Option<&Sections>, files: &[FileRef<'_>], re
 pub fn allocate_ordered(
     commons: &[(GlobalId, u64, u64)],
     output: (&mut bald_layout_merge_types::OutputSection, bald_layout_merge_types::OutputSectionId),
-    placements: &mut [&mut [bald_layout_placement::Placement]],
+    placements: &mut [Placements],
     offsets: &mut Vec<(GlobalId, u64)>,
     files: &[FileRef<'_>],
     resolution: &Resolution<'_>,
@@ -688,7 +689,7 @@ pub fn allocate_ordered(
         output.size = bald_arithmetic::checked_align_up_pow2(output.size, align).ok_or_else(overflow)?;
         match chunk {
             Chunk::Common(_, global) => offsets.push((global, output.size)),
-            Chunk::Input(_, id) => placements[id.file().index()][id.section().index()].offset = output.size,
+            Chunk::Input(_, id) => placements[id.file().index()].set_offset(id.section().index(), output.size),
         }
         output.size = output.size.checked_add(size).ok_or_else(overflow)?;
     }

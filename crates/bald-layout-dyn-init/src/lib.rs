@@ -8,6 +8,7 @@ use bald_got_key::GotEntry;
 use bald_got_types::GotTable;
 use bald_input_types::GlobalId;
 use bald_layout_merge_types::OutputSectionId;
+use bald_layout_placement::Placements;
 use bald_layout_script_types::OutSecs;
 
 use bald_resolve_types::{Definition, RANK_UNDEF, Resolution};
@@ -148,7 +149,7 @@ pub fn configure_interpreter(outsecs: &mut OutSecs, wanted: bool, interp: &str) 
 }
 
 /// Whether an input-owned `.interp` suppresses the generated interpreter.
-pub fn interpreter_has_inputs(outsecs: &OutSecs, placements: &[&mut [bald_layout_placement::Placement]]) -> bool {
+pub fn interpreter_has_inputs(outsecs: &OutSecs, placements: &[Placements]) -> bool {
     outsecs.by_name.get(b".interp".as_slice()).is_some_and(|&section| {
         outsecs.secs[section].size > 0
             || placements.iter().any(|file| file.iter().any(|p| p.out_sec.output_section() == Some(section)))

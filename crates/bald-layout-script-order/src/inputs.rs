@@ -2,7 +2,7 @@
 use bald_elf_types::SHF_WRITE;
 use bald_input_types::FileRef;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_placement::Placement;
+use bald_layout_placement::Placements;
 use bald_script_sections::Sections;
 use rustc_hash::FxHashMap;
 
@@ -10,7 +10,7 @@ use rustc_hash::FxHashMap;
 pub fn readonly_writable(
     script: &Sections,
     files: &[FileRef<'_>],
-    placements: &[&mut [Placement]],
+    placements: &[Placements],
     outputs: &[OutputSection],
 ) -> Vec<OutputSectionId> {
     let mut hosts: FxHashMap<_, _> = outputs

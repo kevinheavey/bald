@@ -93,7 +93,7 @@ theorem finds_mark {σ : Type} [bald_eh_frame.Foreign σ] [bald_eh_frame.Calls �
     unfold bald_eh_frame.parse_section
     simp only [bald_eh_frame.bald_input_types.InputSectionId.impl.section,bald_eh_frame.bald_input_types.SectionId.index,bind_ok]
     simp only [reads.table,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,linked.nothing,core.option.Option.is_some,
-      bald_eh_frame.parse_section.closure.Insts.CoreOpsFunctionFnPairShared4RelocationsMut16FoundResultOptionTupleVecRecVecCieKeyOptionBoxTrackerError.call,run,uncurry_apply_pair]
+      bald_eh_frame.parse_section.closure.Insts.CoreOpsFunctionFnPairShared4RelocationsMut15FoundResultOptionTupleVecRecVecCieKeyOptionBoxTrackerError.call,run,uncurry_apply_pair]
     split
     · split
       · split

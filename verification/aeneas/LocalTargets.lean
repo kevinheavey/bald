@@ -83,7 +83,8 @@ theorem lost_ (placements : Slice Placement) (folded : bald_folded_sections.Fold
     show b = false ↔ _
     have : Every (eligibility.retain_local_targets.closure_1.closure.Insts.CoreOpsFunctionFnOnceTupleSectionIdBool.call_once (placements,folded,f) sec) fun b => b = false ↔ Lost placements folded f o n := by
       unfold eligibility.retain_local_targets.closure_1.closure.Insts.CoreOpsFunctionFnOnceTupleSectionIdBool.call_once
-      refine Every.step fun j e2 => Every.step fun place e3 => ?_
+      refine Every.step fun j e2 => Every.step fun _ read => ?_
+      obtain ⟨place,e3,rfl⟩ := target_read placements j read
       have ne_ : core.cmp.PartialEq.ne.trait_default bald_layout_placement.PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget place.out_sec bald_layout_placement.DROPPED =
           ok (!decide (place.out_sec = bald_layout_placement.DROPPED)) := by
         simp [core.cmp.PartialEq.ne.trait_default,core.cmp.PartialEq.ne.default,bald_layout_placement.PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget,
@@ -122,10 +123,10 @@ theorem fine_ (placements : Slice Placement) (folded : bald_folded_sections.Fold
         simp [Slice.index_usize,List.getElem?_eq_none (by omega : placements.val.length ≤ j.val)] at c
       simp [Slice.index_usize,List.getElem?_eq_getElem this] at c
       rw [List.getElem?_eq_getElem this,c]
-    have get : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Placement) placements j = ok (some place) := by
-      simp [core.slice.Slice.get,core.slice.index.SliceIndexUsizeSlice,core.slice.index.Usize.get,inside]
+    have get : bald_layout_placement.Placements.get placements j = ok (some place) := by
+      simp [bald_layout_placement.Placements.get,inside]
     simp [eligibility.retain_local_targets.closure.closure.closure.Insts.CoreOpsFunctionFnOnceTupleSectionIdBool.call_once,b',get,core.option.Option.is_some_and,
-      eligibility.retain_local_targets.closure.closure.closure.closure.Insts.CoreOpsFunctionFnOnceTupleShared20PlacementBool.call_once,core.cmp.PartialEq.ne.trait_default,core.cmp.PartialEq.ne.default,
+      eligibility.retain_local_targets.closure.closure.closure.closure.Insts.CoreOpsFunctionFnOnceTuplePlacementBool.call_once,core.cmp.PartialEq.ne.trait_default,core.cmp.PartialEq.ne.default,
       bald_layout_placement.PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget,bald_layout_placement.PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget.eq,d,e,g] at run
     simp only at yes
     rw [run] at yes; cases yes
@@ -136,10 +137,8 @@ theorem fine_ (placements : Slice Placement) (folded : bald_folded_sections.Fold
 /-- **`retain_local_targets` leaves out exactly the sites that name a local symbol of a lost section**, also where it skips the look at each site. -/
 theorem local_targets (o : ObjectFile (σ := σ)) (placements : Slice Placement) (f : FileId) (folded : bald_folded_sections.FoldedSections) (sites : alloc.vec.Vec SectionRelocationId) :
     Every (eligibility.retain_local_targets o placements f folded sites) fun r => r.1 = .Ok () → Leaves o (Lost placements folded f o) sites.val r.2.val := by
-  have slow : Every (do
-      let (r,sites1,_) ← bald_reloc_recovery.excluded.retain_by_symbol eligibility.retain_local_targets.closure_1.Insts.CoreOpsFunctionFnMutTupleUsizeBool o sites (o,placements,folded,f)
-      ok (r,sites1)) fun r => r.1 = .Ok () → Leaves o (Lost placements folded f o) sites.val r.2.val :=
-    Every.step fun (r,left,_) run => Every.value fun fine => leaves (fun n => lost_ placements folded f o n) _ run fine
+  have slow := leaves (sites := sites) (o := o) (k := (o,placements,folded,f)) (Gone := Lost placements folded f o)
+    (inst := eligibility.retain_local_targets.closure_1.Insts.CoreOpsFunctionFnMutTupleUsizeBool) (fun n => lost_ placements folded f o n)
   have none_ (h : ∀ n, ¬ Lost placements folded f o n) : Leaves o (Lost placements folded f o) sites.val sites.val :=
     ⟨List.Sublist.refl _,fun s m no => absurd m no,fun _ _ n _ => h n⟩
   unfold eligibility.retain_local_targets

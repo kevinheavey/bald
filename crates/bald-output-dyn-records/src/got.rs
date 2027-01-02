@@ -9,7 +9,7 @@ use bald_got_types::GotTable;
 use bald_input_types::{FileRef, InputSymbolId, SymbolValue};
 use bald_iplt_table::IpltTable;
 use bald_layout_merge_types::{FragMap, OutputSection};
-use bald_layout_placement::Placement;
+use bald_layout_placement::Placements;
 use bald_layout_types::GlobalSet;
 use bald_parallel_write::image::ImageMut;
 use bald_resolve_types::{GlobalValues, Resolution};
@@ -57,7 +57,7 @@ struct Slots<'a, 'file, 'link> {
     globals: &'a GlobalValues,
     flags: &'a [u8],
     iplt: &'a IpltTable,
-    placements: &'a [&'link mut [Placement]],
+    placements: &'a [Placements],
     merged: (&'a [FragMap<'link>], &'a [OutputSection]),
     /// Names with a record of their own. A set, so that no slot scans the entire list.
     imports: GlobalSet,

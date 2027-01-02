@@ -10,7 +10,8 @@ use bald_input_origins as origins;
 use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, InputSymbolId, SymbolId};
 use bald_iplt_table::Igot;
 use bald_layout_merge_types::OutputSectionId;
-use bald_layout_placement::{MERGE_SEC, legacy};
+use bald_layout_placement::MERGE_SEC;
+use bald_layout_placement_rules::legacy;
 use bald_layout_types::GlobalSet;
 use bald_output_dyn_records::context::{RelocationInfo, RelocationLayout};
 use bald_par::Par;
@@ -511,7 +512,7 @@ fn pie_file_relocations<C: Capture, const TAGGED: bool>(
     };
     for &site in sites {
         let section_index = site.section().index();
-        let placement = &layout.placements[file_index][section_index];
+        let placement = &layout.placements[file_index].at(section_index);
         if placement.out_sec == bald_layout_placement::EH_FRAME_SEC {
             let Some((output, eh)) = layout.eh else {
                 continue;
@@ -569,9 +570,9 @@ fn pie_file_relocations<C: Capture, const TAGGED: bool>(
                 match effective_section {
                     Some(section_index)
                         if symbol.sym_type() == STT_SECTION
-                            && layout.placements[file_index][section_index.index()].out_sec == MERGE_SEC =>
+                            && layout.placements[file_index].target(section_index.index()) == MERGE_SEC =>
                     {
-                        let placement = &layout.placements[file_index][section_index.index()];
+                        let placement = &layout.placements[file_index].at(section_index.index());
                         layout.merge[placement.merge_map().index()]
                             .map_addr(layout.outsecs, symbol.st_value.wrapping_add(relocation.r_addend as u64))
                             .map_err(|error| anyhow::anyhow!("{}: {error}", object.name))?
@@ -788,7 +789,7 @@ fn non_pie_file_symbolic(
     let fixed_ifunc_v1 = layout.arch == Arch::Ppc64V1 && !layout.iplt.keys.is_empty();
     for &site in &layout.abs64_sites[file_index] {
         let section_index = site.section().index();
-        let placement = &layout.placements[file_index][section_index];
+        let placement = &layout.placements[file_index].at(section_index);
         let output_section = &layout.outsecs[placement.out_sec.output_index()];
         let relas = object.relas_for(section_index)?;
         let relocation = &relas.at(site.relocation().index());

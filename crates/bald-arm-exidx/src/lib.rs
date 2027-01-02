@@ -32,7 +32,7 @@ use bald_folded_sections::FoldedSections;
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_bin_types::Bin;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_placement::{Deletions, Placement};
+use bald_layout_placement::{Deletions, Placements};
 use bald_layout_script_types::{ScriptItem, ScriptSecPlan};
 use bald_par::Par;
 use rayon::prelude::*;
@@ -64,7 +64,7 @@ fn exidx_section(outsecs: &[OutputSection]) -> Option<usize> {
 // output. Reuse its input summary only when no dedicated table exists.
 fn script_table(
     files: &[FileRef],
-    placements: &[&mut [Placement]],
+    placements: &[Placements],
     outsecs: &[OutputSection],
     plans: &[ScriptSecPlan],
 ) -> Option<usize> {
@@ -74,7 +74,7 @@ fn script_table(
                 && plan.items.iter().any(|item| {
                     if let ScriptItem::Input { section, .. } = item {
                         files[section.file().index()].sections[section.section().index()].sh_type == SHT_ARM_EXIDX
-                            && placements[section.file().index()][section.section().index()].out_sec.output_section()
+                            && placements[section.file().index()].target(section.section().index()).output_section()
                                 == Some(plan.out_sec)
                     } else {
                         false
@@ -107,7 +107,7 @@ pub fn covers_start(obj: &FileRef, index: usize) -> bool {
 fn uncovered(
     par: &Par,
     files: &[FileRef],
-    placements: &[&mut [Placement]],
+    placements: &[Placements],
     outsecs: &[OutputSection],
     order: &FxHashMap<InputSectionId, u64>,
     folded: Option<&FoldedSections>,
@@ -119,7 +119,7 @@ fn uncovered(
             let mut covered = vec![false; placements.len()];
             for (index, section) in obj.sections.iter().enumerate() {
                 if section.sh_type == SHT_ARM_EXIDX
-                    && placements[index].out_sec.output_section().is_some()
+                    && placements.target(index).output_section().is_some()
                     && let Some(flag) = covered.get_mut(section.sh_link as usize)
                 {
                     *flag |= covers_start(obj, index);
@@ -178,14 +178,14 @@ fn last_advance<'a>(files: &[FileRef], plans: &'a mut [ScriptSecPlan], table: us
 /// Input and output indices of allocated exception tables, in file order.
 fn table_inputs<'a>(
     obj: FileRef<'a>,
-    placements: &'a [Placement],
+    placements: &'a Placements,
     outsecs: &'a [OutputSection],
 ) -> impl Iterator<Item = (usize, usize)> {
     obj.sections.iter().enumerate().filter_map(move |(index, section)| {
         if section.sh_type != SHT_ARM_EXIDX {
             return None;
         }
-        let table = placements[index].out_sec.output_section()?.index();
+        let table = placements.target(index).output_section()?.index();
         (outsecs[table].flags & SHF_ALLOC != 0).then_some((index, table))
     })
 }
@@ -196,7 +196,7 @@ fn table_inputs<'a>(
 fn table_entries(
     par: &Par,
     files: &[FileRef],
-    placements: &[&mut [Placement]],
+    placements: &[Placements],
     outsecs: &[OutputSection],
     plans: &[ScriptSecPlan],
     (embedded, deleted): (Option<usize>, &Deletions),
@@ -309,7 +309,7 @@ fn reserved(
 pub fn reserve(
     par: &bald_par::Par,
     files: &[FileRef],
-    placements: &mut [&mut [Placement]],
+    placements: &mut [Placements],
     outsecs: &mut [OutputSection],
     plans: &mut [ScriptSecPlan],
     (merge, lld, joined): (bool, bool, bool),
@@ -392,7 +392,7 @@ pub fn reserve_thunks(
 pub fn refine(
     par: &bald_par::Par,
     files: &[FileRef],
-    placements: &[&mut [Placement]],
+    placements: &[Placements],
     outsecs: &mut [OutputSection],
     plans: &mut [ScriptSecPlan],
     ((merge, lld), stubs, deleted): ((bool, bool), bool, &Deletions),
@@ -460,7 +460,7 @@ pub fn finish(
     par: &bald_par::Par,
     out: &mut [u8],
     (files, folded, deleted): (&[FileRef], &FoldedSections, &Deletions),
-    placements: &[&mut [Placement]],
+    placements: &[Placements],
     outsecs: &[OutputSection],
     spans: &[(OutputSectionId, u64, u64)],
     thunks: &[u64],
@@ -498,7 +498,7 @@ pub fn finish(
             for (index, table) in table_inputs(obj, placed, outsecs) {
                 let input = &obj.sections[index];
                 let section = &outsecs[table];
-                let offset = placed[index].offset;
+                let offset = placed.at(index).offset;
                 // A trailing .fnstart/.fnend at the end of this input describes
                 // no code. After reordering it can follow the next section's
                 // first row in file order and must not win their address tie.
@@ -639,7 +639,7 @@ fn write_table(
 /// Preserve exactly the unwind inputs' storage, including their added entries.
 pub fn spans(
     files: &[FileRef],
-    placements: &[&mut [Placement]],
+    placements: &[Placements],
     plans: &[ScriptSecPlan],
 ) -> Vec<(OutputSectionId, u64, u64)> {
     plans
@@ -649,9 +649,9 @@ pub fn spans(
                 let ScriptItem::Input { section, advance, .. } = item else {
                     return None;
                 };
-                (files[section.file().index()].sections[section.section().index()].sh_type == SHT_ARM_EXIDX).then(
-                    || (plan.out_sec, placements[section.file().index()][section.section().index()].offset, *advance),
-                )
+                let (file, index) = (section.file().index(), section.section().index());
+                (files[file].sections[index].sh_type == SHT_ARM_EXIDX)
+                    .then(|| (plan.out_sec, placements[file].at(index).offset, *advance))
             })
         })
         .collect()

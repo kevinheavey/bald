@@ -31,7 +31,7 @@ pub fn keep(
         }
         let object = files[fi];
         let mut visit = |section: usize| {
-            if let SecClass::Normal { chunk, .. } = bin.classes[section].get()
+            if let SecClass::Normal { chunk, .. } = bin.classes.get(section)
                 && let Some(elements) = &mut elements[places[chunk.index()].0.index()]
             {
                 let header = &object.sections[section];

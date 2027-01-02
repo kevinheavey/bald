@@ -3,7 +3,7 @@
 use bald_layout_bin_order::Place;
 use bald_layout_bin_types::Bin;
 use bald_layout_merge_types::{LinkOrderTarget, OutputSection, OutputSectionId};
-use bald_layout_placement::Placement;
+use bald_layout_placement::Placements;
 use bald_layout_script_replay::replay_script_section;
 use bald_layout_script_types::{MemoryRegionUsage, ScriptItem, ScriptSecPlan};
 use bald_script_class_spill_types::{ClassMember, ClassSpill};
@@ -28,7 +28,7 @@ pub fn spill(
     regions: &[MemoryRegionUsage],
     sections: &mut [OutputSection],
     plans: &mut [ScriptSecPlan],
-    placements: &mut [&mut [Placement]],
+    placements: &mut [Placements],
     spills: &mut Vec<ClassSpill>,
 ) -> bool {
     let Some(classes) = script.classes.as_deref() else {
@@ -108,7 +108,7 @@ fn move_members(
     moved: &[(usize, InputSpecId, usize)],
     sections: &mut [OutputSection],
     plans: &mut [ScriptSecPlan],
-    placements: &mut [&mut [Placement]],
+    placements: &mut [Placements],
 ) {
     if moved.is_empty() {
         return;
@@ -118,7 +118,12 @@ fn move_members(
         let items: Vec<_> = run.iter().rev().map(|&(index, ..)| plans[source].items[index].clone()).collect();
         for item in &items {
             if let ScriptItem::Input { section, .. } = item {
-                placements[section.file().index()][section.section().index()].out_sec = plans[target].out_sec.into();
+                let row = &mut placements[section.file().index()];
+                let index = section.section().index();
+                row.set(
+                    index,
+                    bald_layout_placement::Placement { out_sec: plans[target].out_sec.into(), ..row.at(index) },
+                );
             } else {
                 sections[plans[target].out_sec].inputs.add_merged();
             }
@@ -188,7 +193,7 @@ pub fn relink(
     order: &[OutputSectionId],
     sections: &mut [OutputSection],
     plans: &mut [ScriptSecPlan],
-    placements: &mut [&mut [Placement]],
+    placements: &mut [Placements],
 ) -> anyhow::Result<Option<Vec<LinkOrderTarget>>> {
     let inputs = bald_layout_bin_ordering::link_order_inputs(files);
     if inputs.is_empty() {
@@ -263,11 +268,13 @@ mod tests {
                 expected[target].items.insert(at, item);
             }
             let mut found = plans.to_vec();
-            let mut rows = vec![Placement { out_sec: OutputSectionId::from_u32(0).into(), offset: 0 }; 30];
-            move_members(0, &moved, &mut [], &mut found, &mut [&mut rows]);
+            use bald_layout_placement::Placement;
+            let values = [Placement { out_sec: OutputSectionId::from_u32(0).into(), offset: 0 }; 30];
+            let mut rows = [Placements::from_values(&values)];
+            move_members(0, &moved, &mut [], &mut found, &mut rows);
             assert_eq!(format!("{found:?}"), format!("{expected:?}"));
             for (index, _, target) in moved {
-                assert_eq!(rows[index].out_sec.output_section(), Some(plans[target].out_sec));
+                assert_eq!(rows[0].target(index).output_section(), Some(plans[target].out_sec));
             }
         }
     }

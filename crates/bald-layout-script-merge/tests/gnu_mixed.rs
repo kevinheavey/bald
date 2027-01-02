@@ -5,7 +5,7 @@ use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_merge_types::MergeWritePlan;
 use bald_layout_placement::merge::MergeRows;
-use bald_layout_placement::{DROPPED, Placement};
+use bald_layout_placement::{DROPPED, Placement, Placements};
 use bald_layout_script_merge::{Policy, finish, plan, rebase};
 use bald_layout_script_replay::replay_script_section;
 use bald_layout_script_types::OutSecs;
@@ -71,7 +71,7 @@ vector_table: .space 16
     let output = outsecs.get_sec(b".rodata", SHF_ALLOC, SHT_PROGBITS);
     outsecs.secs[output].flags |= SHF_MERGE;
     outsecs.secs[output].entsize = 4;
-    let mut tables = Vec::new();
+    let mut placements = Vec::new();
     let mut offset = 0;
     let mut ordinary = None;
     let mut strings = Vec::new();
@@ -93,7 +93,7 @@ vector_table: .space 16
                 strings.push(id);
             }
         }
-        tables.push(table);
+        placements.push(Placements::from_values(&table));
     }
     let script = bald_script_parse::parse_linking_for(
         "SECTIONS { .vectors : { ASSERT(vector_table != 0, \"native offset\"); } } INSERT AFTER .text;",
@@ -104,7 +104,6 @@ vector_table: .space 16
     .unwrap()
     .sections
     .unwrap();
-    let mut placements: Vec<_> = tables.iter_mut().map(Vec::as_mut_slice).collect();
     let mut plans = Vec::new();
     let blocks = bald_test_support_par::par(|par| {
         plan(
@@ -122,7 +121,7 @@ vector_table: .space 16
     assert_eq!(plans.len(), 1);
     let replayed = replay_script_section(&plans[0], 0, &[], &mut placements, None).unwrap();
     let ordinary = ordinary.unwrap();
-    let actual = placements[ordinary.file().index()][ordinary.section().index()].offset;
+    let actual = placements[ordinary.file().index()].at(ordinary.section().index()).offset;
     assert_eq!(actual, expected);
     assert_eq!(replayed.size, 48);
     assert_eq!(outsecs.secs[output].flags & SHF_MERGE, 0);

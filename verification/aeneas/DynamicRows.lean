@@ -275,7 +275,7 @@ theorem placed (r : Records (σ := σ)) (obj : ObjectFile) (s : bald_input_types
   cases places_ : r.layout.sections.placements.val[number s.file]? with
   | none => fails
   | some places =>
-  simp only [bind_ok,bind_tc_ok,item]
+  simp only [bind_ok,bind_tc_ok,bald_layout_placement.Placements.get,show (UScalar.cast .Usize part : Std.Usize).val = part.val by simp]
   cases p_ : places.val[number part]? with
   | none => fails
   | some p =>
@@ -326,7 +326,7 @@ theorem object_is (r : Records (σ := σ)) (gidx : GlobalId) (g : Global) (plain
     fails
   | Ok both =>
   obtain ⟨index,size⟩ := both
-  simp only [bind_ok,bind_tc_ok,uncurry,bald_elf_abi.Sym.sym_type,ten,code,ite_false,address_is]
+  simp only [bind_ok,bind_tc_ok,uncurry,bald_elf_abi.Sym.sym_type,ten,code,core.bool.Bool.then,decide_false,Bool.false_eq_true,ite_false,address_is]
   refine Gives.step fun i i_ => Gives.step fun info info_ => ?_
   simp only [got,plain.kind,bind_ok,bind_tc_ok]
   rw [show (if r.dynamic.lld = true then ok (size,info) else ok (size,info) : Result (Std.U64 × Std.U8)) = ok (size,info) by split <;> rfl]

@@ -52,7 +52,8 @@ theorem out_ (files : Slice (ObjectFile (σ := σ))) (placements : Slice (Slice 
       rw [e5,ok.injEq] at e; subst e
       exact h g
     refine Every.either (fun x => ?_) (fun x => Every.value ⟨fun no => (by cases no),fun no => absurd no (less (by simpa using x))⟩)
-    refine Every.step fun row e6 => Every.step fun place e7 => ?_
+    refine Every.step fun row e6 => Every.step fun _ read => ?_
+    obtain ⟨place,e7,rfl⟩ := target_read row j read
     unfold bald_layout_placement.PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget.eq
     refine Every.value ?_
     rw [decide_eq_true_iff]
@@ -156,7 +157,7 @@ theorem excluded (files : Slice (ObjectFile (σ := σ))) (placements : Slice (Sl
     Every (bald_reloc_recovery.excluded.retain files placements f res lld sites) fun r => r.1 = .Ok () →
       ∃ i o, FileId.index f = ok i ∧ Slice.index_usize files i = ok o ∧ Leaves o (Excluded files placements f res lld o) sites.val r.2.val := by
   unfold bald_reloc_recovery.excluded.retain
-  refine Every.step fun i e1 => Every.step fun o e2 => Every.step fun (r,left,_) run => Every.value fun fine => ⟨i,o,e1,e2,?_⟩
+  refine Every.step fun i e1 => Every.step fun o e2 => fun _ run fine => ⟨i,o,e1,e2,?_⟩
   exact leaves (fun n => excludes files placements f res lld o n) _ run fine
 #print axioms excluded
 end DroppedSites

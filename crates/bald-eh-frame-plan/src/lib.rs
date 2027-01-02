@@ -7,7 +7,7 @@ use bald_elf_types::{
     R_AARCH64_PREL64, R_ARM_ABS32, R_X86_64_64, R_X86_64_PC32, R_X86_64_PC64, R_X86_64_PLT32, STT_GNU_IFUNC,
 };
 use bald_input_types::{FileRef, InputSectionId};
-use bald_layout_placement::Placement;
+use bald_layout_placement::Placements;
 use bald_layout_script_types::EhFrames;
 use bald_reloc_records::Relocations;
 use bald_resolve_types::Resolution;
@@ -45,7 +45,7 @@ enum Target {
 pub struct Context<'a, 'link> {
     files: &'a [FileRef<'link>],
     resolution: &'a Resolution<'link>,
-    placements: &'a [&'link mut [Placement]],
+    placements: &'a [Placements],
     section: InputSectionId,
     data: &'link [u8],
     policy: Policy,
@@ -56,7 +56,7 @@ impl<'a, 'link> Context<'a, 'link> {
     pub fn new(
         files: &'a [FileRef<'link>],
         resolution: &'a Resolution<'link>,
-        placements: &'a [&'link mut [Placement]],
+        placements: &'a [Placements],
         section: InputSectionId,
         data: &'link [u8],
         policy: Policy,
@@ -79,7 +79,7 @@ fn classify(context: &Context<'_, '_>, relocation: bald_elf_abi::Rela, pc_enc: u
         && (input.is_undef()
             || symbol >= object.first_global
                 && object.sym_real_section(symbol).is_some_and(|own| {
-                    placements[input_section.file().index()][own.index()].out_sec == bald_layout_placement::DROPPED
+                    placements[input_section.file().index()].target(own.index()) == bald_layout_placement::DROPPED
                 }))
     {
         return Target::Omit;
@@ -94,7 +94,7 @@ fn classify(context: &Context<'_, '_>, relocation: bald_elf_abi::Rela, pc_enc: u
     let Some((section, value)) = target else {
         return if policy.lld { Target::Unknown } else { Target::Omit };
     };
-    let placement = placements[section.file().index()][section.section().index()];
+    let placement = placements[section.file().index()].at(section.section().index());
     let Some(output) = placement.out_sec.output_section() else {
         return Target::Unknown;
     };

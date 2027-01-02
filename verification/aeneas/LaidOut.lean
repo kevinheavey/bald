@@ -136,7 +136,7 @@ theorem stored {I : Type} {it : Iterator I (Id × Std.U64)} {i : I} {read} {rows
     {inputs : List Id} {geometry offsets : Slice (Std.U64 × Std.U64)} {size : Std.U64} (once : inputs.Nodup) (known : ∀ i ∈ inputs, offset rows i ≠ none)
     (each_ : each read inputs = ok geometry.val) (packs : bald_arithmetic.offsets.assign geometry = ok (.Ok size,offsets))
     (h : it.Yields i ((inputs.zip offsets.val).map fun e => (e.1,e.2.1)))
-    (run : store SliceSlicePlacement.Insts.Bald_layout_bin_orderRows it rows i = ok new) : Placed read rows new old {old with size := size} inputs := by
+    (run : store SlicePlacements.Insts.Bald_layout_bin_orderRows it rows i = ok new) : Placed read rows new old {old with size := size} inputs := by
   have fst : ((inputs.zip offsets.val).map fun e => (e.1,e.2.1)).map Prod.fst = (inputs.zip offsets.val).map Prod.fst := by rw [List.map_map]; rfl
   have sub : ((inputs.zip offsets.val).map Prod.fst).Sublist inputs := fsts _ _
   obtain ⟨new',run',has,keeps⟩ := StoredRows.rows_exact (reads h) rows (by rw [fst]; exact once.sublist sub) fun e me => by
@@ -215,7 +215,7 @@ theorem lay_out_reordered_exact {par : bald_par.Par} {files : Slice bald_input_t
     obtain ⟨rfl,rfl⟩ : rows' = new ∧ _ = out := by simpa using run
     refine stored once known each_ (assign_ok packs) ?_ wrote
     have h := (zipped (Iterator.Yields.ofSlice inputs 0) (Iterator.Yields.ofSlice s 0)).map
-      lay_out_reordered.closure_1.Insts.CoreOpsFunctionFnMutTuplePairShared8PairU64InputSectionIdShared9PairU64U64PairInputSectionIdU64 ()
+      lay_out_reordered.closure_1.Insts.CoreOpsFunctionFnMutTuplePairShared7PairU64InputSectionIdShared8PairU64U64PairInputSectionIdU64 ()
       (fun e => (e.1.2,e.2.1)) fun _ _ => rfl
     rw [List.drop_zero,List.drop_zero] at h
     rw [List.zip_map_left,List.map_map]

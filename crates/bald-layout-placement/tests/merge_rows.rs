@@ -1,7 +1,7 @@
 use bald_input_storage::LinkStorage;
 use bald_input_types::InputSectionId;
 use bald_layout_merge_types::{FragMap, MergeFrag, OutputSectionId};
-use bald_layout_placement::{MERGE_SEC, Placement, merge::MergeRows};
+use bald_layout_placement::{MERGE_SEC, Placement, Placements, merge::MergeRows};
 use rayon::prelude::*;
 
 #[test]
@@ -10,13 +10,14 @@ fn same_sized_sources_stay_with_their_maps_through_duplication_and_rebasing() {
     let output = OutputSectionId::from_u32(0);
     let fragments = [12, 8, 24].map(|out_off| MergeFrag { in_off: 0, out_off, len: 4, owned: true, shard: 0 });
     let inputs = [1, 0, 2].map(|index| InputSectionId::from_u32(0, index));
-    let mut placed = [Placement { out_sec: MERGE_SEC, offset: 2 }; 3];
-    let mut merge = MergeRows::finish(inputs[..2].to_vec(), &mut [&mut placed], |index| {
+    let values = [Placement { out_sec: MERGE_SEC, offset: 2 }; 3];
+    let mut placed = [Placements::from_values(&values)];
+    let mut merge = MergeRows::finish(inputs[..2].to_vec(), &mut placed, |index| {
         FragMap::new(&storage, output, &fragments[index..=index], false)
     });
     merge.push_script(inputs[2], &storage, output, &fragments[2..]);
     for (index, input) in inputs.iter().enumerate() {
-        assert_eq!(placed[input.section().index()].merge_map().index(), index);
+        assert_eq!(placed[0].at(input.section().index()).merge_map().index(), index);
     }
     let bytes = [*b"AAAA", *b"BBBB", *b"CCCC"];
     let render = |rows: &MergeRows<'_>| {

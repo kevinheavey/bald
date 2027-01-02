@@ -1,6 +1,6 @@
 import LayoutPlacement
 
-/-! Small deletion tables, and one long enough to jump in. -/
+/-! Deletion tables and compact placements at the inline offset limit. -/
 open Aeneas Aeneas.Std Result bald_layout_placement
 namespace DelStreamCases
 
@@ -44,5 +44,23 @@ def DelEmpty := ask (table (pairs [(4,0)]) (by decide) [] (by decide)) 4#u64
 
 /-- Twelve ranges of one byte before offset 100. -/
 def DelJump := ask (table (pairs ((List.range 12).map fun i => (2 * i,1))) (by decide) [] (by decide)) 100#u64
+
+/-- The second placement starts one byte below the sentinel. -/
+private def placed : Placements :=
+  ⟨.from [⟨11#u32,7#u32⟩,⟨8#u32,4294967294#u32⟩] (by simp; scalar_tac), .from [] (by simp)⟩
+
+private def place (offset : Std.U64) : Option (Nat × Nat × Nat) :=
+  match (do
+    let t ← placed.set 1#usize ⟨9#u32,offset⟩
+    let a ← t.at 0#usize
+    let p ← t.at 1#usize
+    ok (a.offset.val,p.out_sec.val,p.offset.val)).match with
+  | .ok row => some row
+  | _ => none
+
+def PlacementBoundary := place 4294967295#u64
+def PlacementIndex := place 4294967297#u64
+def PlacementLow := place 17#u64
+def PlacementTargetWord := place 4294967303#u64
 
 end DelStreamCases

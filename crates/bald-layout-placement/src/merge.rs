@@ -6,8 +6,6 @@ use bald_layout_merge_types::{FragMap, MergeFrag, MergeMapId, OutputSectionId};
 use bald_par::Par;
 use rayon::prelude::*;
 
-use crate::Placement;
-
 /// Own both columns in placement order. Read-only map indexing needs no
 /// input loads, and writers cannot independently reorder either column.
 ///
@@ -27,13 +25,15 @@ impl<'link> MergeRows<'link> {
     /// the scan's input allocation. The slot is shared with its placement.
     pub fn finish(
         inputs: Vec<InputSectionId>,
-        placements: &mut [&mut [Placement]],
+        placements: &mut [crate::Placements],
         mut build: impl FnMut(usize) -> FragMap<'link>,
     ) -> Self {
         let mut maps = Vec::with_capacity(inputs.len());
         for (index, section) in inputs.iter().enumerate() {
-            placements[section.file().index()][section.section().index()]
-                .set_merge_map(MergeMapId::from_usize_unchecked(index));
+            let row = &mut placements[section.file().index()];
+            let i = section.section().index();
+            debug_assert!(row.target(i) == crate::MERGE_SEC);
+            row.set_offset(i, u64::from(MergeMapId::from_usize_unchecked(index).get()));
             maps.push(build(index));
         }
         Self { inputs, maps }
@@ -43,11 +43,11 @@ impl<'link> MergeRows<'link> {
     /// per-file placements a second time when building their fragment maps.
     pub fn from_assigned(
         inputs: Vec<InputSectionId>,
-        placements: &[&mut [Placement]],
+        placements: &[crate::Placements],
         build: impl FnMut(usize) -> FragMap<'link>,
     ) -> Self {
         debug_assert!(inputs.iter().enumerate().all(|(i, s)| {
-            placements[s.file().index()][s.section().index()].checked_merge_map().is_some_and(|id| id.index() == i)
+            placements[s.file().index()].at(s.section().index()).checked_merge_map().is_some_and(|id| id.index() == i)
         }));
         let maps = (0..inputs.len()).map(build).collect();
         Self { inputs, maps }

@@ -1,6 +1,6 @@
 //! LLD's diagnostics for symbol-ordering names with no surviving input section.
 use bald_input_types::{FileRef, InputSectionId};
-use bald_layout_placement::Placement;
+use bald_layout_placement::Placements;
 use bald_name_table::KeyedMap;
 use bald_par::Par;
 use bald_resolve_types::{Definition, Resolution};
@@ -13,7 +13,7 @@ pub fn collect(
     diagnostics: &bald_args_diagnostics::Diagnostics,
     files: &[FileRef],
     resolution: &Resolution,
-    (lld, dsos, placements): (bool, &[bald_dynamic::SharedObject], &[&mut [Placement]]),
+    (lld, dsos, placements): (bool, &[bald_dynamic::SharedObject], &[Placements]),
     symbol_order: &bald_symbol_list::SymbolList,
     folded: &FxHashMap<InputSectionId, InputSectionId>,
     warn_missing: bool,
@@ -34,7 +34,7 @@ pub fn collect(
         }
     }
     let live = |input: InputSectionId| {
-        placements[input.file().index()][input.section().index()].out_sec != bald_layout_placement::DROPPED
+        placements[input.file().index()].target(input.section().index()) != bald_layout_placement::DROPPED
     };
     let mut ranked: Vec<(usize, InputSectionId)> = Vec::with_capacity(names.len());
     let mut found = vec![false; names.len()];

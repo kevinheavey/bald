@@ -4,7 +4,7 @@ use bald_input_storage::par_collect_ok;
 use bald_input_types::{FileId, FileRef, InputSectionId, InputSymbolId, SectionRelocationId, SymbolId};
 use bald_layout_address_dependence::AddressDependence;
 use bald_layout_merge_types::OutputSection;
-use bald_layout_placement::{Deletions, Placement};
+use bald_layout_placement::{Deletions, Placements};
 use bald_layout_types::GlobalSet;
 use bald_reloc::{base_relative_site, irelative_site, symbolic_word_gidx};
 use bald_resolve_types::Resolution;
@@ -38,7 +38,7 @@ pub fn count_abs64_dynamic_relocations<const SCRIPTED: bool, const TAGGED: bool>
     (first, abs64_sites): (usize, &[Vec<SectionRelocationId>]),
     pic: bool,
     pack_relr: bool,
-    placed: (&[OutputSection], &[&mut [Placement]]),
+    placed: (&[OutputSection], &[Placements]),
     (arch, lld): (bald_elf_types::Arch, bool),
     deletions: &Deletions,
     tags: &bald_aarch64_memtag::relocations::Tags,
@@ -67,7 +67,7 @@ pub fn count_abs64_dynamic_relocations<const SCRIPTED: bool, const TAGGED: bool>
                 // The scanner groups sites by section; resolve its shared coordinates once.
                 for run in sites.chunk_by(|a, b| a.section() == b.section()) {
                     let section = run[0].section();
-                    let placement = &placed.1[file_idx][section.index()];
+                    let placement = &placed.1[file_idx].at(section.index());
                     let relas = object.relas_for(section.index())?;
                     if placement.out_sec == bald_layout_placement::EH_FRAME_SEC {
                         counts.symbolic += run.len() as u64;
@@ -212,7 +212,7 @@ pub fn without_textrel(
     abs64_sites: &mut [Vec<SectionRelocationId>],
     pic: bool,
     pack_relr: bool,
-    placed: (&[OutputSection], &[&mut [Placement]]),
+    placed: (&[OutputSection], &[Placements]),
     deletions: &Deletions,
     scripted: bool,
 ) -> Result<DynamicRelocCounts> {

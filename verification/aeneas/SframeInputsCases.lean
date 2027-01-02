@@ -21,9 +21,9 @@ def first : Option (Nat × Nat) :=
   let run := do
     let m ← tables it size 7#usize ⟨rows,0⟩ 3#u32 ()
     (IteratorMap (IteratorFilter (IteratorFilter it
-      (tables.closure.Insts.CoreOpsFunctionFnMutTupleShared1PairUsizeShared0PlacementBool it size))
-      (tables.closure_1.Insts.CoreOpsFunctionFnMutTupleShared1PairUsizeShared0PlacementBool it size))
-      (tables.closure_2.Insts.CoreOpsFunctionFnMutTuplePairUsizeShared0PlacementInputSectionId it size)).next m
+      (tables.closure.Insts.CoreOpsFunctionFnMutTupleShared0PairUsizePlacementBool it size))
+      (tables.closure_1.Insts.CoreOpsFunctionFnMutTupleShared0PairUsizePlacementBool it size))
+      (tables.closure_2.Insts.CoreOpsFunctionFnMutTuplePairUsizePlacementInputSectionId it size)).next m
   match run.match with
   | .ok (some id,_) => some (id.file.val,id.section.val)
   | _ => none

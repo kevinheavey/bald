@@ -90,7 +90,7 @@ pub fn prepare<'link>(
         for (position, &(address, _, section)) in keyed.iter().enumerate() {
             places[section] = Place { address, rank: position as u64 };
         }
-        let before: Vec<_> = bin.placements.iter().map(|p| p.to_vec()).collect();
+        let before: Vec<_> = bin.placements.iter().map(|p| p.iter().collect::<Vec<_>>()).collect();
         let targets = bald_layout_bin_ordering::apply_link_order(
             par,
             files,

@@ -13,7 +13,6 @@ bald-elf-abi.workspace = true
 bald-failure.workspace = true
 bald-input-storage.workspace = true
 bald-par.workspace = true
-anyhow.workspace = true
 bytemuck = { workspace = true, features = ["derive"] }
 rayon.workspace = true
 rustc-hash.workspace = true

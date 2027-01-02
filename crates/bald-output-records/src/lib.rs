@@ -9,7 +9,7 @@ use bald_elf_types::SHF_ALLOC;
 use bald_error::implementation::integer_context as int_context;
 use bald_input_types::FileRef;
 use bald_layout_merge_types::OutputSection;
-use bald_layout_placement::Placement;
+use bald_layout_placement::Placements;
 use bald_layout_script_types::ScriptWrite;
 
 /// One write: a load address and the staged ELF's bytes for it.
@@ -23,7 +23,7 @@ pub struct Piece {
 fn pieces_with_writes(
     files: &[FileRef<'_>],
     outsecs: &[OutputSection],
-    placements: &[&mut [Placement]],
+    placements: &[Placements],
     writes: &[ScriptWrite],
 ) -> Vec<Piece> {
     let mut spans: Vec<Vec<(u64, u64)>> = vec![Vec::new(); outsecs.len()];
@@ -289,7 +289,7 @@ pub fn render_parts(
     srec: Option<(&str, Vec<u8>)>,
     files: &[FileRef<'_>],
     outsecs: &[OutputSection],
-    placements: &[&mut [Placement]],
+    placements: &[Placements],
     writes: &[ScriptWrite],
 ) -> Result<Vec<Vec<u8>>> {
     let pieces = pieces_with_writes(files, outsecs, placements, writes);

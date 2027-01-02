@@ -83,7 +83,7 @@ pub(super) fn offsets(
 pub fn header_loads(
     outputs: &[OutputSection],
     order: &[OutputSectionId],
-    rules: bald_layout_placement::SegmentRules,
+    rules: bald_layout_placement_rules::SegmentRules,
     script: &bald_script_sections::Sections,
 ) -> u64 {
     header_loads_retained(outputs, order, rules, script, &Default::default())
@@ -93,7 +93,7 @@ pub fn header_loads(
 fn header_loads_retained(
     outputs: &[OutputSection],
     order: &[OutputSectionId],
-    rules: bald_layout_placement::SegmentRules,
+    rules: bald_layout_placement_rules::SegmentRules,
     script: &bald_script_sections::Sections,
     retention: &bald_script_empty_policy::Retention,
 ) -> u64 {
@@ -106,7 +106,7 @@ fn header_loads_retained(
 pub fn header_loads_prepared(
     outputs: &[OutputSection],
     order: &[OutputSectionId],
-    rules: bald_layout_placement::SegmentRules,
+    rules: bald_layout_placement_rules::SegmentRules,
     script: &bald_script_sections::Sections,
     retention: &bald_script_empty_policy::Retention,
     initial_nonempty: &[bool],

@@ -6,7 +6,7 @@ use bald_got_types::GotTable;
 use bald_input_types::{GlobalId, SectionRelocationId, SymbolValue};
 use bald_iplt_table::IpltTable;
 use bald_layout_merge_types::{FragMap, OutputSection, OutputSectionId};
-use bald_layout_placement::{Deletions, Placement};
+use bald_layout_placement::{Deletions, Placements};
 use bald_layout_types::{CopyAlias, CopyRelocation, DynsymMap, GlobalSet, IfuncSections};
 use bald_output_plt::{RelAddends, put_reloc};
 use bald_parallel_write::image::ImageMut;
@@ -17,7 +17,7 @@ pub struct RelocationLayout<'view, 'link> {
     pub arch: Arch,
     pub lld: bool,
     pub outsecs: &'view [OutputSection],
-    pub placements: &'view [&'link mut [Placement]],
+    pub placements: &'view [Placements],
     pub got: &'view GotTable,
     pub got_addr: u64,
     pub got_sec: Option<OutputSectionId>,

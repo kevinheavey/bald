@@ -8,8 +8,7 @@ use bald_elf_types::{Arch, SHF_EXECINSTR};
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::Deletions;
-use bald_layout_placement::Placement;
-use bald_layout_placement::{ehdr_size, phdr_size};
+use bald_layout_placement::{Placements, ehdr_size, phdr_size};
 use bald_layout_types::ImageLayout;
 
 #[derive(Clone, Copy)]
@@ -19,7 +18,7 @@ pub struct CodeFillLayout<'view, 'link> {
     pub outsecs: &'view [OutputSection],
     /// Sections whose placements alias the copy retained by ICF.
     pub icf_folded: &'view bald_folded_sections::FoldedSections,
-    pub placements: &'view [&'link mut [Placement]],
+    pub placements: &'view [Placements],
     /// See `bald_layout_types::SectionLayout::placement_candidates`.
     pub placement_candidates: &'view [Option<&'link [u32]>],
     /// The fragment maps: a script's merged block in code is no gap.
@@ -166,27 +165,26 @@ fn write_gaps(
     // section through a second scan and sort. ICF requires equal sizes.
     // Keep both ranges when relaxation may have changed their lengths.
     let skip_aliases = layout.deletions.is_empty() && !layout.icf_folded.is_empty();
-    let contributions =
-        |fi: usize, file: &[bald_layout_placement::Placement], each: &mut dyn FnMut(OutputSectionId, u64, u64)| {
-            let listed = layout.placement_candidates.get(fi).copied().flatten();
-            debug_assert!(bald_layout_placement::candidates_cover(file, listed));
-            for shndx in bald_layout_placement::Candidates::new(listed, file.len()) {
-                let p = &file[shndx];
-                let Some(section) = p.out_sec.output_section() else {
-                    continue;
-                };
-                if !exec[section.index()] {
-                    continue;
-                }
-                if skip_aliases && layout.icf_folded.contains(&InputSectionId::from_usize_unchecked(fi, shndx)) {
-                    continue;
-                }
-                let size = size_of(fi, shndx);
-                if size > 0 {
-                    each(section, p.offset, size);
-                }
+    let contributions = |fi: usize, file: &Placements, each: &mut dyn FnMut(OutputSectionId, u64, u64)| {
+        let listed = layout.placement_candidates.get(fi).copied().flatten();
+        debug_assert!(bald_layout_placement::candidates_cover(file, listed));
+        for shndx in bald_layout_placement::Candidates::new(listed, file.len()) {
+            let p = &file.at(shndx);
+            let Some(section) = p.out_sec.output_section() else {
+                continue;
+            };
+            if !exec[section.index()] {
+                continue;
             }
-        };
+            if skip_aliases && layout.icf_folded.contains(&InputSectionId::from_usize_unchecked(fi, shndx)) {
+                continue;
+            }
+            let size = size_of(fi, shndx);
+            if size > 0 {
+                each(section, p.offset, size);
+            }
+        }
+    };
     // Only `--incremental` slots read every contribution afterwards; the
     // rare out-of-order section walks its files again. Keeping all of them
     // cost ~360 MiB of fresh pages on a Chrome debug link.
@@ -234,7 +232,7 @@ fn write_gaps(
         fills.retain(|&(sec, _, _)| !jumbled[sec.index()]);
         // Keyed by file position: sections occupy disjoint file ranges, so
         // each section's pieces stay together, in offset order.
-        let jumbled_pieces = |fi: usize, file: &[bald_layout_placement::Placement]| {
+        let jumbled_pieces = |fi: usize, file: &Placements| {
             let mut pieces = Vec::new();
             contributions(fi, file, &mut |sec, off, size| {
                 if jumbled[sec.index()] {

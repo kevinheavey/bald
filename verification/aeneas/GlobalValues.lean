@@ -121,7 +121,7 @@ theorem defined {c : Context σ} {n : Std.Usize} {g : Name σ} {old v w : Symbol
   simp only [uncurry_apply_pair,kind,FileId.index,SymbolId.index,bind_ok,here,symbol,rows,place] at run
   obtain ⟨_,-,run⟩ := split run
   have stays : core.option.Option.is_some_and
-      GlobalResolveContext.resolve_general.closure.Insts.CoreOpsFunctionFnOnceTuplePairSectionIdShared3PlacementBool
+      GlobalResolveContext.resolve_general.closure.Insts.CoreOpsFunctionFnOnceTuplePairSectionIdPlacementBool
       placed () = ok false := by
     cases placed with
     | none => rfl
@@ -129,7 +129,7 @@ theorem defined {c : Context σ} {n : Std.Usize} {g : Name σ} {old v w : Symbol
       obtain ⟨s,p⟩ := x
       have := (kept s p rfl).1
       simp [core.option.Option.is_some_and,
-        GlobalResolveContext.resolve_general.closure.Insts.CoreOpsFunctionFnOnceTuplePairSectionIdShared3PlacementBool.call_once,
+        GlobalResolveContext.resolve_general.closure.Insts.CoreOpsFunctionFnOnceTuplePairSectionIdPlacementBool.call_once,
         bald_layout_placement.PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget.eq,bald_layout_placement.DROPPED,
         bald_layout_placement.PlacementTarget.DROPPED,this]
   have whole : unwind_section placed = ok none := by

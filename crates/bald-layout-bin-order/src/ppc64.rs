@@ -3,14 +3,14 @@ use anyhow::Result;
 use bald_elf_ppc64::toc_relative16;
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_placement::{Deletions, Placement};
+use bald_layout_placement::{Deletions, Placements};
 
 pub fn sort_toc(
     par: &bald_par::Par,
     files: &[FileRef],
     deletions: &Deletions,
     outsecs: &mut [OutputSection],
-    placements: &mut [&mut [Placement]],
+    placements: &mut [Placements],
     incremental: bool,
 ) -> Result<()> {
     let Some(section) = outsecs.iter().position(|section| section.name.as_ref() == b".toc") else {

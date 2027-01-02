@@ -224,6 +224,10 @@ DelFirst	layout-placement	src/lib.rs	start.min(site)	start.max(site)	some 8	some
 DelSite	layout-placement	src/lib.rs	if u64::from(start) >= off.0 {	if u64::from(start) > off.0 {	some (14, false, true)	some (14, false, false)	DelStream	relocation_exact
 DelEmpty	layout-placement	src/lib.rs	self.next.wrapping_sub(1)	self.next.wrapping_sub(2)	some (4, true, false)	some (4, false, false)	DelStream	remap_deleted_exact
 DelJump	layout-placement	src/lib.rs	self.next += GALLOP + 1 + rest	self.next += GALLOP + rest	some (88, false, false)	some (89, false, false)	DelStream	remap_exact
+PlacementBoundary	layout-placement	src/lib.rs	if offset < u64::from(u32::MAX) {	if offset <= u64::from(u32::MAX) {	some (7, 9, 4294967295)	none	CompactRows	pack
+PlacementIndex	layout-placement	src/lib.rs	self.0[index] = offset;	self.0[0] = offset;	some (7, 9, 4294967297)	some (7, 9, 0)	CompactRows	pack
+PlacementLow	layout-placement	src/lib.rs	self.slots[i].low = self.wide.pack	self.slots[0].low = self.wide.pack	some (7, 9, 17)	some (17, 9, 4294967294)	CompactRows	set_offset
+PlacementTargetWord	layout-placement	src/lib.rs	self.slots[i].out_sec = p.out_sec;	self.slots[0].out_sec = p.out_sec;	some (7, 9, 4294967303)	some (7, 8, 4294967303)	CompactRows	set
 RegularStride	input-patch-spans	src/union.rs	|| stride < width	|| stride <= width	some [(1, 9), (9, 17)]	none	RegularWindow	with_width_exact
 RegularEnd	input-patch-spans	src/union.rs	checked_add(width)? > len	checked_add(width)? >= len	some [(1, 9), (13, 21)]	none	RegularWindow	with_width_exact
 RegularWidth	input-patch-spans	src/union.rs	if self.count & FOUR_BYTE == 0 { 8 } else { 4 }	if self.count & FOUR_BYTE == 0 { 4 } else { 8 }	some [(1, 5), (9, 13)]	some [(1, 9), (9, 17)]	RegularWindow	with_width_exact

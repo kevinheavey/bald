@@ -26,7 +26,7 @@ private theorem fsts {α β : Type} : ∀ (xs : List α) (ys : List β), ((xs.zi
 /-- `store` finds the row of each input. -/
 theorem store_ends {I : Type} {it : Iterator I (Id × Std.U64)} {i : I} {rows : Table} {inputs : List Id} {offsets : List (Std.U64 × Std.U64)}
     (once : inputs.Nodup) (known : ∀ i ∈ inputs, offset rows i ≠ none) (h : it.Yields i ((inputs.zip offsets).map fun e => (e.1,e.2.1))) :
-    ∃ new, store SliceSlicePlacement.Insts.Bald_layout_bin_orderRows it rows i = ok new := by
+    ∃ new, store SlicePlacements.Insts.Bald_layout_bin_orderRows it rows i = ok new := by
   have fst : ((inputs.zip offsets).map fun e => (e.1,e.2.1)).map Prod.fst = (inputs.zip offsets).map Prod.fst := by rw [List.map_map]; rfl
   obtain ⟨new,run,-⟩ := StoredRows.rows_exact (reads h) rows (by rw [fst]; exact once.sublist (fsts _ _)) fun e me => by
     obtain ⟨z,mz,rfl⟩ := List.mem_map.mp me
@@ -39,14 +39,14 @@ theorem lay_out_ends {files : Slice bald_input_types.ObjectFile} {deletions : ba
     {g : Id → Std.U64 × Std.U64} (gives : ∀ i ∈ inputs.val, input_geometry files deletions i none = ok (g i))
     (packs : ∀ s : Slice (Std.U64 × Std.U64), s.val = inputs.val.map g → ∃ size new, bald_arithmetic.offsets.assign s = ok (.Ok size,new)) :
     ∃ new out, lay_out files deletions rows old inputs = ok (.Ok (),new,out) := by
-  have items := (Iterator.Yields.ofSlice inputs 0).map lay_out.closure.Insts.CoreOpsFunctionFnMutTupleShared7InputSectionIdPairU64U64 (files,deletions) g
+  have items := (Iterator.Yields.ofSlice inputs 0).map lay_out.closure.Insts.CoreOpsFunctionFnMutTupleShared6InputSectionIdPairU64U64 (files,deletions) g
     fun i m => by show (input_geometry files deletions i none >>= fun p => ok (p,_)) = _; rw [gives i (List.mem_of_mem_drop m)]; simp
   obtain ⟨geometry,made,is⟩ := items.collect (by simp)
   rw [List.drop_zero] at is
   obtain ⟨size,s,pack⟩ := packs (alloc.vec.Vec.deref_mut geometry).1 is
   obtain ⟨new,wrote⟩ := store_ends once known
     ((zipped (Iterator.Yields.ofSlice inputs 0) (Iterator.Yields.ofSlice s 0)).map
-      lay_out.closure_1.Insts.CoreOpsFunctionFnMutTuplePairShared7InputSectionIdShared8PairU64U64PairInputSectionIdU64 () (fun e => (e.1,e.2.1)) fun _ _ => rfl)
+      lay_out.closure_1.Insts.CoreOpsFunctionFnMutTuplePairShared6InputSectionIdShared7PairU64U64PairInputSectionIdU64 () (fun e => (e.1,e.2.1)) fun _ _ => rfl)
   refine ⟨new,{old with size := size},?_⟩
   have pack' : assign (alloc.vec.Vec.deref_mut geometry).1 old.name = ok (.Ok size,s) := by simp [assign,pack,core.result.Result.map_err]
   unfold lay_out
@@ -68,12 +68,12 @@ theorem lay_out_reordered_ends {par : bald_par.Par} {files : Slice bald_input_ty
     ParLaws.each_pure _ (fun e => g e.2) inputs.val fun e m => gives e.2 (List.mem_map_of_mem m)
   have items := ParLaws.gives_map (inst := rayon.iter.len.MinLen.Insts.RayonIterParallelIterator
     (rayon.slice.Iter.Insts.RayonIterIndexedParallelIteratorSharedT (Std.U64 × Id))) (i := ⟨⟨par,inputs⟩⟩)
-    lay_out_reordered.closure.Insts.CoreOpsFunctionFnTupleShared8PairU64InputSectionIdPairU64U64 (files,deletions,if incremental then some old.name else none)
+    lay_out_reordered.closure.Insts.CoreOpsFunctionFnTupleShared7PairU64InputSectionIdPairU64U64 (files,deletions,if incremental then some old.name else none)
     (ParLaws.gives_iter par inputs) read
   obtain ⟨geometry,made,is⟩ := ParLaws.collect_ok items (by simp)
   obtain ⟨size,s,pack⟩ := packs (alloc.vec.Vec.deref_mut geometry).1 (is.trans (by simp))
   have pairs := (zipped (Iterator.Yields.ofSlice inputs 0) (Iterator.Yields.ofSlice s 0)).map
-      lay_out_reordered.closure_1.Insts.CoreOpsFunctionFnMutTuplePairShared8PairU64InputSectionIdShared9PairU64U64PairInputSectionIdU64 ()
+      lay_out_reordered.closure_1.Insts.CoreOpsFunctionFnMutTuplePairShared7PairU64InputSectionIdShared8PairU64U64PairInputSectionIdU64 ()
       (fun e => (e.1.2,e.2.1)) fun _ _ => rfl
   obtain ⟨new,wrote⟩ := store_ends (offsets := s.val) once known (by
     rw [List.drop_zero,List.drop_zero] at pairs

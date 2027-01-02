@@ -23,7 +23,7 @@ use bald_layout_bin_script::{Contrib, ContribRank, apply_script_order};
 use bald_layout_bin_types::BinCore;
 use bald_layout_bin_types::options::BinOptions;
 use bald_layout_merge_types::{MergeMapId, OutputSection, OutputSectionId};
-use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, Placement};
+use bald_layout_placement::{Deletions, EH_FRAME_SEC, Placement, Placements};
 use bald_layout_script_types::OutSecs;
 use bald_layout_types::LinkWarning;
 use bald_merge_eligibility::is_mergeable;
@@ -419,7 +419,7 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
         outsecs.secs.reserve(classified.iter().map(|(_, unique, _)| unique).sum());
         classified
     });
-    let mut assign = |file_idx: usize, file_placements: &mut [Placement], item: Item<'o, 'link>| -> Result<()> {
+    let mut assign = |file_idx: usize, file_placements: &mut Placements, item: Item<'o, 'link>| -> Result<()> {
         let obj = files[file_idx];
         let input = |shndx| InputSectionId::from_usize_unchecked(file_idx, shndx);
         let place = match item {
@@ -428,7 +428,7 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
                 return Ok(());
             }
             Item::Merge(shndx) => {
-                file_placements[shndx] = Placement::merge(MergeMapId::from_usize_unchecked(merge_inputs.len()));
+                file_placements.set(shndx, Placement::merge(MergeMapId::from_usize_unchecked(merge_inputs.len())));
                 merge_inputs.push(input(shndx));
                 return Ok(());
             }
@@ -441,7 +441,7 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
                 return Ok(());
             }
             Item::EhFrame(shndx) => {
-                file_placements[shndx] = Placement { out_sec: EH_FRAME_SEC, offset: 0 };
+                file_placements.set(shndx, Placement { out_sec: EH_FRAME_SEC, offset: 0 });
                 eh_frame_inputs.push(input(shndx));
                 return Ok(());
             }
@@ -521,9 +521,8 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
         Ok(())
     };
     let mut run = |file_idx: usize, items: &mut dyn FnMut(&mut Sink<'_, 'o, 'link>) -> Result<()>| {
-        let file_placements = storage
-            .with_arena(|arena| arena.slice(files[file_idx].sections.len(), Placement { out_sec: DROPPED, offset: 0 }));
-        items(&mut |item| assign(file_idx, file_placements, item))?;
+        let mut file_placements = Placements::dropped(files[file_idx].sections.len());
+        items(&mut |item| assign(file_idx, &mut file_placements, item))?;
         placements.push(file_placements);
         anyhow::Ok(())
     };
@@ -614,8 +613,8 @@ pub fn store(
 
 /// Note where the section `shndx` of a file went.
 #[inline(always)]
-pub fn write_row(rows: &mut [Placement], shndx: usize, section: OutputSectionId, offset: u64) {
-    rows[shndx] = Placement { out_sec: section.into(), offset };
+pub fn write_row(rows: &mut Placements, shndx: usize, section: OutputSectionId, offset: u64) {
+    rows.set(shndx, Placement { out_sec: section.into(), offset });
 }
 
 /// Put an input (or a packed chunk) at the end of its output section and

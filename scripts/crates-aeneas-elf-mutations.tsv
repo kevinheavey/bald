@@ -420,7 +420,7 @@ RequiredProvider	dso-selection-policy	src/required.rs	Some(Definition::Dynamic {
 ChunkMerge	layout-bin-chunks	src/lookup.rs	*output = bald_elf_types::SHT_PROGBITS;	*output = input;	some [1,1,14]	some [8,14,14]	ChunkTypes	merge_exact
 ChunkFound	layout-bin-chunks	src/lookup.rs	&& (self.lld	&& (!self.lld	some (some 1)	some (some 2)	ChunkTypes	found
 ChunkFolded	layout-bin-chunks	layout-bin-names:src/lib.rs	if !fold || sh_type != bald_elf_types::SHT_PROGBITS {	if !fold {	some 7	some 14	ChunkTypes	classified
-SframeRetire	layout-bin-sframe	src/lib.rs	placements[input.file().index()].deref_mut()	placements[0].deref_mut()	some [[(9,5),(8,6)],[(0,5),(6,6)]]	some [[(0,5),(8,6)],[(7,5),(6,6)]]	SframeRetired	retire_exact
+SframeRetire	layout-bin-sframe	src/lib.rs	let row = &mut placements[input.file().index()];	let row = &mut placements[0];	some [[(9,5),(8,6)],[(0,5),(6,6)]]	some [[(0,5),(8,6)],[(7,5),(6,6)]]	SframeRetired	retire_exact
 LoaderOffsets	layout-dyn-strings	src/base.rs	    table.push(0);	    table.extend_from_slice(b"");	some ([3,6],[0,88,0,97,98,0,99,0])	some ([3,5],[0,88,0,97,98,99])	LoaderNames	each_readable
 LoaderSize	layout-dyn-strings	src/base.rs	total.checked_add(length)?.checked_add(1)?	total.checked_add(length)?	some (some 8)	some (some 6)	LoaderNames	grown_exact
 NeededVersions	layout-dyn-strings	src/needs.rs	self.first as usize + self.list.len();	self.first as usize + self.list.len() / 2;	some ([0,2,1,3],[[3,2]])	some ([0,2,1,2],[[2,2]])	NumberedVersions	number
@@ -601,11 +601,11 @@ MergeDecided	layout-bin-classify	src/lib.rs	is_mergeable(shdr, obj.section_bytes
 StoredPlace	layout-bin-order	src/lib.rs	rows.set_offset(input, offset);	rows.set_offset(input, offset | 1);	some [(1, 4, 0), (0, 2, 8), (1, 3, 16)]	some [(1, 4, 1), (0, 2, 9), (1, 3, 17)]	StoredOffsets	store_exact
 LinkedOrder	layout-bin-order	src/lib.rs	(row.last, row.rank, (row.offset, row.input))	(row.last, row.offset, (row.rank, row.input))	some [1, 2, 3]	some [2, 1, 3]	LinkedSort	sort_exact
 LinkedKey	layout-bin-order	src/lib.rs	(self.address.wrapping_add(offset), self.rank)	(self.rank, offset)	[some (108, 3), some (3, 8)]	[some (3, 8), some (3, 8)]	LinkedSort	key_address
-RowWrite	layout-bin-order	src/lib.rs	self[input.file().index()][input.section().index()].offset = offset;	self[input.file().index()][input.section().index()].offset = offset | 1;	some [[(9, 0), (8, 4)], [(7, 0), (9, 16)]]	some [[(9, 0), (8, 4)], [(7, 0), (9, 17)]]	StoredRows	writes_exact
+RowWrite	layout-bin-order	src/lib.rs	self[input.file().index()].set_offset(input.section().index(), offset);	self[input.file().index()].set_offset(input.section().index(), offset | 1);	some [[(9, 0), (8, 4)], [(7, 0), (9, 16)]]	some [[(9, 0), (8, 4)], [(7, 0), (9, 17)]]	StoredRows	writes_exact
 LaidRows	layout-bin-order	src/lib.rs	store(placements, inputs.iter().zip(&geometry).map(|(&input, &(offset, _))|	store(placements, inputs.iter().zip(&geometry).map(|(&input, &(_, offset))|	some ([4, 0], 9)	some ([4, 8], 9)	LaidOut	lay_out_exact
 LaidReordered	layout-bin-order	src/lib.rs	.map(|(&(_, input), &(offset, _))| (input, offset))	.map(|(&(offset, input), _)| (input, offset))	some ([4, 0], 9)	some ([0, 8], 9)	LaidOut	lay_out_reordered_exact
 InputGeometry	layout-bin-order	input-types:src/lib.rs	shdr.sh_addralign.max(1)	shdr.sh_addralign.max(8)	some (5, 4)	some (5, 8)	LaidOut	geometry_exact
-TextInputs	layout-bin-order	src/lib.rs	place.out_sec.output_section() == Some(output)	place.out_sec.output_section() != Some(output)	some [(0, 0, 2), (16, 1, 0), (32, 0, 0)]	some [(0, 0, 1)]	GnuTextSort	inputs_exact
+TextInputs	layout-bin-order	src/lib.rs	placed.target(si).output_section() == Some(output)	placed.target(si).output_section() != Some(output)	some [(0, 0, 2), (16, 1, 0), (32, 0, 0)]	some [(0, 0, 1)]	GnuTextSort	inputs_exact
 AssignOffset	layout-bin-serial	arithmetic:src/offsets.rs	input.0 = offset;	input.0 = offset + input.0;	some ([0, 8, 8, 13], 14)	some ([3, 8, 13, 14], 14)	OffsetAssign	assign_exact
 SortedNames	layout-bin-ordering	src/gnu_text.rs	|(_, offset, section)| (offset, section)	|(_, offset, section)| (offset | 1, section)	some [(1, 4), (0, 0), (2, 8)]	some [(1, 5), (0, 1), (2, 9)]	TextNames	names_exact
 HostedSize	layout-bin-hosted	src/lib.rs	        osec.size = 0;	        osec.size = 1;	some [0, 0]	some [1, 1]	HostedAside	set_aside_ok
@@ -686,7 +686,7 @@ RegionsNamed	layout-bin-merge-finish	layout-bin-merge-dedup:src/lib.rs	(shards[s
 NamesPlaced	layout-bin-merge-finish	src/lib.rs	sections[index].size = size;	sections[index].size = size - 1;	some ([22], [[10, 16], [0, 0]])	some ([21], [[10, 16], [0, 0]])	ShardNames	place_names_ends
 InputsRouted	layout-bin-merge-finish	src/lib.rs	sections[input] = osec_of[name];	sections[input] = osec_of[0];	some ([([46, 114], 25), ([46, 115], 6)], [(0, some [12, 20]), (1, none), (0, some [12, 20])])	some ([([46, 114], 25), ([46, 115], 6)], [(0, some [12, 20]), (0, none), (0, some [12, 20])])	FinishSteps	input_sections_gives
 NamesFound	layout-bin-merge-finish	src/lib.rs	outsecs.get_sec(names[name], flags, kind)	outsecs.get_sec(names[0], flags, kind)	some ([([46, 114], 25), ([46, 115], 6)], [(0, some [12, 20]), (1, none), (0, some [12, 20])])	some ([([46, 114], 16)], [(0, some [10, 2]), (0, none), (0, some [10, 2])])	NameSections	name_sections_ends
-TailMoved	layout-bin-merge-finish	layout-section-init:src/lib.rs	file[i].out_sec.output_section() == Some(id)	file[i].out_sec.output_section() != Some(id)	some ([38, 6], [[31, 4, 1]])	some ([38, 6], [[3, 32, 29]])	TailPlaces	append_tails_moves
+TailMoved	layout-bin-merge-finish	layout-section-init:src/lib.rs	file.target(i).output_section() == Some(id)	file.target(i).output_section() != Some(id)	some ([38, 6], [[31, 4, 1]])	some ([38, 6], [[3, 32, 29]])	TailPlaces	append_tails_moves
 WholeFinished	layout-bin-merge-finish	src/lib.rs	&frag_table_sections, &deferred, &sec_out, &places);	&frag_table_sections, &vec![true; deferred.len()], &sec_out, &places);	some ([([46, 114], 25), ([46, 115], 6)], [(0, some [12, 20]), (1, none), (0, some [12, 20])])	some ([([46, 114], 25), ([46, 115], 6)], [(0, some [0, 2]), (1, none), (0, some [0, 2])])	FinishWhole	finish_ends
 CallsRun	layout-bin-merge-finish	src/lib.rs	sections[index].size = size;	sections[index].size = size + 1;	some ([1, 1], [(1, some [0, 0])])	some ([1, 2], [(1, some [0, 0])])	ShardNames	place_names_ends
 GroupedRun	layout-bin-merge-finish	src/lib.rs	if length > 0 {	if length == 0 {	some ([1, 1], [(1, some [0, 0])])	some ([1, 0], [(1, some [0, 0])])	ShardRegions	lay_shards_sound
@@ -1043,7 +1043,7 @@ TablePlace	output-dyn-meta	src/lib.rs	if end > image_len {	if end > image_len + 
 FrameSourceOwn	eh-frame	src/lib.rs	Some(self.file_placements.get(target.index()).is_some_and(|p| p.out_sec == DROPPED))	Some(self.file_placements.get(target.index()).is_some_and(|p| p.out_sec != DROPPED))	some [true, false]	some [false, true]	FrameSource	asks
 FrameKeyPlace	eh-frame	src/lib.rs	(u64::from(record_offset) << 32)	(u64::from(record_offset) << 33)	some [20, 34359738377]	some [20, 68719476745]	FrameKeys	key_exact
 FrameSectionPlan	eh-frame	src/lib.rs	let (walked, proof) = if HEADER {	let (walked, proof) = if !HEADER {	some [true, false]	some [false, true]	FrameSection	parse_exact
-FrameOutputPlaces	eh-frame	src/lib.rs	placement.out_sec == EH_FRAME_SEC	placement.out_sec != EH_FRAME_SEC	some [(0, 0), (1, 1)]	some [(0, 1), (1, 0)]	FrameOutput	inputs
+FrameOutputPlaces	eh-frame	src/lib.rs	rows.target(shndx) == EH_FRAME_SEC	rows.target(shndx) != EH_FRAME_SEC	some [(0, 0), (1, 1)]	some [(0, 1), (1, 0)]	FrameOutput	inputs
 FrameOutputCount	eh-frame	src/lib.rs	records += recs.len();	records = recs.len();	some 3	some 1	FrameOutput	gathering
 FrameOutputSize	eh-frame	src/lib.rs	.is_ok_and(|b| b.starts_with(&[0; 4])))	.is_ok_and(|b| !b.starts_with(&[0; 4])))	some 0	some 4	FrameOutput	described
 FrameOutputPlan	eh-frame	src/lib.rs	let track = policy.header && !policy.lld;	let track = policy.header && policy.lld;	some [true, false]	some [false, true]	FrameOutput	collected
@@ -1211,8 +1211,8 @@ TlsRecordLater	output-dyn-records	src/tls.rs	if !self.plt && self.apart {	if sel
 TlsRecordNegated	output-dyn-records	src/tls.rs	addend: place.wrapping_neg() as i64	addend: place as i64	some [[0, 37, -16]]	some [[0, 37, 16]]	TlsRecords	negated
 StatementPlaces	layout-builtin-order	gnu-default-order:src/lib.rs	2 * index as u8 + 1,	2 * index as u8,	[some 0, some 2, some 4, some 1]	[some 0, some 2, some 4, some 0]	StatementOrder	tie_exact
 SiteKept	layout-dyn-inputs	reloc-recovery:src/excluded.rs	if keep(symbol) {	if !keep(symbol) {	some [0, 1, 3, 4]	some [2]	DroppedSites	kept
-SiteExcluded	layout-dyn-inputs	reloc-recovery:src/excluded.rs	.out_sec == DROPPED	.out_sec != DROPPED	some [0, 1, 3, 4]	some [0, 1, 2, 3, 4]	DroppedTargets	excluded
-SiteLocals	layout-dyn-inputs	src/eligibility.rs	placements[target.index()].out_sec != DROPPED	placements[target.index()].out_sec == DROPPED	some [1, 2, 3, 4]	some [0, 2, 3, 4]	LocalTargets	local_targets
+SiteExcluded	layout-dyn-inputs	reloc-recovery:src/excluded.rs	.target(section.index()) == DROPPED	.target(section.index()) != DROPPED	some [0, 1, 3, 4]	some [0, 1, 2, 3, 4]	DroppedTargets	excluded
+SiteLocals	layout-dyn-inputs	src/eligibility.rs	placements.target(target.index()) != DROPPED	placements.target(target.index()) == DROPPED	some [1, 2, 3, 4]	some [0, 2, 3, 4]	LocalTargets	local_targets
 SiteThreads	layout-dyn-inputs	reloc-recovery:src/tls.rs	object.symbols[symbol].sym_type() == 	object.symbols[symbol].sym_type() != 	some [0, 2, 4]	some [1, 2, 4]	ThreadTargets	thread_targets
 SiteSilent	layout-dyn-inputs	layout-dyn-scan-noload:src/lib.rs	header.sh_type == SHT_NOBITS	header.sh_type != SHT_NOBITS	some [1]	some [0, 2]	SilentSites	silent_sites
 DirectEager	input-materialize	src/lib.rs	RawInput::Object(obj) => Ok(LoadedFile::Eager(obj)),	RawInput::Object(_) => unreachable!(),	some [5, 7, 11]	none	MaterializeExtract	direct_object

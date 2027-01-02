@@ -4,7 +4,7 @@ use bald_args_diagnostics::Diagnostics;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_input_storage::LinkStorage;
 use bald_input_types::FileRef;
-use bald_layout_placement::{DROPPED, EH_FRAME_SEC, Placement};
+use bald_layout_placement::{DROPPED, EH_FRAME_SEC, Placement, Placements};
 use bald_layout_script_types::{EhFrames, FragKind};
 
 use bald_resolve_types::Resolution;
@@ -105,7 +105,7 @@ impl Fixture {
     pub fn with_inputs<R>(
         &self,
         par: &bald_par::Par,
-        f: impl FnOnce(&Diagnostics, &[FileRef<'_>], &Resolution<'_>, &[&mut [Placement]]) -> R,
+        f: impl FnOnce(&Diagnostics, &[FileRef<'_>], &Resolution<'_>, &[Placements]) -> R,
     ) -> R {
         let storage = LinkStorage::default();
         let obj = bald_input_parse::parse_object(par, &storage, "fixture.o", &self.bytes).unwrap();
@@ -149,7 +149,7 @@ impl Fixture {
             lazy_definitions: Vec::new(),
             lazy_default_versions: Vec::new(),
         };
-        f(&Diagnostics::default(), &[obj], &resolution, &[&mut placements])
+        f(&Diagnostics::default(), &[obj], &resolution, &[Placements::from_values(&placements)])
     }
 
     /// Derive canonical owners independently from record keys and input order.

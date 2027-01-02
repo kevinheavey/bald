@@ -72,11 +72,12 @@ pub fn place_after(par: &bald_par::Par, bin: &mut Bin<'_>, lld: bool) -> Result<
             }
         }
         par.iter_mut(&mut bin.placements).for_each(|placements| {
-            for placement in placements.iter_mut() {
+            for i in 0..placements.len() {
+                let placement = placements.at(i);
                 if let Some(section) = placement.out_sec.output_section()
                     && let Some(&(_, shift)) = shifts.iter().find(|(s, _)| *s == section)
                 {
-                    placement.offset += shift;
+                    placements.set_offset(i, placement.offset + shift);
                 }
             }
         });

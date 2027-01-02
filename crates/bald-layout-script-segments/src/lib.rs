@@ -8,9 +8,8 @@
 //! read-only ones. Run as ld.lld, a segment also ends — off a shared page —
 //! where the permissions change, as lld's `createPhdrs` ends one, and where
 //! the RELRO sections end ([`bald_layout_script_relro`]). Under
-//! `-N`/`-n` (not demand paged) neither code nor writability ends one, nor
-//! (run as ld.lld) a skipped page, nor permissions under `-N`, where lld
-//! makes every section RWX.
+//! `-N`/`-n`, neither code nor writability ends a segment. In ld.lld mode
+//! skipped pages also count as contiguous and `-N` makes every section RWX.
 
 pub mod lld;
 
@@ -18,7 +17,8 @@ use anyhow::Result;
 use bald_address_domains::{FileOffset, Lma};
 use bald_elf_types::{PF_R, PF_W, PF_X, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_placement::{Paging, Segment, SegmentRules};
+use bald_layout_placement::Segment;
+use bald_layout_placement_rules::{Paging, SegmentRules};
 use bald_layout_script_groups::{backwards_pages, original_lmas};
 use bald_layout_script_output::{congruent, is_tbss};
 use bald_layout_script_phdr::load_groups_at;
@@ -55,7 +55,7 @@ pub struct SegmentPolicy<'a> {
 
 /// The segments of a script's image: the LOADs, the file offset past the
 /// loaded image, the address past it, and — run as ld.lld with its RELRO
-/// rule ([`bald_layout_placement::LldSegments::relro`]) — the PT_GNU_RELRO
+/// rule ([`bald_layout_placement_rules::LldSegments::relro`]) — the PT_GNU_RELRO
 /// region.
 pub struct Laid {
     pub address_diagnostics: Vec<(bool, String)>,

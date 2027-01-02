@@ -8,6 +8,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-layout-placement-rules.workspace = true
 bald-iplt-table.workspace = true
 bald-layout-merge-types.workspace = true
 bald-address-domains.workspace = true

@@ -743,6 +743,7 @@ bald-layout-options = { path = "crates/bald-layout-options", version = "35.0.0" 
 bald-layout-orphan-diagnostics = { path = "crates/bald-layout-orphan-diagnostics", version = "18.0.0" }
 bald-layout-partial-sections = { path = "crates/bald-layout-partial-sections", version = "24.1.0" }
 bald-layout-placement = { path = "crates/bald-layout-placement", version = "29.0.0" }
+bald-layout-placement-rules = { path = "crates/bald-layout-placement-rules", version = "1.0.0" }
 bald-layout-records = { path = "crates/bald-layout-records", version = "13.0.0" }
 bald-layout-relax = { path = "crates/bald-layout-relax", version = "19.0.0" }
 bald-layout-relax-drift = { path = "crates/bald-layout-relax-drift", version = "24.0.0" }

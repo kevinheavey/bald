@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-layout-placement-rules.workspace = true
 bald-script-class-spill-types.workspace = true
 bald-layout-bin-ordering.workspace = true
 bald-script-claim.workspace = true

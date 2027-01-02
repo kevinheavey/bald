@@ -8,7 +8,7 @@ use bald_error::implementation::anyhow_context_message as context_error;
 use bald_error::implementation::{integer_context as integer, message, missing};
 use bald_got_key::GotTarget;
 use bald_input_types::{FileId, FileRef, InputSectionId, ObjectFile, SymbolId};
-use bald_layout_placement::{DROPPED, EH_FRAME_SEC, Placement};
+use bald_layout_placement::{DROPPED, EH_FRAME_SEC, Placements};
 use bald_layout_script_types::{EhFrames, Frag};
 use bald_parallel_write::prefetch_read;
 use bald_reloc_records::Relocations;
@@ -30,7 +30,7 @@ pub fn collect<'link>(
     diagnostics: &Diagnostics,
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
-    placements: &[&'link mut [Placement]],
+    placements: &[Placements],
 ) -> Result<EhFrames> {
     collect_with_policy(par, diagnostics, files, resolution, placements, Default::default())
 }
@@ -39,7 +39,7 @@ pub fn collect_with_policy<'link>(
     diagnostics: &Diagnostics,
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
-    placements: &[&'link mut [Placement]],
+    placements: &[Placements],
     policy: bald_eh_frame_policy::Policy,
 ) -> Result<EhFrames> {
     let sections = input_sections(par, placements);
@@ -52,7 +52,7 @@ pub fn collect_inputs<'link>(
     diagnostics: &Diagnostics,
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
-    placements: &[&'link mut [Placement]],
+    placements: &[Placements],
     policy: bald_eh_frame_policy::Policy,
     sections: &[InputSectionId],
 ) -> Result<EhFrames> {
@@ -205,14 +205,15 @@ fn describe(
     Ok(())
 }
 /// The `.eh_frame` input sections of the link, in order.
-pub fn input_sections(par: &bald_par::Par, placements: &[&mut [Placement]]) -> Vec<InputSectionId> {
+pub fn input_sections(par: &bald_par::Par, placements: &[Placements]) -> Vec<InputSectionId> {
     bald_parallel_write::par_flatten(
         par,
         par.into_iter(0..placements.len())
             .map(|file| {
-                (placements[file].iter().enumerate())
-                    .filter(|(_, placement)| placement.out_sec == EH_FRAME_SEC)
-                    .map(|(shndx, _)| InputSectionId::from_usize_unchecked(file, shndx))
+                let rows = &placements[file];
+                (0..rows.len())
+                    .filter(|&shndx| rows.target(shndx) == EH_FRAME_SEC)
+                    .map(|shndx| InputSectionId::from_usize_unchecked(file, shndx))
                     .collect()
             })
             .collect(),
@@ -225,7 +226,7 @@ fn parse_input<'link>(
     diagnostics: &Diagnostics,
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
-    placements: &[&'link mut [Placement]],
+    placements: &[Placements],
     section: InputSectionId,
     policy: bald_eh_frame_policy::Policy,
 ) -> Result<Parsed<'link>> {
@@ -264,7 +265,7 @@ fn parse_tracked<'link>(
     track: bool,
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
-    placements: &[&'link mut [Placement]],
+    placements: &[Placements],
     section: InputSectionId,
     obj: &ObjectFile<'link>,
     policy: bald_eh_frame_policy::Policy,
@@ -278,7 +279,7 @@ fn parse_tracked<'link>(
 /// A run with a single unrelocated CIE and one local PC per FDE. The
 /// input reader has already checked the encoding, ranges and row order.
 /// As in the ordinary walk, prune the CIE when all its functions went.
-fn local_records<'link>(run: &bald_input_types::LocalFrames<'link>, placed: &[Placement]) -> Parsed<'link> {
+fn local_records<'link>(run: &bald_input_types::LocalFrames<'link>, placed: &Placements) -> Parsed<'link> {
     let cie = run.cie;
     let mut out = Vec::with_capacity(1 + run.rows.len());
     out.push(Rec { in_off: 0, len: cie, payload: CieIndex(0), pc_enc: 0x1b, kind: RecKind::Cie });
@@ -302,7 +303,7 @@ fn local_records<'link>(run: &bald_input_types::LocalFrames<'link>, placed: &[Pl
 fn parse_section<'link, const HEADER: bool>(
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
-    placements: &[&'link mut [Placement]],
+    placements: &[Placements],
     section: InputSectionId,
     obj: &ObjectFile<'link>,
     policy: bald_eh_frame_policy::Policy,
@@ -311,7 +312,7 @@ fn parse_section<'link, const HEADER: bool>(
     if policy.lld && policy.header && !HEADER && obj.local_frames.is_some() {
         let data = obj.section_bytes(section.section().index())?;
         if let Some(run) = obj.frame_run(section.section().index(), data, relas) {
-            return Ok(local_records(run, placements[section.file().index()]));
+            return Ok(local_records(run, &placements[section.file().index()]));
         }
     }
     let mut found = Found::default();
@@ -348,10 +349,10 @@ impl relocs::Offsets for RelocOffsets<'_> {
 struct Source<'a, 'link> {
     files: &'a [FileRef<'link>],
     resolution: &'a Resolution<'link>,
-    placements: &'a [&'link mut [Placement]],
+    placements: &'a [Placements],
     file: FileId,
     obj: &'a ObjectFile<'link>,
-    file_placements: &'a [Placement],
+    file_placements: &'a Placements,
     data: &'link [u8],
     relas: Relocations<'a>,
 }
@@ -365,7 +366,7 @@ impl live::Targets for Source<'_, '_> {
     #[inline]
     fn global(&self, symbol: u32) -> Option<bool> {
         let (target, _) = bald_eh_frame_policy::section_target(self.files, self.resolution, self.file, symbol)?;
-        Some(self.placements[target.file().index()][target.section().index()].out_sec == DROPPED)
+        Some(self.placements[target.file().index()].target(target.section().index()) == DROPPED)
     }
     #[inline]
     fn absolute(&self, symbol: u32) -> bool {
@@ -409,7 +410,7 @@ impl<'link> walk::Input for Source<'_, 'link> {
             prefetch_read(sym);
         }
         if let Some(sym) = target(8)
-            && let Some(placement) = self.file_placements.get(usize::from(sym.st_shndx))
+            && let Some(placement) = self.file_placements.slot(usize::from(sym.st_shndx))
         {
             prefetch_read(placement);
         }
@@ -455,7 +456,7 @@ impl walk::Observer<HeaderRows<'_, '_>> for bald_eh_frame_plan::Tracker {
 fn parse_records<'link, const HEADER: bool>(
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
-    placements: &[&'link mut [Placement]],
+    placements: &[Placements],
     section: InputSectionId,
     relas: &Relocations<'_>,
     policy: bald_eh_frame_policy::Policy,
@@ -463,7 +464,7 @@ fn parse_records<'link, const HEADER: bool>(
 ) -> Result<Option<ParsedRecords<'link>>> {
     let obj = files[section.file().index()];
     let data = obj.section_bytes(section.section().index())?;
-    let file_placements: &[Placement] = &placements[section.file().index()][..];
+    let file_placements: &Placements = &placements[section.file().index()];
     let source =
         Source { files, resolution, placements, file: section.file(), obj, file_placements, data, relas: *relas };
     let format = walk::Format { elf32: obj.elf32, big_endian: obj.big_endian, first_global: obj.first_global };

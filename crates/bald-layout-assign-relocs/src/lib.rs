@@ -17,7 +17,7 @@ use bald_input_storage::LinkStorage;
 use bald_input_types::{FileId, FileRef, InputSectionId, InputSymbolId, ObjectFile, SymbolId};
 use bald_layout_emit_relocs::ordered::Records;
 use bald_layout_merge_types::{FragMap, OutputSection, OutputSectionId};
-use bald_layout_placement::{DROPPED, Deletions, MERGE_SEC, Placement};
+use bald_layout_placement::{DROPPED, Deletions, MERGE_SEC, Placements};
 use bald_layout_types::{OutputRelocationPlan, OutputRelocationSection, SymChunk};
 use bald_resolve_types::Resolution;
 use bald_riscv_encoding::AbsolutePairs;
@@ -38,7 +38,7 @@ pub struct EmitRelocInputs<'a, 'link> {
     /// Per resolved global: 0 absent from `.symtab`, 1 global, 2 made local
     /// (written first among the global records).
     pub global_present: &'a [u8],
-    pub placements: &'a [&'link mut [Placement]],
+    pub placements: &'a [Placements],
     /// --icf: folded copies, whose records `plan_sections_with_pool` left out.
     pub icf_folded: &'a bald_folded_sections::FoldedSections,
     pub merge: &'a [FragMap<'link>],
@@ -216,7 +216,7 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                 // record points at where its instruction ended up, and a
                 // record whose instruction is gone is dropped.
                 let sec_dels = deletions.section(input);
-                let legacy = bald_layout_placement::legacy::Array::for_section(
+                let legacy = bald_layout_placement_rules::legacy::Array::for_section(
                     obj,
                     input.section(),
                     &outsecs[output_section],
@@ -239,7 +239,7 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                     let mut ppc64_tls = ppc64_tls::Records::default();
                     let fast = simple.then(|| bald_layout_emit_relocs::debug::SectionReferences {
                         obj,
-                        placements: placements[fi],
+                        placements: &placements[fi],
                         section_sym: &section_sym,
                         merge,
                         base: sec_addr + p.offset,

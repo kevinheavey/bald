@@ -11,13 +11,13 @@ pub mod tables;
 use bald_input_types::{FileId, InputSectionId, InputSymbolId, ObjectFile, SectionId};
 use bald_layout_assign_symbols::section_sym_value;
 use bald_layout_merge_types::{FragMap, OutputSection, OutputSectionId};
-use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, Placement};
+use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, Placement, Placements};
 use bald_layout_script_types::EhFrames;
 
 /// The layout tables a local's value reads.
 #[derive(Clone, Copy)]
 pub struct LocalLayout<'a, 'link> {
-    pub placements: &'a [&'link mut [Placement]],
+    pub placements: &'a [Placements],
     pub outsecs: &'a [OutputSection],
     pub merge: &'a [FragMap<'link>],
     pub eh: &'a EhFrames,
@@ -37,7 +37,7 @@ pub fn eligible(object: &ObjectFile<'_>) -> bool {
 #[inline(always)]
 pub fn ordinary_address(
     outsecs: &[OutputSection],
-    placed: Option<(SectionId, &Placement)>,
+    placed: Option<(SectionId, Placement)>,
     absolute: bool,
     value: u64,
 ) -> Option<u64> {
@@ -62,7 +62,7 @@ fn placed<'a>(
     file_index: usize,
     object: &ObjectFile<'_>,
     index: usize,
-) -> Option<(SectionId, &'a Placement)> {
+) -> Option<(SectionId, Placement)> {
     let section = object.sym_real_section(index)?;
     let placement = layout.placements[file_index].get(section.index())?;
     Some((section, placement))
@@ -73,7 +73,7 @@ fn placed<'a>(
 fn frame_label(
     layout: LocalLayout<'_, '_>,
     file_index: usize,
-    placed: Option<(SectionId, &Placement)>,
+    placed: Option<(SectionId, Placement)>,
     value: u64,
 ) -> Option<u64> {
     let (section, placement) = placed?;
@@ -86,7 +86,7 @@ fn frame_label(
 
 /// Whether the section of a symbol was dropped or rebuilt.
 #[inline(always)]
-fn without_place(placed: Option<(SectionId, &Placement)>) -> bool {
+fn without_place(placed: Option<(SectionId, Placement)>) -> bool {
     placed.is_some_and(|(_, placement)| placement.out_sec == DROPPED || placement.out_sec == EH_FRAME_SEC)
 }
 
@@ -96,7 +96,7 @@ fn other_address(
     layout: LocalLayout<'_, '_>,
     object: &ObjectFile<'_>,
     (file_index, index): (usize, usize),
-    placed: Option<(SectionId, &Placement)>,
+    placed: Option<(SectionId, Placement)>,
 ) -> u64 {
     let id = InputSymbolId::from_usize_unchecked(file_index, index);
     section_sym_value(object, id, placed, layout.outsecs, layout.merge, &Deletions::default()).unwrap_or(0)
@@ -116,7 +116,7 @@ fn evaluate<'a>(
     file_index: usize,
     object: &ObjectFile<'_>,
     index: usize,
-) -> (u64, Option<(SectionId, &'a Placement)>, bool) {
+) -> (u64, Option<(SectionId, Placement)>, bool) {
     let symbol = &object.symbols[index];
     let placed = placed(layout, file_index, object, index);
     if symbol.is_undef() {
@@ -149,9 +149,9 @@ mod tests {
         assert_eq!(ordinary_address(&[], None, false, 9), None);
         for out_sec in [DROPPED, EH_FRAME_SEC, MERGE_SEC] {
             let placement = Placement { out_sec, offset: 12 };
-            assert_eq!(ordinary_address(&[], Some((section, &placement)), false, 9), None);
+            assert_eq!(ordinary_address(&[], Some((section, placement)), false, 9), None);
         }
         let output = Placement { out_sec: OutputSectionId::from_u32(0).into(), offset: 12 };
-        assert_eq!(ordinary_address(&[], Some((section, &output)), true, 9), None);
+        assert_eq!(ordinary_address(&[], Some((section, output)), true, 9), None);
     }
 }

@@ -242,8 +242,8 @@ theorem resolve_exact {c c' : Cache P} {sym : Std.Usize} {addend : Std.I64} {v :
       else do
         let fi ← bald_input_types.InputSectionId.impl.file job.section
         let i1 ← bald_input_types.FileId.index fi
-        let i2 ← bald_input_types.SectionId.index shndx
         let s ← Slice.index_usize layout.placements i1
+        let i2 ← bald_input_types.SectionId.index shndx
         let placement ← Slice.index_usize s i2
         let mmi ← bald_layout_placement.Placement.merge_map placement
         let i3 ← bald_layout_merge_types.MergeMapId.index mmi

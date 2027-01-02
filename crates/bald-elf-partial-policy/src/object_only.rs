@@ -82,9 +82,11 @@ pub fn append<'link>(
     // Replace contributions to the canonical container. A script-renamed
     // copy is ordinary output data and keeps its bytes and explicit writes.
     for (file, placements) in files.iter().zip(&mut bin.placements) {
-        for (header, placement) in file.sections.iter().zip(placements.iter_mut()) {
+        for (i, header) in file.sections.iter().take(placements.len()).enumerate() {
+            let placement = placements.at(i);
             if header.sh_type == SHT_GNU_OBJECT_ONLY && placement.out_sec.output_section() == Some(section) {
-                placement.out_sec = bald_layout_placement::DROPPED;
+                placements
+                    .set(i, bald_layout_placement::Placement { out_sec: bald_layout_placement::DROPPED, ..placement });
             }
         }
     }

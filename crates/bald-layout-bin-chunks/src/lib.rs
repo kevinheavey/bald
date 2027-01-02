@@ -31,19 +31,64 @@ pub enum SecClass {
     },
 }
 
-/// A `SecClass` in the 12 bytes its per-section tables store: the tag and
-/// the chunk share one word, so a chunk index is limited to `u32::MAX - 5`.
-/// The offset has two words, since a `u64` would align the table to 8.
-/// All-zero bytes are `Dropped`, so a fresh zeroed table already drops every
-/// section and only the sections a file keeps touch memory. Twelve bytes,
-/// aligned to 4, are a placement's: binning rewrites a file's table into
-/// its placements in place.
+/// Register form of a classification. The tag and the chunk share one
+/// word. The next two words carry the full offset or a merge index.
+/// This has the same layout as a decoded placement. [Classes] compresses
+/// both representations with the same per-file offset table.
 #[derive(Clone, Copy, bytemuck::Zeroable, bytemuck::Pod)]
 #[repr(C)]
 pub struct PackedClass {
     code: u32,
     low: u32,
     high: u32,
+}
+
+/// Reuse each file's placement storage for the earlier binning pass.
+/// The file starts with every class dropped. During conversion each
+/// visited slot is decoded before its offset storage is overwritten.
+#[derive(Default)]
+pub struct Classes(bald_layout_placement::Placements);
+
+impl Classes {
+    pub fn dropped(len: usize) -> Self {
+        Self(bald_layout_placement::Placements::dropped(len))
+    }
+
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    #[inline(always)]
+    pub fn set(&mut self, index: usize, class: PackedClass) {
+        self.0.set(index, bytemuck::cast(class));
+    }
+
+    #[inline(always)]
+    pub fn get(&self, index: usize) -> SecClass {
+        let class: PackedClass = bytemuck::cast(self.0.at(index));
+        class.get()
+    }
+
+    /// Visit every non-dropped class once. A skipped slot must already
+    /// be zero, the common encoding for a dropped class and placement.
+    #[inline]
+    pub fn place(
+        mut self,
+        indices: impl Iterator<Item = usize>,
+        mut place: impl FnMut(&mut PackedClass),
+    ) -> bald_layout_placement::Placements {
+        for i in indices {
+            let mut slot = bytemuck::cast(self.0.at(i));
+            place(&mut slot);
+            self.set(i, slot);
+        }
+        self.0
+    }
 }
 
 impl PackedClass {

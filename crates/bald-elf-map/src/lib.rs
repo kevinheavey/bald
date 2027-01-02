@@ -4,7 +4,7 @@ pub mod output;
 mod outputs;
 use bald_input_types as input;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_placement::{Deletions, Placement};
+use bald_layout_placement::{Deletions, Placements};
 use bald_resolve_types::{Definition, Resolution};
 use outputs::Outputs;
 
@@ -13,7 +13,7 @@ pub struct MapLayout<'a, 'link> {
     pub full: Option<&'a bald_layout_types::Layout<'link>>,
     pub order: &'a [OutputSectionId],
     pub outsecs: &'a [OutputSection],
-    pub placements: &'a [&'link mut [Placement]],
+    pub placements: &'a [Placements],
     pub deletions: Option<&'a Deletions>,
     pub regions: &'a [bald_layout_script_types::MemoryRegionUsage],
     pub script: Option<&'a bald_script_sections::Sections>,
@@ -134,7 +134,7 @@ fn contribution(
     layout: MapLayout<'_, '_>,
     id: input::InputSectionId,
 ) -> Option<(OutputSectionId, u64, u64)> {
-    let p = layout.placements[id.file().index()][id.section().index()];
+    let p = layout.placements[id.file().index()].at(id.section().index());
     let size = files[id.file().index()].section_geometry(id.section().index()).0;
     if let Some(output) = p.out_sec.output_section() {
         if layout.full.is_some_and(|full| full.sections.icf_folded.contains(&id)) {

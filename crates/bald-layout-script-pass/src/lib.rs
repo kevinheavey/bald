@@ -3,7 +3,7 @@ use anyhow::{Context, Result};
 use bald_elf_types::SHF_ALLOC;
 use bald_layout_bin_script::apply_backend_inputs;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_placement::{Placement, ehdr_size, phdr_size};
+use bald_layout_placement::{Placements, ehdr_size, phdr_size};
 use bald_layout_script_empty::EmptySections;
 use bald_layout_script_imports::linker_bounds;
 use bald_layout_script_order::Plan;
@@ -48,7 +48,7 @@ pub struct AssignInputs<'a> {
     pub provided_symbols: &'a rustc_hash::FxHashSet<bald_script_expr::AssignId>,
     pub base: u64,
     pub page: u64,
-    pub segments: bald_layout_placement::SegmentRules,
+    pub segments: bald_layout_placement_rules::SegmentRules,
     pub headerless: bool,
     pub load_headers: bool,
     pub lld: bool,
@@ -66,7 +66,7 @@ pub fn assign_refined(
     outsecs: &mut [OutputSection],
     plans: &mut [ScriptSecPlan],
     anchors: &[i64],
-    placements: &mut [&mut [Placement]],
+    placements: &mut [Placements],
     extras: u64,
     arch: bald_elf_types::Arch,
     (files, merge, deletions): (&[bald_input_types::FileRef], bool, &bald_layout_placement::Deletions),
@@ -76,7 +76,7 @@ pub fn assign_refined(
         let mut spills = budget(inputs.sections, plans);
         // Measure injected tails against binning's sizes, not a walk's.
         let geometry = prepare_replay(
-            (arch, inputs.segments.paging == bald_layout_placement::Paging::OMagic),
+            (arch, inputs.segments.paging == bald_layout_placement_rules::Paging::OMagic),
             inputs.sections,
             outsecs,
             plans,
@@ -207,7 +207,7 @@ fn assign(
     outsecs: &mut [OutputSection],
     plans: &[ScriptSecPlan],
     anchors: &[i64],
-    placements: &mut [&mut [Placement]],
+    placements: &mut [Placements],
     extras: u64,
     arch: bald_elf_types::Arch,
 ) -> Result<Assigned> {
@@ -239,7 +239,7 @@ fn assign(
     let bounds = linker_bounds(sc, outsecs, base, &objsyms, arch, order);
     objsyms.extend(bounds);
     let ReplayGeometry { linker_made, injected_tails, initial_nonempty } = prepare_replay(
-        (arch, segments.paging == bald_layout_placement::Paging::OMagic),
+        (arch, segments.paging == bald_layout_placement_rules::Paging::OMagic),
         sc,
         outsecs,
         plans,
@@ -269,19 +269,21 @@ fn assign(
         bald_layout_script_state::refresh_common_symbols(&mut objsyms, common_block);
         let objsyms_view = &objsyms;
         let declared = room.declared;
-        let predicted =
-            (lld && declared.is_none() && !headerless && segments.paging == bald_layout_placement::Paging::Demand)
-                .then(|| {
-                    room.extras
-                        + bald_layout_script_segments::lld::header_loads_prepared(
-                            outsecs,
-                            order,
-                            segments,
-                            sc,
-                            &empty_retention,
-                            if last.is_none() { &initial_nonempty } else { &[] },
-                        )
-                });
+        let predicted = (lld
+            && declared.is_none()
+            && !headerless
+            && segments.paging == bald_layout_placement_rules::Paging::Demand)
+            .then(|| {
+                room.extras
+                    + bald_layout_script_segments::lld::header_loads_prepared(
+                        outsecs,
+                        order,
+                        segments,
+                        sc,
+                        &empty_retention,
+                        if last.is_none() { &initial_nonempty } else { &[] },
+                    )
+            });
         let header_count = room.table(predicted);
         let headers_size = ehdr_size(arch) + header_count * phdr_size(arch);
         if let Some((diagnostics, mut options)) = default_snapshot
@@ -360,7 +362,7 @@ fn assign(
         // demand-paged output: not under -N/-n.
         let dropped = 2 * u64::from(
             lld && !headerless
-                && segments.paging == bald_layout_placement::Paging::Demand
+                && segments.paging == bald_layout_placement_rules::Paging::Demand
                 && declared.is_none()
                 && !pass.segments.iter().any(|s| s.offset == 0 && s.filesz >= headers_size),
         );
@@ -562,7 +564,7 @@ pub fn prepare_replay(
     sc: &Sections,
     outsecs: &mut [OutputSection],
     plans: &[ScriptSecPlan],
-    placements: &mut [&mut [Placement]],
+    placements: &mut [Placements],
 ) -> Result<ReplayGeometry> {
     let mut linker_made = bald_layout_bin_script::linker_made(outsecs);
     let mut empty_inputs_added = false;
@@ -596,7 +598,7 @@ pub fn symbols(
     arch: bald_elf_types::Arch,
     inputs: ScriptLayoutInputs<'_>,
     outsecs: &mut [OutputSection],
-    placements: &mut [&mut [Placement]],
+    placements: &mut [Placements],
     headers_size: u64,
     plans: &[ScriptSecPlan],
     replay: SymbolReplay<'_>,

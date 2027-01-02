@@ -1,5 +1,6 @@
 import LayoutAssignSectionOrder
 import LoopRun
+import FileIndices
 
 /-! **The ranks of notes.** GNU ld puts an orphan note of a shared library where its first input stands among those of all output sections. For this `bald-layout-assign-section-order`
 numbers the places of all inputs and `bald_layout_gnu_notes::input_ranks` keeps the smallest number of each output section. -/
@@ -14,29 +15,27 @@ variable {σ : Type} [Foreign σ]
 /-! ## A run over the parts of a list -/
 
 section
-variable {I T : Type} {it : Iterator I (Slice T)} {i : I} {ss : List (Slice T)}
-  (fn : core.ops.function.FnMut Unit (Slice T) (core.slice.iter.Iter T))
+variable {I T J : Type} {it : Iterator I (Slice T)} {i : I} {ss : List (Slice T)}
+  (worker : Iterator J T) (fn : core.ops.function.FnMut Unit (Slice T) J)
 
-private abbrev flat (it : Iterator I (Slice T)) (fn : core.ops.function.FnMut Unit (Slice T) (core.slice.iter.Iter T)) :=
-  IteratorFlatMap it (core.iter.traits.collect.IntoIterator.Blanket (IteratorSliceIter T)) fn
+private abbrev flat (it : Iterator I (Slice T)) (worker : Iterator J T) (fn : core.ops.function.FnMut Unit (Slice T) J) :=
+  IteratorFlatMap it (core.iter.traits.collect.IntoIterator.Blanket worker) fn
 
-private theorem inner {o : Option I} {ys : List T} (after : (flat it fn).Yields ⟨o,(),none⟩ ys) (s : Slice T) (n : Nat) :
-    (flat it fn).Yields ⟨o,(),some ⟨s,n⟩⟩ (s.val.drop n ++ ys) := by
-  have h := Iterator.Yields.ofSlice s n
-  generalize e : s.val.drop n = xs at h
-  generalize f : (⟨s,n⟩ : core.slice.iter.Iter T) = j at h
-  clear e f
+private theorem inner {o : Option I} {ys : List T} (after : (flat it worker fn).Yields ⟨o,(),none⟩ ys)
+    {j : J} {xs : List T} (h : worker.Yields j xs) : (flat it worker fn).Yields ⟨o,(),some j⟩ (xs ++ ys) := by
   induction h with
   | @nil j k stop => exact after.same (FlatMap.skipEmpty _ _ fn _ _ j k stop)
   | @cons j k x xs step _ ih => exact .cons (FlatMap.yieldItem _ _ fn _ _ j k x step) ih
 
-/-- `flat_map` with a closure that returns the iterator of a slice. -/
-theorem flattened (call : ∀ s, fn.call_mut () s = ok (⟨s,0⟩,())) (h : it.Yields i ss) : (flat it fn).Yields ⟨some i,(),none⟩ (ss.flatMap (·.val)) := by
+/-- Each iterator visits exactly the rows of its file, in order. -/
+theorem flattened (call : ∀ s, ∃ j, fn.call_mut () s = ok (j,()) ∧ worker.Yields j s.val)
+    (h : it.Yields i ss) : (flat it worker fn).Yields ⟨some i,(),none⟩ (ss.flatMap (·.val)) := by
   induction h with
   | @nil s t stop => exact .nil (FlatMap.finish _ _ fn s t () stop)
   | @cons s t x xs step _ ih =>
     rw [List.flatMap_cons]
-    exact (inner fn ih x 0).same (FlatMap.mapNext _ _ fn s t () () x (⟨x,0⟩ : core.slice.iter.Iter T) (⟨x,0⟩ : core.slice.iter.Iter T) step (call x) rfl)
+    obtain ⟨j,run,rows⟩ := call x
+    exact (inner worker fn ih rows).same (FlatMap.mapNext _ _ fn s t () () x j j step run rfl)
 end
 
 /-! ## The smallest number of each output section -/
@@ -121,12 +120,23 @@ theorem ranked (count : Std.Usize) (placements : Slice (Slice Placement)) (merge
     (h : Placed count.val merge.val (placements.val.flatMap (·.val))) :
     ∃ v, input_ranks count placements merge = ok v ∧ v.val.length = count.val ∧
       ∀ k < count.val, ∃ r, v.val[k]? = some r ∧ r.val = rank ((placements.val.flatMap (·.val)).filterMap (target merge.val)) 0 k := by
-  have outer := flattened (it := IteratorSliceIter (Slice Placement)) input_ranks.closure.Insts.CoreOpsFunctionFnMutTupleShared4Mut5SlicePlacementIter6Placement
-    (fun s => by simp [input_ranks.closure.Insts.CoreOpsFunctionFnMutTupleShared4Mut5SlicePlacementIter6Placement.call_mut,core.slice.Slice.iter]) (Iterator.Yields.ofSlice placements 0)
+  have outer := flattened (it := IteratorSliceIter (Slice Placement))
+    (IteratorMap (IteratorRange core.iter.range.StepUsize) input_ranks.closure.closure.Insts.CoreOpsFunctionFnMutTupleUsizePlacement)
+    input_ranks.closure.Insts.CoreOpsFunctionFnMutTupleShared3PlacementsMapRangeUsizeclosure (fun s => by
+      let d : Placement := ⟨0#u32,0#u64⟩
+      have each := (FileIndices.all s).map input_ranks.closure.closure.Insts.CoreOpsFunctionFnMutTupleUsizePlacement s
+        (fun i => s.val[i.val]?.getD d) (fun i mem => by
+          simp [input_ranks.closure.closure.Insts.CoreOpsFunctionFnMutTupleUsizePlacement.call_mut,
+            Placements.at,(FileIndices.pick s d i mem).1])
+      have same : (FileIndices.indices s).map (fun i => s.val[i.val]?.getD d) = s.val := by
+        simpa using FileIndices.selected s d (fun _ => true) (fun _ p => p)
+      rw [same] at each
+      exact ⟨_,by simp [input_ranks.closure.Insts.CoreOpsFunctionFnMutTupleShared3PlacementsMapRangeUsizeclosure.call_mut,
+        Placements.len,Iterator.map.default],each⟩) (Iterator.Yields.ofSlice placements 0)
   rw [List.drop_zero] at outer
-  have picked := outer.filterMap (input_ranks.closure_1.Insts.CoreOpsFunctionFnMutTupleShared4PlacementOptionOutputSectionId (σ := σ)) merge (target merge.val) fun p mem => by
-    show input_ranks.closure_1.Insts.CoreOpsFunctionFnMutTupleShared4PlacementOptionOutputSectionId.call_mut merge p = _
-    unfold input_ranks.closure_1.Insts.CoreOpsFunctionFnMutTupleShared4PlacementOptionOutputSectionId.call_mut target PlacementTarget.output_section
+  have picked := outer.filterMap (input_ranks.closure_1.Insts.CoreOpsFunctionFnMutTuplePlacementOptionOutputSectionId (σ := σ)) merge (target merge.val) fun p mem => by
+    show input_ranks.closure_1.Insts.CoreOpsFunctionFnMutTuplePlacementOptionOutputSectionId.call_mut merge p = _
+    unfold input_ranks.closure_1.Insts.CoreOpsFunctionFnMutTuplePlacementOptionOutputSectionId.call_mut target PlacementTarget.output_section
     have two : PlacementTarget.MERGE.val = 2 := by unfold PlacementTarget.MERGE; rfl
     by_cases big : 2 < p.out_sec.val
     · have : p.out_sec > PlacementTarget.MERGE := by show PlacementTarget.MERGE.val < p.out_sec.val; omega

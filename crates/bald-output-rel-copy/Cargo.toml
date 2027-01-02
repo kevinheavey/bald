@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-layout-placement-rules.workspace = true
 bald-execution.workspace = true
 bald-memory-advice.workspace = true
 bald-large-folio-output.workspace = true

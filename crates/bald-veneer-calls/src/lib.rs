@@ -8,7 +8,7 @@ use bald_got_key::{GotEntry, GotTarget};
 use bald_id::NonMaxU32;
 use bald_input_types::{FileId, FileRef, InputSectionId, SymbolId, SymbolValue};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_placement::{DROPPED, EH_FRAME_SEC, MERGE_SEC, Placement};
+use bald_layout_placement::{DROPPED, EH_FRAME_SEC, MERGE_SEC, Placements};
 use bald_layout_types::{DynInfo, Layout};
 use bald_resolve_types::{Definition, Resolution};
 use bald_veneer_bins::{Call, Origin};
@@ -18,7 +18,7 @@ use rayon::prelude::*;
 pub struct VeneerLayout<'view, 'link> {
     pub ppc64_thunks: bald_elf_ppc64::ThunkPolicy,
     pub outsecs: &'view [OutputSection],
-    pub placements: &'view [&'link mut [Placement]],
+    pub placements: &'view [Placements],
     pub values: &'view [&'link [SymbolValue]],
     pub symbol_flags: &'view [&'link [u8]],
     /// A 32-bit ARM link, whose thunks also change state.

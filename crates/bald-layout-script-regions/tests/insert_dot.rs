@@ -1,5 +1,5 @@
 use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR, SHF_WRITE, SHT_PROGBITS};
-use bald_layout_placement::{LldSegments, Paging, SegmentRules};
+use bald_layout_placement_rules::{LldSegments, Paging, SegmentRules};
 use bald_layout_script_regions::insert_dot;
 use bald_layout_script_state::{PassInputs, ScriptLayoutInputs};
 use bald_layout_script_types::OutSecs;

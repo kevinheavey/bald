@@ -166,7 +166,8 @@ theorem resolver_at (r : Records (σ := σ)) (obj : ObjectFile) (s : bald_input_
     have : bald_layout_placement.PlacementTarget.MERGE.val = 2 := by simp only [global_simps]; rfl
     exact (UScalar.lt_equiv _ _).mpr (by rw [this]; exact whole)
   simp only [n_,part_,bald_input_types.FileId.index,bald_input_types.SectionId.index,lift,bind_ok,bind_tc_ok,item,
-    show (alloc.vec.Vec.deref r.layout.sections.placements).val = r.layout.sections.placements.val from Slice.from_val _ _,places_,p_,
+    show (alloc.vec.Vec.deref r.layout.sections.placements).val = r.layout.sections.placements.val from Slice.from_val _ _,places_,
+    bald_layout_placement.Placements.get,show (UScalar.cast .Usize part : Std.Usize).val = part.val by simp,p_,
     bald_layout_placement.PlacementTarget.output_section]
   rw [ite_eq_left real]
   refine Gives.step fun o3 known => ?_

@@ -1,11 +1,10 @@
 use bald_elf_abi::layout::ElfClass;
-use bald_elf_types::{Arch, PF_W, PF_X};
+use bald_elf_types::Arch;
 use bald_failure::Failure::{self, DoesNotFit};
 use bald_input_types::InputSectionId;
 use bald_layout_merge_types::{MergeMapId, OutputSectionId};
 use rustc_hash::{FxHashMap, FxHashSet};
 
-pub mod legacy;
 pub mod merge;
 pub const BASE_ADDR: u64 = 0x40_0000;
 /// aarch64 variant-1 TLS reserves a two-word thread control block between
@@ -104,9 +103,8 @@ pub const EH_FRAME_SEC: PlacementTarget = PlacementTarget::EH_FRAME;
 /// fragment granularity; addresses go through `Layout::sections.merge` maps.
 pub const MERGE_SEC: PlacementTarget = PlacementTarget::MERGE;
 
-/// Packed to 12 bytes: per-section placement tables span every input
-/// section, so the 4 bytes of padding after `out_sec` were a quarter of
-/// their pages. x86-64 and aarch64 load the unaligned `offset` at full speed.
+/// A decoded placement. Per-file tables store an eight-byte [Compact]
+/// in its place and expand the offset only when a consumer needs it.
 #[derive(Clone, Copy, bytemuck::Zeroable, bytemuck::Pod)]
 #[repr(C, packed(4))]
 pub struct Placement {
@@ -118,7 +116,7 @@ pub struct Placement {
 /// A scan reads only the target of each section. Layout may still be
 /// computing offsets, so even transient shared references to rows are invalid.
 #[derive(Clone, Copy)]
-pub struct ScanTargets<'a>(*const [Placement], std::marker::PhantomData<&'a PlacementTarget>);
+pub struct ScanTargets<'a>(*const [Compact], std::marker::PhantomData<&'a PlacementTarget>);
 
 // SAFETY: the target fields are immutable and live for the lifetime of the view.
 unsafe impl Send for ScanTargets<'_> {}
@@ -126,16 +124,16 @@ unsafe impl Send for ScanTargets<'_> {}
 unsafe impl Sync for ScanTargets<'_> {}
 
 impl<'a> ScanTargets<'a> {
-    pub fn new(rows: &'a [Placement]) -> Self {
-        Self(rows, std::marker::PhantomData)
+    pub fn new(rows: &'a Placements) -> Self {
+        Self(&*rows.slots, std::marker::PhantomData)
     }
 
     /// # Safety
     /// Until the last scan completes, keep the rows allocated at their current
     /// addresses. While scans can run, only write offsets by field projection,
     /// without making mutable references to whole placements or their slices.
-    pub unsafe fn during_layout(rows: &[&'a mut [Placement]]) -> Vec<Self> {
-        rows.iter().map(|row| Self(&raw const **row, std::marker::PhantomData)).collect()
+    pub unsafe fn during_layout(rows: &[Placements]) -> Vec<Self> {
+        rows.iter().map(|row| Self(&raw const *row.slots, std::marker::PhantomData)).collect()
     }
 
     #[inline]
@@ -149,7 +147,7 @@ impl<'a> ScanTargets<'a> {
             return None;
         }
         // SAFETY: the index is in the original slice and only out_sec is read.
-        let row = self.0.cast::<Placement>().wrapping_add(index);
+        let row = self.0.cast::<Compact>().wrapping_add(index);
         Some(unsafe { (&raw const (*row).out_sec).read() })
     }
 }
@@ -443,18 +441,20 @@ impl SectionRemapper<'_> {
 /// --icf: give every folded section its representative's placement, so
 /// address assignment, symbol values and the symbol-table writers need no
 /// fold awareness. Big fold lists run in parallel.
-pub fn apply_folds(par: &bald_par::Par, placements: &mut [&mut [Placement]], folds: &[bald_input_types::SectionFold]) {
+pub fn apply_folds(par: &bald_par::Par, placements: &mut [Placements], folds: &[bald_input_types::SectionFold]) {
     use rayon::prelude::*;
-    if folds.len() < 1 << 14 {
+    // A cross-file fold can promote its destination to wide offsets.
+    // Allocate and copy serially if any representative might need that.
+    if folds.len() < 1 << 14 || placements.iter().any(|row| !row.wide.0.is_empty()) {
         for fold in folds {
             let (removed, representative) = (fold.removed(), fold.representative());
-            let rep = placements[representative.file().index()][representative.section().index()];
-            placements[removed.file().index()][removed.section().index()] = rep;
+            let rep = placements[representative.file().index()].at(representative.section().index());
+            placements[removed.file().index()].set(removed.section().index(), rep);
         }
         return;
     }
-    let files: Vec<bald_parallel_write::SharedMut<'_, Placement>> =
-        placements.iter_mut().map(|file| bald_parallel_write::SharedMut::new(file)).collect();
+    let files: Vec<bald_parallel_write::SharedMut<'_, Compact>> =
+        placements.iter_mut().map(|file| bald_parallel_write::SharedMut::new(&mut file.slots)).collect();
     par.iter(folds).for_each(|fold| {
         let (removed, representative) = (fold.removed(), fold.representative());
         let (rep_file, rep_section) = (representative.file().index(), representative.section().index());
@@ -654,88 +654,6 @@ impl Deletions {
     }
 }
 
-/// Where a script's LOAD segments end besides ld's page and address rules.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SegmentRules {
-    /// Code gets LOAD segments of its own (`-z separate-code`).
-    pub separate_code: bool,
-    /// Run as ld.lld: a segment also ends where a section's permissions are
-    /// incompatible with its first section's.
-    pub lld: Option<LldSegments>,
-    /// `-N`/`-n` or neither, which segment rules are about pages at all.
-    pub paging: Paging,
-}
-
-/// Whether the image is demand paged (`-N`/`-n` say not).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Paging {
-    Demand,
-    /// `-n`: GNU ld ends a segment only for a load-address break, a skipped
-    /// page or loaded bytes after NOBITS ones; lld only for a load-address
-    /// break or a permission change.
-    NMagic,
-    /// `-N`: as `-n`, but lld makes every section RWX, so permissions end
-    /// no segment either.
-    OMagic,
-}
-
-impl Paging {
-    /// The paging `-n` (`nmagic`) and `-N` (`omagic`) ask for.
-    pub fn of(nmagic: bool, omagic: bool) -> Self {
-        match (nmagic, omagic) {
-            (_, true) => Self::OMagic,
-            (true, false) => Self::NMagic,
-            (false, false) => Self::Demand,
-        }
-    }
-}
-
-impl SegmentRules {
-    /// GNU ld's rules: no segment ends for permissions alone.
-    pub fn gnu(separate_code: bool) -> Self {
-        Self { separate_code, lld: None, paging: Paging::Demand }
-    }
-}
-
-/// ld.lld's permission and RELRO rules for segments.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LldSegments {
-    pub xosegment: bool,
-    /// `--rosegment` (the default): read-only data does not share code's
-    /// segment. `--no-rosegment` lets a read-only section join an
-    /// executable one, and the reverse.
-    pub rosegment: bool,
-    /// lld's `-z relro` for a script without `PHDRS`, as `Some(-z now)`: the
-    /// RELRO sections (lld's `isRelroSection`, `.relro_padding` after a
-    /// `DATA_SEGMENT_RELRO_END`) make the PT_GNU_RELRO, and the first section
-    /// after them starts a LOAD.
-    pub relro: Option<bool>,
-}
-
-impl LldSegments {
-    /// The rule when run as ld.lld (`lld`), else none; `relro` as
-    /// [`Self::relro`].
-    pub fn when(lld: bool, rosegment: bool, relro: Option<bool>) -> Option<Self> {
-        lld.then_some(Self { rosegment, relro, xosegment: true })
-    }
-
-    /// Without `--xosegment` (lld's default) execute-only sections join readable code.
-    pub fn with_xosegment(self, xosegment: bool) -> Self {
-        Self { xosegment, ..self }
-    }
-    /// Whether the next permissions require a new LOAD.
-    pub fn breaks(self, lead: u32, next: u32) -> bool {
-        let mut incompatible = lead ^ next;
-        if next & PF_W == 0 && !self.rosegment && (!self.xosegment || lead != PF_X && next != PF_X) {
-            incompatible &= !PF_X;
-        }
-        if next & PF_W == 0 && !self.xosegment {
-            incompatible &= !bald_elf_types::PF_R;
-        }
-        incompatible != 0
-    }
-}
-
 pub struct Segment {
     pub flags: u32,
     /// Range of the layout’s section order covered by this segment.
@@ -789,7 +707,7 @@ impl Iterator for Candidates<'_> {
 
 /// Whether every placement outside `candidates` stays without an output
 /// section, as the candidate lists promise (checked in debug builds).
-pub fn candidates_cover(placements: &[Placement], candidates: Option<&[u32]>) -> bool {
+pub fn candidates_cover(placements: &Placements, candidates: Option<&[u32]>) -> bool {
     let Some(words) = candidates else {
         return true;
     };
@@ -801,4 +719,111 @@ pub fn candidates_cover(placements: &[Placement], candidates: Option<&[u32]>) ->
         }
         placement.out_sec.output_section().is_none()
     })
+}
+
+/// The offset column is shared by file-relative classes and final placements.
+/// Each file owns its overflow storage. A section at exactly u32::MAX also
+/// uses the side table, so every smaller offset decodes without an extra load.
+#[derive(Clone, Default)]
+struct WideOffsets(Vec<u64>);
+
+impl WideOffsets {
+    #[inline(always)]
+    fn pack(&mut self, index: usize, len: usize, offset: u64) -> u32 {
+        if offset < u64::from(u32::MAX) {
+            offset as u32
+        } else {
+            self.store(index, len, offset);
+            u32::MAX
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn store(&mut self, index: usize, len: usize, offset: u64) {
+        if self.0.is_empty() {
+            self.0.resize(len, 0);
+        }
+        self.0[index] = offset;
+    }
+
+    #[inline(always)]
+    fn unpack(&self, index: usize, low: u32) -> u64 {
+        if low == u32::MAX { self.0[index] } else { u64::from(low) }
+    }
+}
+
+/// Stored in the same space as a binning verdict, aligned to four bytes.
+/// Zeroed memory represents a dropped section at offset zero.
+#[derive(Clone, Copy, bytemuck::Zeroable, bytemuck::Pod)]
+#[repr(C)]
+pub struct Compact {
+    pub out_sec: PlacementTarget,
+    pub low: u32,
+}
+
+/// Indexed by input section number within one file.
+#[derive(Default, Clone)]
+pub struct Placements {
+    slots: Box<[Compact]>,
+    wide: WideOffsets,
+}
+
+impl Placements {
+    pub fn dropped(len: usize) -> Self {
+        Self { slots: vec![Compact { out_sec: DROPPED, low: 0 }; len].into_boxed_slice(), wide: WideOffsets::default() }
+    }
+
+    pub fn from_values(values: &[Placement]) -> Self {
+        let mut rows = Self::dropped(values.len());
+        for (i, &p) in values.iter().enumerate() {
+            rows.set(i, p);
+        }
+        rows
+    }
+
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.slots.len()
+    }
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.slots.is_empty()
+    }
+    #[inline(always)]
+    fn unpack(&self, i: usize, entry: &Compact) -> Placement {
+        let offset = self.wide.unpack(i, entry.low);
+        Placement { out_sec: entry.out_sec, offset }
+    }
+    #[inline(always)]
+    pub fn at(&self, i: usize) -> Placement {
+        self.unpack(i, &self.slots[i])
+    }
+    #[inline(always)]
+    pub fn get(&self, i: usize) -> Option<Placement> {
+        self.slots.get(i).map(|p| self.unpack(i, p))
+    }
+    #[inline(always)]
+    pub fn slot(&self, i: usize) -> Option<&Compact> {
+        self.slots.get(i)
+    }
+    #[inline(always)]
+    pub fn target(&self, i: usize) -> PlacementTarget {
+        self.slots[i].out_sec
+    }
+    #[inline(always)]
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = Placement> + DoubleEndedIterator + '_ {
+        self.slots.iter().enumerate().map(|(i, p)| self.unpack(i, p))
+    }
+    /// During a relocation scan only the offset may change. Write the field
+    /// directly so the neighboring target stays available to ScanTargets.
+    #[inline(always)]
+    pub fn set_offset(&mut self, i: usize, offset: u64) {
+        self.slots[i].low = self.wide.pack(i, self.slots.len(), offset);
+    }
+    #[inline(always)]
+    pub fn set(&mut self, i: usize, p: Placement) {
+        self.slots[i].out_sec = p.out_sec;
+        self.set_offset(i, p.offset);
+    }
 }

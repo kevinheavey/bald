@@ -8,7 +8,7 @@ use bald_got_types::GotTable;
 use bald_input_types::{FileRef, InputSymbolId, SymbolValue};
 use bald_iplt_table::IpltTable;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_placement::{Deletions, Placement};
+use bald_layout_placement::{Deletions, Placements};
 use bald_layout_types::DynsymMap;
 use bald_parallel_write::image::ImageMut;
 use bald_resolve_types::{Definition, Resolution};
@@ -141,7 +141,7 @@ pub struct DynamicGot<'a, 'link> {
     pub got_addr: u64,
     pub got_sec: Option<OutputSectionId>,
     pub outsecs: &'a [OutputSection],
-    pub placements: &'a [&'link mut [Placement]],
+    pub placements: &'a [Placements],
     pub deletions: &'a Deletions,
 }
 

@@ -1,7 +1,7 @@
 use anyhow::Result;
 use bald_input_types::InputSectionId;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_placement::{Placement, Segment};
+use bald_layout_placement::{Placements, Segment};
 use bald_layout_script_empty::EmptySections;
 use bald_layout_script_loadaddr::settled::{Read, Settled};
 use bald_layout_script_types::{
@@ -116,7 +116,7 @@ pub fn refresh_common_symbols(symbols: &mut FxHashMap<Vec<u8>, ObjSym>, block: O
     }
 }
 /// Refresh offsets only for script-read section-relative symbols.
-pub fn refresh_objsyms(objsyms: &mut FxHashMap<Vec<u8>, ObjSym>, placements: &[&mut [Placement]]) {
+pub fn refresh_objsyms(objsyms: &mut FxHashMap<Vec<u8>, ObjSym>, placements: &[Placements]) {
     for sym in objsyms.values_mut() {
         if let ObjSym::Sec { sec, off, input, val } = sym
             && let Some(p) = placements.get(input.file().index()).and_then(|file| file.get(input.section().index()))
@@ -584,7 +584,7 @@ pub struct ScriptLayoutInputs<'a> {
     pub base: u64,
     pub page: u64,
     /// Where LOAD segments end: `-z separate-code`, and lld's permission rule.
-    pub segments: bald_layout_placement::SegmentRules,
+    pub segments: bald_layout_placement_rules::SegmentRules,
     /// Raw output does not allocate NOLOAD storage, including MEMORY cursors.
     pub headerless: bool,
     /// Interpreter/PT_PHDR or SIZEOF_HEADERS requests loaded headers when they fit.

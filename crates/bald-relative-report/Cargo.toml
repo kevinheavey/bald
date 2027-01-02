@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-layout-placement-rules.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true
 bald-got-key.workspace = true

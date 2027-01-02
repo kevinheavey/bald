@@ -25,11 +25,11 @@ theorem opened {o : ObjectFile (σ := σ)} {s : SectionRelocationId} {n : Std.Us
 
 theorem kept_returns {T : Type} (inst : core.ops.function.FnMut T Std.Usize Bool) (o : ObjectFile (σ := σ)) (sites : alloc.vec.Vec SectionRelocationId) (k : T)
     (each : ∀ s ∈ sites.val, ∃ n b, named o s = ok (some n) ∧ inst.call_mut k n = ok (b,k)) (small : ∀ s ∈ sites.val, UScalar.cast .Usize s.section ≠ core.num.Usize.MAX) :
-    ∃ l, bald_reloc_recovery.excluded.retain_by_symbol inst o sites k = ok (.Ok (),l,k) := by
+    ∃ l, bald_reloc_recovery.excluded.retain_by_symbol inst o sites k = ok (.Ok (),l) := by
   have round : ∀ (left : Nat) (a : Std.Usize) (v : alloc.vec.Vec SectionRelocationId) (place : Std.Usize) (rows : Option bald_reloc_records.Relocations) (w : Std.Usize),
       a.val + left = sites.val.length → v.val.length = sites.val.length → w.val ≤ a.val → v.val.drop a.val = sites.val.drop a.val →
       (∀ r, rows = some r → ObjectFile.relas_for o place = ok (.Ok r)) → (rows = none → place = core.num.Usize.MAX) →
-      ∃ l, rounds inst o ⟨a,alloc.vec.Vec.len sites⟩ v k place rows w = ok (.Ok (),l,k) := by
+      ∃ l, rounds inst o ⟨a,alloc.vec.Vec.len sites⟩ v k place rows w = ok (.Ok (),l) := by
     intro left
     induction left with
     | zero =>
@@ -77,7 +77,7 @@ theorem kept_returns {T : Type} (inst : core.ops.function.FnMut T Std.Usize Bool
           bald_reloc_recovery.excluded.retain_by_symbol_loop.body inst o o.cache_record o.e_machine o.elf32 o.big_endian o.e_flags o.origin o.name_flags o.section_features o.common_storage
             o.has_deplibs o.attributes_section o.first_global o.local_frames o.relas o.alloc_rela_count o.copied_bytes o.section_sizes o.merge_bytes o.versioned_globals o.symbol_features o.has_merge_symbol
             o.may_have_link_order o.unknown_alloc_type o.nonalloc_relocations o.decompressed ⟨a,alloc.vec.Vec.len sites⟩ v k place rows w = last_ inst v k w s ⟨a',alloc.vec.Vec.len sites⟩ place' r plus →
-          ∃ l, rounds inst o ⟨a,alloc.vec.Vec.len sites⟩ v k place rows w = ok (.Ok (),l,k) := by
+          ∃ l, rounds inst o ⟨a,alloc.vec.Vec.len sites⟩ v k place rows w = ok (.Ok (),l) := by
         intro plus sum place' is' run
         obtain ⟨v',w',e,l1,l2,l3⟩ := end_ plus sum place' is'
         obtain ⟨l,rest_⟩ := ih a' v' place' (some r) w' (by omega) l1 l2 l3 (by rintro _ ⟨⟩; rw [is']; exact e1) (by simp)

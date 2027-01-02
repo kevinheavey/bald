@@ -208,7 +208,7 @@ fn prefetch_row(records: &Records<'_, '_>, position: usize) {
     }
     if let Some((file, sym)) = definition(position + STEP)
         && let Some(placements) = records.layout.sections.placements.get(file)
-        && let Some(placement) = placements.get(usize::from(sym.st_shndx))
+        && let Some(placement) = placements.slot(usize::from(sym.st_shndx))
     {
         prefetch_read(placement);
     }

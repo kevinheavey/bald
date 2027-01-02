@@ -81,7 +81,7 @@ def finished := finish_merge_dedup 2#usize .alone handed context before places
 /-- The names and sizes of the sections, and for each input its section and where its rows are. -/
 def shown : Option (List (List Nat × Nat) × List (Nat × Option (List Nat))) :=
   match finished.match with
-  | .ok (.Ok (merge,_,_),_,_,out) => some (out.secs.val.map fun s : OutputSection => (s.name.val.map fun b : Std.U8 => b.val,s.size.val),
+  | .ok (.Ok (merge,_,_),_,out,_) => some (out.secs.val.map fun s : OutputSection => (s.name.val.map fun b : Std.U8 => b.val,s.size.val),
       merge.maps.val.map fun m : bald_layout_merge_types.FragMap => (m.1.val,m.2.1.map fun rows : Slice MergeFrag => rows.val.map fun f : MergeFrag => f.out_off.val))
   | _ => none
 end bald_layout_bin_merge_finish.FinishSample
@@ -170,7 +170,7 @@ def calls : Result (bald_layout_placement.merge.MergeRows × bald_layout_script_
   let shards ← right shards
   let finished ← finish_merge_dedup 2#usize .alone (dedup_out shards) context before places
   let merge ← right finished.1
-  ok (merge.1,finished.2.2.2)
+  ok (merge.1,finished.2.2.1)
 
 /-! ## The route of a giant link -/
 
@@ -210,7 +210,7 @@ def grouped_calls : Result (bald_layout_placement.merge.MergeRows × bald_layout
   let shards ← there shards
   let finished ← finish_merge_dedup 32#usize .alone (dedup_out shards) context before places
   let merge ← right finished.1
-  ok (merge.1,finished.2.2.2)
+  ok (merge.1,finished.2.2.1)
 
 /-- What such calls leave: the sizes of the sections, and for each input its section and where its rows are. -/
 def result (r : Result (bald_layout_placement.merge.MergeRows × bald_layout_script_types.OutSecs)) : Option (List Nat × List (Nat × Option (List Nat))) :=

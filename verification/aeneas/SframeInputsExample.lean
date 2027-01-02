@@ -16,9 +16,9 @@ def rows : alloc.vec.Vec Item := .from [(0#usize,⟨~~~4#u32,0#u64⟩),(1#usize,
 
 theorem tables_example : ∃ m id, tables (IteratorVecIntoIter Item) sizes 7#usize rows 3#u32 () = ok m ∧ Names 7#usize 2#usize id ∧
     (IteratorMap (IteratorFilter (IteratorFilter (IteratorVecIntoIter Item)
-      (tables.closure.Insts.CoreOpsFunctionFnMutTupleShared1PairUsizeShared0PlacementBool (IteratorVecIntoIter Item) sizes))
-      (tables.closure_1.Insts.CoreOpsFunctionFnMutTupleShared1PairUsizeShared0PlacementBool (IteratorVecIntoIter Item) sizes))
-      (tables.closure_2.Insts.CoreOpsFunctionFnMutTuplePairUsizeShared0PlacementInputSectionId (IteratorVecIntoIter Item) sizes)).Yields m [id] := by
+      (tables.closure.Insts.CoreOpsFunctionFnMutTupleShared0PairUsizePlacementBool (IteratorVecIntoIter Item) sizes))
+      (tables.closure_1.Insts.CoreOpsFunctionFnMutTupleShared0PairUsizePlacementBool (IteratorVecIntoIter Item) sizes))
+      (tables.closure_2.Insts.CoreOpsFunctionFnMutTuplePairUsizePlacementInputSectionId (IteratorVecIntoIter Item) sizes)).Yields m [id] := by
   obtain ⟨m,ids,run,yields,named⟩ := tables_exact (IteratorVecIntoIter Item) sizes 7#usize rows rows.val (.ofVec rows) 3#u32 () size
     (fun r m on => by
       simp only [rows,alloc.vec.Vec.from_val,List.mem_cons,List.not_mem_nil,or_false] at m

@@ -4,7 +4,7 @@ use anyhow::Result;
 use bald_args_diagnostics::Diagnostics;
 use bald_dynamic::SharedObject;
 use bald_input_types::FileRef;
-use bald_layout_placement::Placement;
+use bald_layout_placement::Placements;
 use bald_layout_types::LinkWarning;
 use bald_resolve_types::{Definition, Resolution};
 use bald_undefined_references::lines::LineCache;
@@ -21,7 +21,7 @@ pub fn report(
     resolution: &Resolution<'_>,
     entry: &[u8],
     gc: bool,
-    live: Option<&[&mut [Placement]]>,
+    live: Option<&[Placements]>,
     diagnostics: &Diagnostics,
 ) -> Result<()> {
     for object in files.iter().filter(|o| o.name_flags.gnu_warnings()) {
@@ -102,7 +102,7 @@ impl<'a> References<'a> {
         par: &bald_par::Par,
         files: &[FileRef<'_>],
         symbols: impl Iterator<Item = &'a [u8]>,
-        live: Option<&[&mut [Placement]]>,
+        live: Option<&[Placements]>,
     ) -> Self {
         let mut ids = FxHashMap::default();
         for symbol in symbols {
@@ -129,7 +129,7 @@ impl<'a> References<'a> {
                 if wanted.is_empty() {
                     return Vec::new();
                 }
-                references_from((file, object), &wanted, live.map(|placements| &*placements[file]))
+                references_from((file, object), &wanted, live.map(|placements| &placements[file]))
             })
             .collect();
         let mut found = vec![(false, None); ids.len()];
@@ -153,7 +153,7 @@ impl<'a> References<'a> {
 fn references_from(
     (file, object): (usize, &FileRef<'_>),
     wanted: &FxHashMap<usize, (usize, bool)>,
-    placements: Option<&[Placement]>,
+    placements: Option<&Placements>,
 ) -> Vec<(usize, bool, Option<Site>)> {
     let mut found: FxHashMap<usize, (bool, Option<Site>)> = FxHashMap::default();
     if placements.is_none() {
@@ -162,7 +162,7 @@ fn references_from(
         }
     }
     for shndx in 0..object.sections.len() {
-        let kept = placements.is_none_or(|placements| placements[shndx].out_sec.output_section().is_some());
+        let kept = placements.is_none_or(|placements| placements.target(shndx).output_section().is_some());
         if object.sections[shndx].sh_flags & bald_elf_types::SHF_ALLOC == 0 || !kept {
             continue;
         }
@@ -208,7 +208,7 @@ pub fn report_dso(
     par: &bald_par::Par,
     (files, dsos): (&[FileRef<'_>], &[SharedObject<'_>]),
     resolution: &Resolution<'_>,
-    live: Option<&[&mut [Placement]]>,
+    live: Option<&[Placements]>,
     diagnostics: &Diagnostics,
 ) {
     let mut warnings = Vec::new();

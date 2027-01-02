@@ -16,7 +16,7 @@ use bald_elf_types::{
 use bald_input_types::{FileId, FileRef, InputSectionId, InputSymbolId, SectionFold, SymbolId, SymbolValue};
 use bald_layout_builtin_step::relro::in_relro_for;
 use bald_layout_merge_types::OutputSection;
-use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement, RebaseKind, SectionDels};
+use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placements, RebaseKind, SectionDels};
 use bald_layout_relax_drift::{Drift, reaches, realign::Realigned, tp_reachable};
 use bald_layout_types::Layout;
 use bald_reloc_records::Relocations;
@@ -248,7 +248,7 @@ pub struct RelaxLayout<'a, 'link> {
     files: &'a [FileRef<'link>],
     resolution: &'a Resolution<'link>,
     outsecs: &'a [OutputSection],
-    placements: &'a [&'link mut [Placement]],
+    placements: &'a [Placements],
     values: &'a [&'link [SymbolValue]],
     symbol_flags: &'a [&'link [u8]],
     /// Off: plan only the mandatory `R_RISCV_ALIGN` deletions.

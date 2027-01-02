@@ -3,7 +3,7 @@ use super::{OrderOptions, input_ranks, store_relro_zeros};
 use bald_elf_types::Arch;
 use bald_layout_builtin_step::relro::RankRules;
 use bald_layout_merge_types::{FragMap, OutputSection, OutputSectionId};
-use bald_layout_placement::Placement;
+use bald_layout_placement::Placements;
 
 pub fn rules(opts: &OrderOptions<'_>) -> RankRules {
     RankRules {
@@ -30,7 +30,7 @@ pub fn applies(opts: &OrderOptions<'_>) -> bool {
 
 pub fn order(
     outsecs: &mut [OutputSection],
-    placements: &[&mut [Placement]],
+    placements: &[Placements],
     merge: &[FragMap<'_>],
     opts: &OrderOptions<'_>,
 ) -> Vec<OutputSectionId> {

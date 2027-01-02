@@ -225,13 +225,13 @@ theorem live_ : is_live object_ placements 0#u32 = ok true := by
     rw [zero] at this
     cases this; exact run
   have cast : UScalar.cast .U32 (1#u16 : Std.U16) = 1#u32 := UScalar.eq_of_val_eq (by decide)
-  have place : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice bald_layout_placement.Placement) placements (UScalar.cast .Usize (1#u32 : Std.U32)) = ok (some ⟨1#u32,0#u64⟩) := by
-    simp only [core.slice.Slice.get,core.slice.index.Usize.get]
+  have place : bald_layout_placement.Placements.get placements (UScalar.cast .Usize (1#u32 : Std.U32)) = ok (some ⟨1#u32,0#u64⟩) := by
+    simp only [bald_layout_placement.Placements.get]
     simp [placements,one]
   have under : ((1#u16 : Std.U16) != bald_elf_types.SHN_UNDEF) = true ∧ ((1#u16 : Std.U16) < bald_elf_types.SHN_LORESERVE) = True := by
     unfold bald_elf_types.SHN_UNDEF bald_elf_types.SHN_LORESERVE; decide
   run [sym,bind_ok,under,cast,lift,bald_input_types.SectionId.from_u32,bald_input_types.SectionId.index,place,ite_true]
-  simp [core.option.Option.is_some_and,is_live.closure.Insts.CoreOpsFunctionFnOnceTupleShared3PlacementBool.call_once,core.cmp.PartialEq.ne.trait_default,core.cmp.PartialEq.ne.default,
+  simp [core.option.Option.is_some_and,is_live.closure.Insts.CoreOpsFunctionFnOnceTuplePlacementBool.call_once,core.cmp.PartialEq.ne.trait_default,core.cmp.PartialEq.ne.default,
     bald_layout_placement.PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget.eq,bald_layout_placement.DROPPED,bald_layout_placement.PlacementTarget.DROPPED]
 
 def kept : alloc.vec.Vec Fde := .from [fde] (by scalar_tac)

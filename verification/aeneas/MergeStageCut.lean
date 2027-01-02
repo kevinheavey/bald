@@ -158,7 +158,7 @@ theorem finish_delivers {υ : Type} [Foreign υ] [Calls υ]
     Ends (finish_merge_dedup shards par pd context out placements) fun r => ∀ merge many plan, r.1 = .Ok (merge,many,plan) →
       ∀ s : Sections, Collected s context.merge_inputs.val placements.val → s.merges = merge.maps.val.map deliveredMap →
         MergeDelivery s context.merge_inputs.val placements.val merge.maps.val ∧
-        ∃ osec regions bases first size, Whole pd out.secs.val r.2.2.2.secs.val merge.maps.val osec (shards := shards) regions bases first size := by
+        ∃ osec regions bases first size, Whole pd out.secs.val r.2.2.1.secs.val merge.maps.val osec (shards := shards) regions bases first size := by
   refine (finish_ends par pd context out placements plain default_ still handed ready).imp ?_
   intro r post merge many plan success s collected copied
   obtain ⟨_,count,whole⟩ := post merge many plan success

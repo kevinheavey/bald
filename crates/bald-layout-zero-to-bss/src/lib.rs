@@ -66,9 +66,7 @@ pub fn split_nobits(core: &mut BinCore<'_>, files: &[FileRef<'_>], deletions: &D
         let sec = &mut secs[target];
         sec.align = sec.align.max(align);
         sec.size = align_up(sec.size, align);
-        let placement = &mut core.placements[file][shndx];
-        placement.out_sec = target.into();
-        placement.offset = sec.size;
+        core.placements[file].set(shndx, bald_layout_placement::Placement { out_sec: target.into(), offset: sec.size });
         sec.size += size;
     }
 }

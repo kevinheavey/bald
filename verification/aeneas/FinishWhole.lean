@@ -99,7 +99,7 @@ theorem finish_ends {T : OutSecs → Prop} {shards offsets : Std.Usize} (par : b
     (handed : Handed T shards pd out most) (ready : Ready shards par pd context placements) :
     Ends (finish_merge_dedup shards par pd context out placements) fun r => ∀ merge many plan, r.1 = .Ok (merge,many,plan) →
       merge.inputs = context.merge_inputs ∧ merge.maps.val.length = context.merge_inputs.val.length ∧
-      ∃ osec regions bases first size, Whole pd out.secs.val r.2.2.2.secs.val merge.maps.val osec (shards := shards) regions bases first size := by
+      ∃ osec regions bases first size, Whole pd out.secs.val r.2.2.1.secs.val merge.maps.val osec (shards := shards) regions bases first size := by
   have each := ready.routes.each
   unfold finish_merge_dedup
   obtain ⟨z,run,wraps,sum⟩ := Straight.plusSize shards 1#usize (by have : (1#usize : Std.Usize).val = 1 := rfl; have := ready.parts; have := offsets.hBounds; scalar_tac)

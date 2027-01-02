@@ -1,5 +1,6 @@
 //! Section-order files applied within script input runs, preserving commands.
 use bald_input_types::{FileRef, InputSectionId};
+use bald_layout_placement::Placements;
 use bald_layout_script_types::{ScriptItem, ScriptSecPlan};
 use bald_script_claim::Claim;
 use bald_symbol_pattern::Pattern;
@@ -115,7 +116,7 @@ pub fn fragment(
     script: &bald_script_sections::Sections,
     deletions: &bald_layout_placement::Deletions,
     outputs: &mut bald_layout_script_types::OutSecs,
-    placements: &mut [&mut [bald_layout_placement::Placement]],
+    placements: &mut [Placements],
     incremental: bool,
     base: Option<&bald_script_sections::Sections>,
 ) -> anyhow::Result<()> {

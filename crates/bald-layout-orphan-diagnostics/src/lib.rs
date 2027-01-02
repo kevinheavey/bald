@@ -4,6 +4,7 @@ use bald_args_elf::OrphanHandling;
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, SHT_REL, SHT_RELA, SHT_RISCV_ATTRIBUTES};
 use bald_error::implementation::message;
 use bald_layout_merge_types::OutputSection;
+use bald_layout_placement::Placements;
 use bald_script_claim::Claim;
 use bald_script_sections::Sections;
 
@@ -147,7 +148,7 @@ pub fn report_unmatched_inputs(
     diagnostics: &bald_args_diagnostics::Diagnostics,
     sc: &Sections,
     files: &[bald_input_types::FileRef<'_>],
-    placements: &[&mut [bald_layout_placement::Placement]],
+    placements: &[Placements],
     handling: OrphanHandling,
 ) -> usize {
     if !matches!(handling, OrphanHandling::Warn | OrphanHandling::Error) {
@@ -228,7 +229,7 @@ pub fn report_relocatable(
     diagnostics: &bald_args_diagnostics::Diagnostics,
     sc: &Sections,
     outsecs: &[OutputSection],
-    placements: &[&mut [bald_layout_placement::Placement]],
+    placements: &[Placements],
     (arch, lld, handling, stack_note): (Arch, bool, OrphanHandling, bool),
 ) -> anyhow::Result<()> {
     if matches!(handling, OrphanHandling::Place | OrphanHandling::Discard) {
@@ -280,7 +281,7 @@ pub fn default_discard(
 pub fn report_default(
     diagnostics: &bald_args_diagnostics::Diagnostics,
     files: &[bald_input_types::FileRef<'_>],
-    placements: &[&mut [bald_layout_placement::Placement]],
+    placements: &[Placements],
     (handling, relocatable): (OrphanHandling, bool),
     property_note: Option<(usize, Option<usize>)>,
 ) -> anyhow::Result<()> {
@@ -301,7 +302,7 @@ pub fn report_default(
         for (index, section) in file.sections.iter().enumerate().skip(1) {
             let name = file.section_name(section);
             if property_note == Some((fi, Some(index)))
-                || placed[index].out_sec != bald_layout_placement::DROPPED
+                || placed.target(index) != bald_layout_placement::DROPPED
                     && !default_named(name, relocatable, file.e_machine)
             {
                 report(file, name);

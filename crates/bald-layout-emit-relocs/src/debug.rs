@@ -3,14 +3,14 @@ use bald_elf_abi::Rela;
 use bald_elf_types::{R_X86_64_32, R_X86_64_64, STT_SECTION};
 use bald_input_types::ObjectFile;
 use bald_layout_merge_types::{FragMap, PreparedFragments};
-use bald_layout_placement::{DROPPED, MERGE_SEC, Placement};
+use bald_layout_placement::{DROPPED, MERGE_SEC, Placements};
 
 /// Absolute references to local section symbols dominate large x86-64
 /// debug tables. Only use this for non-allocated sections with no offset
 /// remapping, including remapping in referenced sections.
 pub struct SectionReferences<'a, 'link> {
     pub obj: &'a ObjectFile<'link>,
-    pub placements: &'a [Placement],
+    pub placements: &'a Placements,
     pub section_sym: &'a [u32],
     pub merge: &'a [FragMap<'link>],
     pub base: u64,

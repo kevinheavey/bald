@@ -8,7 +8,7 @@ use bald_input_origin::archive_member_is_excluded;
 use bald_input_types::{DsoId, FileRef};
 use bald_layout_dyn_common::export_versions::DefaultVersions;
 use bald_layout_dyn_scan::ScanPrepareOptions;
-use bald_layout_placement::{DROPPED, Placement};
+use bald_layout_placement::{DROPPED, Placements};
 use bald_resolve_types::{Definition, Resolution};
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -31,7 +31,7 @@ pub fn check_excluded_references(
     dsos: &[bald_dynamic::SharedObject],
     resolution: &Resolution,
     opts: &ScanPrepareOptions<'_>,
-    (used_dsos, placements): (&FxHashSet<DsoId>, &[&mut [Placement]]),
+    (used_dsos, placements): (&FxHashSet<DsoId>, &[Placements]),
 ) -> Result<()> {
     let exclude_libs = opts.binding.exclude_libs;
     let check_excluded = !opts.allow_shlib_undefined && !exclude_libs.is_empty();
@@ -156,7 +156,7 @@ pub fn check_excluded_references(
 #[cold]
 fn live_reference(
     files: &[FileRef],
-    placements: &[&mut [Placement]],
+    placements: &[Placements],
     resolution: &Resolution<'_>,
     target: bald_input_types::GlobalId,
 ) -> Result<bool> {
@@ -193,7 +193,7 @@ fn version_local(
 }
 
 /// Whether `def` is in a section the link dropped (--gc-sections).
-fn collected(files: &[FileRef], placements: &[&mut [Placement]], def: Definition) -> bool {
+fn collected(files: &[FileRef], placements: &[Placements], def: Definition) -> bool {
     let Definition::Section(reference) = def else {
         return false;
     };

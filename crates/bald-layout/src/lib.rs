@@ -714,7 +714,7 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
                 (bin_finish.gc_sections, &dynamic_options),
             )?;
             let flags: Vec<u64> = bin.outsecs.secs.iter().map(|s| s.flags).collect();
-            let views: Vec<_> = bin.placements.iter().map(|p| bald_layout_placement::ScanTargets::new(p)).collect();
+            let views: Vec<_> = bin.placements.iter().map(bald_layout_placement::ScanTargets::new).collect();
             let scanned = bald_layout_dyn_scan::scan_pre(
                 par,
                 files,
@@ -764,7 +764,7 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
             },
             |par| bald_layout_dyn_scan::scan_prepare(par, files, dsos, resolution, scan_options.prepare),
         );
-        let core = core?;
+        let mut core = core?;
         let mut scan_prepare = scan_prepare?;
         bald_layout_build_options::exports::check(
             par,
@@ -786,15 +786,17 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
                     .map(|(header, place)| (header.sh_flags, place.out_sec.output_section().is_some()))
             }),
         );
-        // SAFETY: the link arena owns the rows across both jobs, even on error.
+        let mut placements = std::mem::take(&mut core.placements);
+        // SAFETY: placements remains alive outside both jobs, even on error.
+        // Neither job replaces a table or resizes its boxed slice.
         // scan_order runs the scan first when scripts or SFrame can change targets.
         // Concurrent layout changes only offsets, which ScanTargets never reads.
-        let views = unsafe { bald_layout_placement::ScanTargets::during_layout(&core.placements) };
+        let views = unsafe { bald_layout_placement::ScanTargets::during_layout(&placements) };
         let (bin_res, scan_res) = bald_join::ordered(
             par,
             serial,
             scan_order,
-            |par| bald_layout_bin::bin_finish(par, bin_inputs, core),
+            |par| bald_layout_bin::bin_finish(par, bin_inputs, core, &mut placements),
             |par| {
                 bald_layout_dyn_scan::scan_pre(
                     par,
@@ -808,7 +810,8 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
                 )
             },
         );
-        let bin = bin_res?;
+        let mut bin = bin_res?;
+        bin.placements = placements;
         // The far-target check (`bald_got_reach`) walks relocations only for an
         // image spanning most of rel32's reach or holding a large symbol value:
         // one parse found, or a label deep in a giant (debug) section.

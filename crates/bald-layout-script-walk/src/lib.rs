@@ -1,8 +1,9 @@
 mod walker;
+use bald_layout_placement::Placements;
 use bald_layout_script_state::{PassInputs, PassResult};
 pub fn one_pass(
     outsecs: &mut [bald_layout_merge_types::OutputSection],
-    placements: &mut [&mut [bald_layout_placement::Placement]],
+    placements: &mut [Placements],
     inputs: &PassInputs<'_>,
     arch: bald_elf_types::Arch,
 ) -> anyhow::Result<(PassResult, bald_script_early::defaults::Queries)> {

@@ -128,12 +128,12 @@ theorem same_ (f : File) : TraceKeep.Same .x86 2 object_ placements 2#u32 object
     cases ok_inj h
     obtain ⟨o1,h,live⟩ := bound live
     have isO : o1 = some ⟨1#u32,0#u64⟩ := by
-      simp only [core.slice.Slice.get,core.slice.index.Usize.get] at h
+      simp only [bald_layout_placement.Placements.get] at h
       simp [placements] at h
       rw [← h]
     subst isO
     have isB : b = true := by
-      simp [core.option.Option.is_some_and,is_live.closure.Insts.CoreOpsFunctionFnOnceTupleShared3PlacementBool.call_once] at live
+      simp [core.option.Option.is_some_and,is_live.closure.Insts.CoreOpsFunctionFnOnceTuplePlacementBool.call_once] at live
       simp [core.cmp.PartialEq.ne.trait_default,core.cmp.PartialEq.ne.default,bald_layout_placement.PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget,bald_layout_placement.PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget.eq,bald_layout_placement.DROPPED,bald_layout_placement.PlacementTarget.DROPPED] at live
       exact live
     rw [isB]

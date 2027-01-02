@@ -10,8 +10,7 @@ use bald_input_types::{
 };
 use bald_iplt_table::IpltTable;
 use bald_layout_merge_types::{FragMap, OutputSection, OutputSectionId};
-use bald_layout_placement::Deletions;
-use bald_layout_placement::Placement;
+use bald_layout_placement::{Deletions, Placements};
 use bald_layout_types::GlobalSet;
 use bald_layout_types::Layout;
 use bald_layout_types::PltSlotId;
@@ -293,7 +292,7 @@ pub struct RelocationLayout<'a, 'link> {
     pub arch: Arch,
     segments: &'a [bald_layout_placement::Segment],
     pub outsecs: &'a [OutputSection],
-    pub placements: &'a [&'link mut [Placement]],
+    pub placements: &'a [Placements],
     /// Discarded debug COMDAT members and their kept twins.
     pub debug_twins: &'a DebugTwins<'link>,
     pub arm_states: &'a bald_arm_symbol_state::MappedStates,

@@ -79,8 +79,9 @@ theorem shift_file (id : OutputSectionId) (start : Std.U64) (file : Slice Placem
   | some new =>
     obtain ⟨rfl,lt,next_,same⟩ := go _ rfl
     have count : now.val.length = file.val.length := done_.1
-    refine (read_slice (by omega)).step fun p p_ => ?_
-    have p_ := at_slice p p_
+    simp only [bald_layout_placement.Placements.target,Bind.bind,Aeneas.Std.bind_assoc,bind_ok]
+    refine (read_slice (by omega)).step fun p read_ => ?_
+    have p_ := at_slice p read_
     obtain ⟨o,run1,run2⟩ := section_of p.out_sec id
     simp only [run1,run2,bind_ok]
     have step : range1.start.val = k+1 := by omega
@@ -90,13 +91,14 @@ theorem shift_file (id : OutputSectionId) (start : Std.U64) (file : Slice Placem
       have was : file.val[k]? = some p := by rw [← later k (Nat.le_refl _),← at_]; exact p_
       have room := room p (List.mem_of_getElem? was) mine
       obtain ⟨z,run,wraps,sum⟩ := Straight.plus64 p.offset start (by scalar_tac)
-      simp only [run,wraps,lift,bind_ok]
+      simp only [bald_layout_placement.Placements.at,read_,run,wraps,lift,bind_ok,bald_layout_placement.Placements.set_offset,Bind.bind,Aeneas.Std.bind_assoc]
       refine (index_mut_returns (by omega)).step fun w w_ => ?_
       obtain ⟨got_,put⟩ := slice_mut w w_
       obtain ⟨p1,back⟩ := w
       dsimp only at got_ put
       rw [p_] at got_
       cases got_
+      simp only [uncurry,bind_ok,bind_tc_ok]
       refine Ends.ret ⟨⟨k+1,by omega,step,by dsimp only; rw [same]; exact stop,⟨?_,fun i q hq => ?_⟩,fun i le => ?_⟩,by dsimp only; omega⟩
       · dsimp only; rw [put,List.length_set]; exact count
       · dsimp only
@@ -157,6 +159,7 @@ theorem shift_files (id : OutputSectionId) (start : Std.U64) (files : Slice (Sli
     obtain ⟨here,rfl,put_⟩ := go _ rfl
     rw [is] at here
     have lt := (List.getElem?_eq_some_iff.mp here).1
+    simp only [bald_layout_placement.Placements.len,bind_ok]
     refine Ends.step (shift_file id start _ (room _ (List.mem_of_getElem? here))) fun file1 moved => ?_
     refine Ends.ret ⟨⟨is,lt,fun rest_ len => ?_⟩,by dsimp only; omega⟩
     dsimp only

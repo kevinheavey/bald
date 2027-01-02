@@ -46,7 +46,7 @@ use bald_elf_loongarch::{
 use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR};
 use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, InputSymbolId, SymbolId, SymbolValue};
 use bald_layout_merge_types::OutputSection;
-use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement, RebaseKind, SectionDels};
+use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placements, RebaseKind, SectionDels};
 use bald_layout_relax_drift::{Drift, reaches};
 use bald_layout_types::{GlobalSet, Layout};
 use bald_reloc_scan_loongarch64::{
@@ -70,7 +70,7 @@ pub struct RelaxInputs<'a, 'link> {
     /// Whether the optional relaxations run; `R_LARCH_ALIGN` always does.
     relax: bool,
     outsecs: &'a [OutputSection],
-    placements: &'a [&'link mut [Placement]],
+    placements: &'a [Placements],
     values: &'a [&'link [SymbolValue]],
     symbol_flags: &'a [&'link [u8]],
     /// Set when the unrelaxed layout left eligible locals unvalued

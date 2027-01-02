@@ -4,7 +4,7 @@ use bald_elf_abi::Rela;
 use bald_error::implementation::message;
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_bin_types::Bin;
-use bald_layout_placement::{DROPPED, Deletions, MERGE_SEC, Placement};
+use bald_layout_placement::{DROPPED, Deletions, MERGE_SEC, Placements};
 use bald_output_rel_metadata::symbol_bounds::add_u64;
 use bald_par::Par;
 use rayon::prelude::{IndexedParallelIterator, ParallelIterator};
@@ -19,7 +19,7 @@ pub fn validate(par: &Par, files: &[FileRef<'_>], bin: &Bin<'_>, deletions: &Del
             placements.len()
         )));
     }
-    let check = |(file_index, (object, object_placements)): (usize, (&FileRef<'_>, &&mut [Placement]))| {
+    let check = |(file_index, (object, object_placements)): (usize, (&FileRef<'_>, &Placements))| {
         if object_placements.len() != object.sections.len() {
             return Err(message(format!(
                 "{}: relocatable plan has {} sections but {} placements",
@@ -213,7 +213,7 @@ pub fn rewrite(
 ) -> Result<Relocations> {
     let mut tables = vec![Vec::new(); bin.outsecs.secs.len()];
     for padding in alignment_padding {
-        let placement = bin.placements[padding.input.file().index()][padding.input.section().index()];
+        let placement = bin.placements[padding.input.file().index()].at(padding.input.section().index());
         tables[placement.out_sec.output_index()].push(Rela {
             r_offset: placement
                 .offset

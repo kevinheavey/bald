@@ -8,7 +8,7 @@ use bald_got_types::GotTable;
 use bald_got_types::words::{Module, Variable, Word};
 use bald_input_types::{FileId, FileRef, InputSymbolId, SymbolValue};
 use bald_layout_merge_types::{FragMap, OutputSection, OutputSectionId};
-use bald_layout_placement::Placement;
+use bald_layout_placement::Placements;
 
 use bald_layout_types::GlobalSet;
 use bald_output_apply_types::RelocationLayout;
@@ -23,7 +23,7 @@ struct Slots<'a, 'file, 'link> {
     symbols: &'a [&'link [SymbolValue]],
     resolution: &'a Resolution<'file>,
     flags: &'a [u8],
-    placements: &'a [&'link mut [Placement]],
+    placements: &'a [Placements],
     merged: (&'a [FragMap<'link>], &'a [OutputSection]),
     /// Targets with a memory tag, in a file that can move.
     tags: Option<&'a Tags>,

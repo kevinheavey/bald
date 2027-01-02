@@ -304,9 +304,9 @@ cases = "RelocViewsCases"
 modules = { Straight = [], RelocWord = [], RelocFields = [], RelocViews = ["decode_exact", "encode_exact", "get_exact", "at_with_scratch_exact", "get_range_exact", "iter_exact", "next_exact", "next_back_exact"] }
 
 [layout-placement]
-roots = ["crate::SectionDels::try_with_sorted", "crate::SectionDels::remap_boundary", "crate::SectionDels::erased", "crate::SectionDels::first_edit", "crate::SectionRemapper::relocation", "crate::SectionDels::remapper"]
+roots = ["crate::SectionDels::try_with_sorted", "crate::SectionDels::remap_boundary", "crate::SectionDels::erased", "crate::SectionDels::first_edit", "crate::SectionRemapper::relocation", "crate::SectionDels::remapper", "crate::Placements::at", "crate::Placements::get", "crate::Placements::len", "crate::Placements::target", "crate::Placements::set", "crate::Placements::set_offset"]
 cases = "DelStreamCases"
-modules = { Straight = [], DelMath = [], DelTable = ["try_with_sorted_exact", "remap_boundary_exact", "remap_boundary_mono"], DelStream = ["remapper_exact", "remap_exact", "remap_deleted_exact", "relocation_exact", "erased_exact", "first_edit_exact"], DelStreamExample = ["erased_", "first_", "moved", "ordered"] }
+modules = { Straight = [], CompactRows = ["pack", "read", "get", "set_offset", "set"], CompactRowsExample = ["shrink"], DelMath = [], DelTable = ["try_with_sorted_exact", "remap_boundary_exact", "remap_boundary_mono"], DelStream = ["remapper_exact", "remap_exact", "remap_deleted_exact", "relocation_exact", "erased_exact", "first_edit_exact"], DelStreamExample = ["erased_", "first_", "moved", "ordered"] }
 
 [input-patch-spans]
 roots = ["crate::union::RegularWindows::with_width", "crate::union::RegularWindows::view", "crate::union::WindowView::get", "crate::union::WindowView::len", "crate::gap_copies"]

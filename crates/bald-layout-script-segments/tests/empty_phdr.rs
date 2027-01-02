@@ -1,6 +1,6 @@
 use bald_elf_types::{Arch, PT_LOAD, SHT_NOBITS, SHT_PROGBITS};
 use bald_layout_merge_types::{OutputSection, OutputSectionId, SectionOrigin};
-use bald_layout_placement::{LldSegments, Paging, SegmentRules};
+use bald_layout_placement_rules::{LldSegments, Paging, SegmentRules};
 use bald_layout_script_phdr::{DeclaredPhdrInputs, declared_phdrs};
 use bald_layout_script_segments::{SegmentPolicy, layout};
 use bald_layout_script_state::ScriptSymbols;

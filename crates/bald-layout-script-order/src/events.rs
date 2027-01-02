@@ -1,3 +1,4 @@
+use bald_layout_placement::Placements;
 use std::ops::Range;
 
 use bald_elf_types::SHF_ALLOC;
@@ -14,7 +15,7 @@ pub fn events(
     order: &[OutputSectionId],
     outsecs: &[OutputSection],
     anchors: &[i64],
-    placements: &[&mut [bald_layout_placement::Placement]],
+    placements: &[Placements],
 ) -> Vec<Event> {
     let commands = &sections.commands();
     let empty = if commands.iter().any(|command| matches!(command, Command::Output(output) if output.overwrite_orphan))

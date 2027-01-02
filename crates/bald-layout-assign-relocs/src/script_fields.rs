@@ -26,7 +26,7 @@ pub fn validate(
     };
     for (fi, object) in files.iter().enumerate() {
         for (si, header) in object.sections.iter().enumerate() {
-            if header.sh_flags & SHF_ALLOC == 0 || layout.sections.placements[fi][si].out_sec.output_section().is_none()
+            if header.sh_flags & SHF_ALLOC == 0 || layout.sections.placements[fi].target(si).output_section().is_none()
             {
                 continue;
             }

@@ -49,7 +49,7 @@ fn duplicate_bodies_observe_the_sizing_cursor_and_keep_the_actual_owner() {
                 headers_size: 0,
                 assign_addresses: false,
                 base: 0x400000,
-                segments: bald_layout_placement::SegmentRules::gnu(true),
+                segments: bald_layout_placement_rules::SegmentRules::gnu(true),
                 headerless: false,
                 ..WalkOptions::default()
             },

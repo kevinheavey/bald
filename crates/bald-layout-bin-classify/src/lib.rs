@@ -11,14 +11,14 @@ use bald_layout_bin_active_set::{ActiveSet, PLACE_OVERFLOW, PreSec};
 use bald_layout_bin_chunks::lookup::{ChunkLookup, Input, Refused};
 use bald_layout_bin_chunks::names::{NameKey, NameLookup};
 use bald_layout_bin_chunks::{ChunkId, FileMergeId};
-use bald_layout_bin_chunks::{Chunks, PackedClass, SecClass};
+use bald_layout_bin_chunks::{Chunks, Classes, PackedClass, SecClass};
 use bald_layout_bin_names::{
     DebugOutput, OrphanNaming, SectionDisposition, classified_name, decompressed_debug_name, incremental_pad_eligible,
     incremental_slot, is_gnu_property_section, is_riscv_attributes_section, scripted_orphan_name,
     section_disposition_in, unclaimed_name,
 };
 use bald_layout_bin_script::ContribRank;
-use bald_layout_placement::{Deletions, Placement};
+use bald_layout_placement::Deletions;
 use bald_layout_types::LinkWarning;
 use bald_merge_eligibility::is_mergeable;
 use bald_parallel_write::{prefetch_ahead, prefetch_read};
@@ -544,12 +544,12 @@ fn allocate_bin<'link>(
     storage: &'link LinkStorage,
     len: usize,
     pre: Option<&PreFile<'link>>,
-) -> (&'link mut [PackedClass], &'link mut FileBin<'link>) {
+) -> (Classes, &'link mut FileBin<'link>) {
     storage.with_arena(|arena| {
-        let classes = arena.slice_zeroed::<PackedClass>(len);
+        let classes = Classes::dropped(len);
         let fb = unsafe {
             arena.boxed_borrowed(FileBin {
-                classes: &mut [],
+                classes: Classes::default(),
                 active_secs: pre.map(|p| p.active),
                 chunks: Chunks::new(),
                 stack_exec: pre.is_some_and(|p| p.stack_exec),
@@ -583,7 +583,7 @@ pub fn pack_file<'link>(
             }
         }
     }
-    let (classes, fb) = allocate_bin(storage, obj.sections.len(), Some(&pre));
+    let (mut classes, fb) = allocate_bin(storage, obj.sections.len(), Some(&pre));
     // Few sections per file merge or are special: lists of exactly those,
     // not section-count buffers, which spread a file's pages out.
     let (mut merge, mut special) = (Vec::new(), Vec::new());
@@ -605,19 +605,19 @@ pub fn pack_file<'link>(
         }
         match p {
             PreSec::Merge => {
-                classes[shndx] = PackedClass::new(SecClass::Merge(FileMergeId::from_usize_unchecked(merge.len())));
+                classes.set(shndx, PackedClass::new(SecClass::Merge(FileMergeId::from_usize_unchecked(merge.len()))));
                 merge.push(SectionId::from_usize_unchecked(shndx));
             }
             PreSec::Property => {
-                classes[shndx] = PackedClass::new(SecClass::Property);
+                classes.set(shndx, PackedClass::new(SecClass::Property));
                 special.push(SectionId::from_usize_unchecked(shndx));
             }
             PreSec::RiscvAttrs => {
-                classes[shndx] = PackedClass::new(SecClass::RiscvAttrs);
+                classes.set(shndx, PackedClass::new(SecClass::RiscvAttrs));
                 special.push(SectionId::from_usize_unchecked(shndx));
             }
             PreSec::EhFrame => {
-                classes[shndx] = PackedClass::new(SecClass::EhFrame);
+                classes.set(shndx, PackedClass::new(SecClass::EhFrame));
                 let id = SectionId::from_usize_unchecked(shndx);
                 if fb.first_eh_frame.is_none() {
                     fb.first_eh_frame = Some(id);
@@ -656,15 +656,18 @@ pub fn pack_file<'link>(
                 } else {
                     names[ni as usize]
                 };
-                classes[shndx] = pack_section(
-                    &mut fb.chunks,
-                    &mut chunk_lookup,
-                    obj,
-                    InputSectionId::new(file, SectionId::from_usize_unchecked(shndx)),
-                    (name, rank),
-                    deletions,
-                    incremental,
-                )?;
+                classes.set(
+                    shndx,
+                    pack_section(
+                        &mut fb.chunks,
+                        &mut chunk_lookup,
+                        obj,
+                        InputSectionId::new(file, SectionId::from_usize_unchecked(shndx)),
+                        (name, rank),
+                        deletions,
+                        incremental,
+                    )?,
+                );
             }
         }
     }
@@ -674,13 +677,8 @@ pub fn pack_file<'link>(
     Ok(fb)
 }
 
-// Binning rewrites a file's class table into its placements in place.
-const _: () = core::assert!(
-    size_of::<Placement>() == size_of::<PackedClass>() && align_of::<Placement>() == align_of::<PackedClass>()
-);
-
 pub struct FileBin<'link> {
-    pub classes: &'link mut [PackedClass],
+    pub classes: Classes,
     /// Compact classification stream from `PreClass`. When present, the
     /// placement scatter can leave the pre-filled Dropped entries alone and
     /// visit only sections which classification said could be placed.
@@ -730,7 +728,7 @@ fn classify_file_impl<'link, const COMMON: bool>(
     naming: OrphanNaming,
 ) -> Result<&'link mut FileBin<'link>> {
     let Packing { storage, script, fragment, deletions, incremental } = *packing;
-    let (classes, fb) = allocate_bin(storage, obj.sections.len(), None);
+    let (mut classes, fb) = allocate_bin(storage, obj.sections.len(), None);
     let mut claims = bald_layout_input_placement::claims(script, obj);
     let mut script_names = rustc_hash::FxHashMap::default();
     // Few sections per file merge or are special: lists of exactly those,
@@ -756,19 +754,19 @@ fn classify_file_impl<'link, const COMMON: bool>(
         let (name, rank) = match decision {
             Decision::Skip => continue,
             Decision::Merge => {
-                classes[shndx] = PackedClass::new(SecClass::Merge(FileMergeId::from_usize_unchecked(merge.len())));
+                classes.set(shndx, PackedClass::new(SecClass::Merge(FileMergeId::from_usize_unchecked(merge.len()))));
                 merge.push(SectionId::from_usize_unchecked(shndx));
                 continue;
             }
             Decision::Property | Decision::RiscvAttrs => {
                 let class =
                     if matches!(decision, Decision::Property) { SecClass::Property } else { SecClass::RiscvAttrs };
-                classes[shndx] = PackedClass::new(class);
+                classes.set(shndx, PackedClass::new(class));
                 special.push(SectionId::from_usize_unchecked(shndx));
                 continue;
             }
             Decision::EhFrame => {
-                classes[shndx] = PackedClass::new(SecClass::EhFrame);
+                classes.set(shndx, PackedClass::new(SecClass::EhFrame));
                 let id = SectionId::from_usize_unchecked(shndx);
                 if fb.first_eh_frame.is_none() {
                     fb.first_eh_frame = Some(id);
@@ -787,15 +785,18 @@ fn classify_file_impl<'link, const COMMON: bool>(
         if shdr.sh_flags & SHF_LINK_ORDER != 0 {
             link_order_secs.push(SectionId::from_usize_unchecked(shndx));
         }
-        classes[shndx] = pack_section(
-            &mut fb.chunks,
-            &mut chunk_lookup,
-            obj,
-            InputSectionId::new(file, SectionId::from_usize_unchecked(shndx)),
-            (name, rank),
-            deletions,
-            incremental,
-        )?;
+        classes.set(
+            shndx,
+            pack_section(
+                &mut fb.chunks,
+                &mut chunk_lookup,
+                obj,
+                InputSectionId::new(file, SectionId::from_usize_unchecked(shndx)),
+                (name, rank),
+                deletions,
+                incremental,
+            )?,
+        );
     }
     fb.classes = classes;
     (fb.merge_secs, fb.special_secs) =

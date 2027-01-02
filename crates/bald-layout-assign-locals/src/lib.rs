@@ -9,7 +9,7 @@ use bald_layout_assign_state::PreparedLayout;
 use bald_layout_assign_symbols::{prep::GlobalPrep, section_sym_value};
 use bald_layout_local_value::tables::{Deferred, record_capacity, relaxing_machine};
 use bald_layout_local_value::{eager, ordinary_address};
-use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement, symbol_section};
+use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement, Placements, symbol_section};
 use bald_par::{Par, ParIteratorExt};
 use bald_parallel_write::{prefetch_ahead, prefetch_read};
 use bald_resolve_types::Resolution;
@@ -68,7 +68,7 @@ impl<'a, 'link> FileSymbolContext<'a, 'link, '_> {
     /// GNU ld drops a local whose output section it removed as empty
     /// (crtbegin's `__TMC_LIST__` in `.tm_clone_table`); a global moves to a
     /// neighbour (`_bfd_nearby_section`). lld keeps both.
-    fn in_removed_output(&self, placement: &Placement) -> bool {
+    fn in_removed_output(&self, placement: Placement) -> bool {
         let Some(out) = placement.out_sec.output_section().filter(|_| !self.prep.lld) else {
             return false;
         };
@@ -104,7 +104,7 @@ fn drops_temporary(
     temporaries: Temporaries,
     lld: bool,
     object: FileRef<'_>,
-    placed: Option<(SectionId, &Placement)>,
+    placed: Option<(SectionId, Placement)>,
 ) -> bool {
     match temporaries {
         Temporaries::None => true,
@@ -162,7 +162,7 @@ fn global_merge_sections<'link>(context: &FileSymbolContext<'_, 'link, '_>, resu
             let symbol = &object.symbols[reference.sym.index()];
             let section = object.sym_real_section(reference.sym.index())?;
             (symbol.sym_type() == STT_SECTION
-                && context.layout.sections.placements[reference.file.index()][section.index()].out_sec == MERGE_SEC)
+                && context.layout.sections.placements[reference.file.index()].target(section.index()) == MERGE_SEC)
                 .then_some(GlobalId::from_usize_unchecked(index))
         })
         .collect();
@@ -294,7 +294,7 @@ fn visit_local<'a, 'link, const CURSOR: bool, const IFUNCS: bool, const WIDE: bo
         }
         let placements = &context.layout.sections.placements;
         let outsecs = &context.layout.sections.outsecs;
-        let placed: Option<(bald_input_types::SectionId, &Placement)> =
+        let placed: Option<(bald_input_types::SectionId, Placement)> =
             object.sym_real_section(index).and_then(|section_index| {
                 placements[file_index].get(section_index.index()).map(|placement| (section_index, placement))
             });
@@ -383,7 +383,7 @@ fn visit_local<'a, 'link, const CURSOR: bool, const IFUNCS: bool, const WIDE: bo
         (placed, dropped, record_value, canonical_ifunc)
     };
     // A dropped local stays only in a non-alloc section LLD's --strip-debug removed.
-    let stripped_debug = |(section, placement): (bald_input_types::SectionId, &Placement)| {
+    let stripped_debug = |(section, placement): (bald_input_types::SectionId, Placement)| {
         placement.out_sec == DROPPED
             && object.sections.get(section.index()).is_some_and(|shdr| shdr.sh_flags & bald_elf_types::SHF_ALLOC == 0)
     };
@@ -478,9 +478,9 @@ fn visit_local<'a, 'link, const CURSOR: bool, const IFUNCS: bool, const WIDE: bo
 /// before `visit_local` needs them: its section's placement and, when names
 /// are emitted, the head of its name.
 #[inline(always)]
-fn prefetch_local(object: FileRef<'_>, placements: &[Placement], names: bool, index: usize) {
+fn prefetch_local(object: FileRef<'_>, placements: &Placements, names: bool, index: usize) {
     if let Some(symbol) = object.symbols.get(index) {
-        if let Some(placement) = placements.get(usize::from(symbol.st_shndx)) {
+        if let Some(placement) = placements.slot(usize::from(symbol.st_shndx)) {
             prefetch_read(placement);
         }
         if names && let Some(name) = object.strtab.get(symbol.st_name as usize) {
@@ -624,7 +624,7 @@ fn build_object_symbols_inner<
         (values, symbol_flags, local_symbols, local_indices)
     });
     let mut local_count = 0usize;
-    let file_placements: &[Placement] = &placements[file_index][..];
+    let file_placements: &Placements = &placements[file_index];
     let ahead_on = prefetch_ahead();
     let prefetch = |index: usize| {
         if ahead_on && index < local_capacity {

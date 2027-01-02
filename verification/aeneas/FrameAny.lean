@@ -122,7 +122,6 @@ theorem parsed (linked : Linked σ) {files : Slice bald_input_types.ObjectFile} 
       out.relative = after.relative ∧ out.opaque = after.opaque ∧
       ((∃ err, res = .Err err ∧ Bad) ∨ ∃ w proof n, res = .Ok (some (records w.records,w.keys,proof)) ∧ P w after n ∧
         if HEADER then ∃ t, proof = some t ∧ Held n t else proof = none) := by
-  have full : core.slice.index.Slice.index (core.slice.index.SliceIndexRangeFullSlice bald_layout_placement.Placement) placed () = ok placed := rfl
   cases HEADER with
   | false =>
     obtain ⟨res,o,after,run,gives⟩ := walk (Tuple.Insts.Bald_eh_frame_collectWalkObserverTuple (σ := σ)) () (fun _ _ => True)
@@ -131,13 +130,13 @@ theorem parsed (linked : Linked σ) {files : Slice bald_input_types.ObjectFile} 
     · refine ⟨.Err (core.convert.FromSame.from ()),found after,after,?_,rfl,rfl,.inl ⟨_,rfl,bad⟩⟩
       unfold parse_records
       simp only [bald_input_types.InputSectionId.impl.section,bald_input_types.InputSectionId.impl.file,bald_input_types.SectionId.index,bald_input_types.FileId.index,bind_ok,reads.file]
-      simp only [reads.places,reads.bytes,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,full,Bool.false_eq_true,ite_false,linked.walk,FrameSection.format,run,
+      simp only [reads.places,reads.bytes,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,Bool.false_eq_true,ite_false,linked.walk,FrameSection.format,run,
         uncurry_apply_pair,FrameSection.answer,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,bind_tc_ok]
     · obtain ⟨rest,b,cut,empty⟩ := behind table count
       refine ⟨_,if b then found after else {found after with unsorted := true},after,?_,by cases b <;> rfl,by cases b <;> rfl,.inr ⟨w,none,n,rfl,holds,rfl⟩⟩
       unfold parse_records
       simp only [bald_input_types.InputSectionId.impl.section,bald_input_types.InputSectionId.impl.file,bald_input_types.SectionId.index,bald_input_types.FileId.index,bind_ok,reads.file]
-      simp only [reads.places,reads.bytes,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,full,Bool.false_eq_true,ite_false,linked.walk,FrameSection.format,run,
+      simp only [reads.places,reads.bytes,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,Bool.false_eq_true,ite_false,linked.walk,FrameSection.format,run,
         uncurry_apply_pair,FrameSection.answer,Option.map,FrameSection.walked,cut,empty,gnu]
       cases b <;> simp only [Bool.false_eq_true,ite_true,ite_false]
   | true =>
@@ -148,13 +147,13 @@ theorem parsed (linked : Linked σ) {files : Slice bald_input_types.ObjectFile} 
     · refine ⟨.Err (core.convert.FromSame.from ()),found after,after,?_,rfl,rfl,.inl ⟨_,rfl,bad⟩⟩
       unfold parse_records
       simp only [bald_input_types.InputSectionId.impl.section,bald_input_types.InputSectionId.impl.file,bald_input_types.SectionId.index,bald_input_types.FileId.index,bind_ok,reads.file]
-      simp only [reads.places,reads.bytes,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,full,ite_true,ctx,fresh,linked.walk,FrameSection.format,run,
+      simp only [reads.places,reads.bytes,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,ite_true,ctx,fresh,linked.walk,FrameSection.format,run,
         uncurry_apply_pair,FrameSection.answer,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,bind_tc_ok]
     · obtain ⟨rest,b,cut,empty⟩ := behind table count
       refine ⟨_,if b then found after else {found after with unsorted := true},after,?_,by cases b <;> rfl,by cases b <;> rfl,.inr ⟨w,some o,n,rfl,holds,o,rfl,held⟩⟩
       unfold parse_records
       simp only [bald_input_types.InputSectionId.impl.section,bald_input_types.InputSectionId.impl.file,bald_input_types.SectionId.index,bald_input_types.FileId.index,bind_ok,reads.file]
-      simp only [reads.places,reads.bytes,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,full,ite_true,ctx,fresh,linked.walk,FrameSection.format,run,
+      simp only [reads.places,reads.bytes,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,ite_true,ctx,fresh,linked.walk,FrameSection.format,run,
         uncurry_apply_pair,FrameSection.answer,Option.map,FrameSection.walked,cut,empty,gnu]
       cases b <;> simp only [Bool.false_eq_true,ite_true,ite_false]
 
@@ -201,13 +200,13 @@ theorem section_exact (linked : Linked σ) {files : Slice bald_input_types.Objec
     unfold parse_section
     simp only [bald_input_types.InputSectionId.impl.section,bald_input_types.SectionId.index,bind_ok]
     simp only [gnu,Bool.false_eq_true,ite_false,reads.table,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,linked.nothing,
-      parse_section.closure.Insts.CoreOpsFunctionFnPairShared4RelocationsMut16FoundResultOptionTupleVecRecVecCieKeyOptionBoxTrackerError.call,run,uncurry_apply_pair,
+      parse_section.closure.Insts.CoreOpsFunctionFnPairShared4RelocationsMut15FoundResultOptionTupleVecRecVecCieKeyOptionBoxTrackerError.call,run,uncurry_apply_pair,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,bind_tc_ok]
   · refine ⟨_,?_,.inr ⟨w.records,w.keys,out,proof,n,relative,rfl,has,rel.trans a,opq.trans b,same⟩⟩
     unfold parse_section
     simp only [bald_input_types.InputSectionId.impl.section,bald_input_types.SectionId.index,bind_ok]
     simp only [gnu,Bool.false_eq_true,ite_false,reads.table,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,linked.nothing,
-      parse_section.closure.Insts.CoreOpsFunctionFnPairShared4RelocationsMut16FoundResultOptionTupleVecRecVecCieKeyOptionBoxTrackerError.call,run,uncurry_apply_pair]
+      parse_section.closure.Insts.CoreOpsFunctionFnPairShared4RelocationsMut15FoundResultOptionTupleVecRecVecCieKeyOptionBoxTrackerError.call,run,uncurry_apply_pair]
 
 #print axioms section_exact
 end FrameAny

@@ -11,13 +11,13 @@
 //! objects and their relocations share. Code the linker writes itself (PLT,
 //! thunks, IFUNC stubs) is little-endian to begin with.
 
+use bald_layout_placement::Placements;
 use bald_par::{Par, ParIteratorExt};
 use rayon::prelude::*;
 
 use bald_elf_types::{SHF_EXECINSTR, STB_LOCAL};
 use bald_input_types::FileRef;
 use bald_layout_merge_types::OutputSection;
-use bald_layout_placement::Placement;
 
 /// What a mapping symbol says about the bytes that follow it.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -42,7 +42,7 @@ fn kind(name: &[u8]) -> Option<Kind> {
 
 /// Byte ranges of one object's code in the output file, each with the
 /// width of the units to reverse.
-fn code_ranges(obj: &FileRef, placements: &[Placement], outsecs: &[OutputSection]) -> Vec<(usize, usize, usize)> {
+fn code_ranges(obj: &FileRef, placements: &Placements, outsecs: &[OutputSection]) -> Vec<(usize, usize, usize)> {
     // (section, value, kind), in symbol-table order for a stable sort.
     let mut marks: Vec<(usize, u64, Kind)> = obj.symbols[..obj.first_global]
         .iter()
@@ -66,7 +66,7 @@ fn code_ranges(obj: &FileRef, placements: &[Placement], outsecs: &[OutputSection
         };
         let size = obj.section_geometry(section).0;
         let end = marks.get(i + 1).filter(|next| next.0 == section).map_or(size, |next| next.1).min(size);
-        let placement = placements[section];
+        let placement = placements.at(section);
         let Some(output) = placement.out_sec.output_section() else {
             continue;
         };
@@ -80,13 +80,7 @@ fn code_ranges(obj: &FileRef, placements: &[Placement], outsecs: &[OutputSection
 
 /// Turn every input section's code in `out` (the image, indexed by file
 /// offset) little-endian.
-pub fn swap_code(
-    par: &Par,
-    out: &mut [u8],
-    files: &[FileRef],
-    placements: &[&mut [Placement]],
-    outsecs: &[OutputSection],
-) {
+pub fn swap_code(par: &Par, out: &mut [u8], files: &[FileRef], placements: &[Placements], outsecs: &[OutputSection]) {
     let mut ranges: Vec<(usize, usize, usize)> = par
         .iter(files)
         .zip(placements)

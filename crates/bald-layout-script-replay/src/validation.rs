@@ -1,11 +1,11 @@
 use anyhow::Result;
 use bald_layout_merge_types::OutputSection;
-use bald_layout_placement::Placement;
+use bald_layout_placement::Placements;
 use bald_layout_script_state::PassInputs;
 use bald_script_claim::Claim;
 use bald_script_sections::Sections;
 
-pub fn validate(outsecs: &[OutputSection], placements: &[&mut [Placement]], inputs: &PassInputs<'_>) -> Result<()> {
+pub fn validate(outsecs: &[OutputSection], placements: &[Placements], inputs: &PassInputs<'_>) -> Result<()> {
     if !inputs.layout.page.is_power_of_two() {
         return Err(bald_error::internal(format!(
             "internal error: script layout page size {} is not a power of two",

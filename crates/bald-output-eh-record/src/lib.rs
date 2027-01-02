@@ -13,7 +13,7 @@ use bald_error::implementation::{literal, missing};
 use bald_input_cache_types::FdeOutputSlot;
 use bald_input_types::{FileRef, InputSectionId, InputSymbolId, ObjectFile, SymbolId, SymbolValue};
 use bald_layout_merge_types::{FragMap, OutputSection, OutputSectionId};
-use bald_layout_placement::{MERGE_SEC, Placement};
+use bald_layout_placement::{MERGE_SEC, Placements};
 use bald_layout_script_types::{EhFrames, Frag, FragKind};
 use bald_layout_types::Layout;
 use bald_output_compare::scratch::clear_gap;
@@ -40,7 +40,7 @@ pub struct EhLayout<'a, 'link> {
     deletions: &'a bald_layout_placement::Deletions,
     values: &'a [&'link [SymbolValue]],
     symbol_flags: &'a [&'link [u8]],
-    placements: &'a [&'link mut [Placement]],
+    placements: &'a [Placements],
     merge: &'a [FragMap<'link>],
     /// Which globals a shared library defines (`GF_DYNAMIC`), to tell an
     /// import the link gave no address from a symbol that is zero.
@@ -102,7 +102,7 @@ impl<'a, 'link> EhLayout<'a, 'link> {
         let Some(section) = obj.sym_real_section(id.sym.index()) else {
             return Ok((value, addend));
         };
-        let placement = self.placements[id.file.index()][section.index()];
+        let placement = self.placements[id.file.index()].at(section.index());
         if placement.out_sec == MERGE_SEC {
             let map = &self.merge[placement.merge_map().index()];
             let offset = symbol.st_value.wrapping_add_signed(addend);

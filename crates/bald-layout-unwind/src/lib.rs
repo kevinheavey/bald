@@ -1,7 +1,7 @@
 use bald_elf_types::{SHF_ALLOC, SHT_PROGBITS};
 use bald_input_types::FileRef;
 use bald_layout_merge_types::OutputSectionId;
-use bald_layout_placement::{EH_FRAME_SEC, Placement};
+use bald_layout_placement::{EH_FRAME_SEC, Placements};
 use bald_layout_script_types::{EhFrames, OutSecs, own_sections};
 /// Whether an input asks for the address of the search table.
 fn names_table(resolution: &bald_resolve_types::Resolution<'_>) -> bool {
@@ -60,7 +60,7 @@ pub fn attach_eh_frame(
 /// that registers the table itself. Without any records the output section
 /// must still exist then: the label would have no address, and read as 0.
 #[cold]
-pub fn referenced(files: &[FileRef<'_>], placements: &[&mut [Placement]]) -> anyhow::Result<bool> {
+pub fn referenced(files: &[FileRef<'_>], placements: &[Placements]) -> anyhow::Result<bool> {
     for (object, placements) in files.iter().zip(placements) {
         let table = |section: usize| placements.get(section).is_some_and(|p| p.out_sec == EH_FRAME_SEC);
         if !object.eh_frame_sections().any(table) {

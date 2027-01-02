@@ -10,7 +10,7 @@ use anyhow::{Context, Result, bail};
 use bald_elf_types::{Arch, R_AARCH64_PREL32, R_AARCH64_PREL64, R_X86_64_PC32, R_X86_64_PC64};
 use bald_input_types::{FileRef, InputSectionId, SymbolId, SymbolValue};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_placement::{DROPPED, Placement};
+use bald_layout_placement::{DROPPED, Placements};
 use bald_parallel_write::image::ImageMut;
 use bald_reloc_records::iter::Iter as Relas;
 use rayon::prelude::*;
@@ -188,7 +188,7 @@ struct Input {
 pub fn plan(
     par: &bald_par::Par,
     files: &[FileRef],
-    placements: &[&mut [Placement]],
+    placements: &[Placements],
     inputs: &[InputSectionId],
     relocation: u32,
 ) -> Result<std::result::Result<Plan, String>> {
@@ -196,7 +196,7 @@ pub fn plan(
         par.iter(inputs)
             .map(|&section| -> Result<std::result::Result<Input, String>> {
                 let file = &files[section.file().index()];
-                let input = parse(file, section, placements[section.file().index()], relocation)?;
+                let input = parse(file, section, &placements[section.file().index()], relocation)?;
                 Ok(input.map_err(|reason| format!("{}: {reason}", file.name)))
             })
             .collect::<Result<Vec<_>>>()
@@ -240,7 +240,7 @@ fn fre_bytes(fdes: &[Fde]) -> u64 {
 fn parse(
     file: &FileRef,
     section: InputSectionId,
-    placements: &[Placement],
+    placements: &Placements,
     relocation: u32,
 ) -> Result<std::result::Result<Input, String>> {
     let shndx = section.section().index();
@@ -275,7 +275,7 @@ fn wide_start(relocation: u32) -> Option<u32> {
 fn tables<const STRIDE: usize>(
     file: &FileRef,
     section: InputSectionId,
-    placements: &[Placement],
+    placements: &Placements,
     r: &Reader,
     relocation: u32,
     mut relas: Relas<'_>,
@@ -300,7 +300,7 @@ fn tables<const STRIDE: usize>(
 fn keep(
     file: &FileRef,
     section: InputSectionId,
-    placements: &[Placement],
+    placements: &Placements,
     relocation: u32,
     relas: &mut Relas<'_>,
     fdes: Vec<Fde>,
@@ -322,7 +322,7 @@ fn keep(
     }
     Ok(())
 }
-fn is_live(file: &FileRef, placements: &[Placement], sym: u32) -> bool {
+fn is_live(file: &FileRef, placements: &Placements, sym: u32) -> bool {
     let Some(target) = file.sym_real_section(SymbolId::from_u32(sym).index()) else { return false };
     placements.get(target.index()).is_some_and(|placement| placement.out_sec != DROPPED)
 }

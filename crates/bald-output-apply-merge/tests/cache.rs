@@ -4,7 +4,7 @@ use bald_input_parse::parse_object;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileId, InputSectionId, SectionId};
 use bald_layout_merge_types::{FragMap, MergeFrag, OutputSection, OutputSectionId};
-use bald_layout_placement::{MERGE_SEC, Placement};
+use bald_layout_placement::{MERGE_SEC, Placement, Placements};
 use bald_output_apply_merge::{LazyMerge, MergeLayout, MergeSlot};
 use bald_output_apply_types::{Job, OutputRange};
 
@@ -39,12 +39,12 @@ fn exercise<const PREPARED: bool>(base: u64, shift: u32) {
         FragMap::new(&storage, OutputSectionId::from_u32(0), &fragments[..2], false),
         FragMap::new(&storage, OutputSectionId::from_u32(0), &fragments[2..], true),
     ];
-    let mut placements = [
+    let placements = [
         Placement { out_sec: MERGE_SEC, offset: 0 },
         Placement { out_sec: MERGE_SEC, offset: 0 },
         Placement { out_sec: MERGE_SEC, offset: 1 },
     ];
-    let placements = [&mut placements[..]];
+    let placements = [Placements::from_values(&placements)];
     let sections = [OutputSection {
         entsize: 1,
         inputs: bald_output_section_bits::HostedInputs::MERGED,

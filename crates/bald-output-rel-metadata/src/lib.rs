@@ -1,4 +1,5 @@
 use bald_error::implementation::integer_context as integer;
+use bald_layout_placement::Placements;
 mod record_span;
 pub mod registers;
 pub mod script;
@@ -294,7 +295,7 @@ pub fn omitted_globals(
         for (local, &global) in resolution.file_globals[file].iter().enumerate() {
             let symbol = local + object.first_global;
             if let Some(section) = object.sym_real_section(symbol)
-                && bin.placements[file][section.index()].out_sec == bald_layout_placement::DROPPED
+                && bin.placements[file].target(section.index()) == bald_layout_placement::DROPPED
             {
                 set(global, true);
             }
@@ -305,7 +306,7 @@ pub fn omitted_globals(
         *omit = *omit
             && !matches!(global.def, Definition::Section(definition) if files[definition.file.index()]
                 .sym_real_section(definition.sym.index())
-                .is_none_or(|section| bin.placements[definition.file.index()][section.index()].out_sec != bald_layout_placement::DROPPED));
+                .is_none_or(|section| bin.placements[definition.file.index()].target(section.index()) != bald_layout_placement::DROPPED));
     });
     if omitted.iter_mut().any(|omit| *omit.get_mut()) {
         let checked: Vec<Result<()>> = (par.iter(files).enumerate().with_max_len(8))
@@ -333,10 +334,7 @@ pub fn omitted_globals(
 }
 
 /// Locals named by surviving relocations must remain in a partial symbol table.
-pub fn referenced_locals(
-    object: &bald_input_types::ObjectFile<'_>,
-    placements: &[bald_layout_placement::Placement],
-) -> Result<Vec<u64>> {
+pub fn referenced_locals(object: &bald_input_types::ObjectFile<'_>, placements: &Placements) -> Result<Vec<u64>> {
     let mut bits = vec![0u64; object.first_global.div_ceil(64)];
     for (section, placement) in placements.iter().enumerate() {
         if placement.out_sec == bald_layout_placement::DROPPED {

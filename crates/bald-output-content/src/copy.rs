@@ -493,7 +493,7 @@ fn run_fresh<'link>(
             debug_assert!(bald_layout_placement::candidates_cover(placements, listed));
             for section_index in bald_layout_placement::Candidates::new(listed, placements.len()) {
                 let section = &object.sections[section_index];
-                let placement = &placements[section_index];
+                let placement = &placements.at(section_index);
                 let Some(output_id) = placement.out_sec.output_section() else {
                     continue;
                 };

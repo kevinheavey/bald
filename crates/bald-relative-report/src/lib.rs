@@ -34,7 +34,7 @@ pub fn report(
     for (file_index, object) in files.iter().enumerate() {
         for &site in &layout.relocations.abs64_sites[file_index] {
             let section = site.section().index();
-            let placement = &layout.sections.placements[file_index][section];
+            let placement = &layout.sections.placements[file_index].at(section);
             let output_section = &layout.sections.outsecs[placement.out_sec.output_index()];
             let relocation = &object.relas_for(section)?.at(site.relocation().index());
             let target =
@@ -72,9 +72,9 @@ pub fn report(
                 match symbol_section {
                     Some(index)
                         if symbol.sym_type() == STT_SECTION
-                            && layout.sections.placements[file_index][index.index()].out_sec == MERGE_SEC =>
+                            && layout.sections.placements[file_index].target(index.index()) == MERGE_SEC =>
                     {
-                        let merged = &layout.sections.placements[file_index][index.index()];
+                        let merged = &layout.sections.placements[file_index].at(index.index());
                         layout.sections.merge[merged.merge_map().index()]
                             .map_addr(
                                 &layout.sections.outsecs,
@@ -95,7 +95,7 @@ pub fn report(
             // move, as the writer moves their records.
             let offset = output_section.addr
                 + placement.offset
-                + bald_layout_placement::legacy::offset(
+                + bald_layout_placement_rules::legacy::offset(
                     object,
                     site.section(),
                     output_section,

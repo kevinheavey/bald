@@ -3,7 +3,7 @@ pub mod cursor;
 pub mod rounds;
 pub mod validation;
 use anyhow::Result;
-use bald_layout_placement::Placement;
+use bald_layout_placement::Placements;
 use bald_layout_script_types::{
     LinkerMade, ReplayOut, ScriptDataSite, ScriptDot, ScriptItem, ScriptSecPlan, ScriptWrite,
 };
@@ -32,7 +32,7 @@ pub fn replay_script_section(
     // Where a `Synthetic` item finds the linker-made section it stands for
     // (see `linker_made`).
     linker_made: &[LinkerMade],
-    placements: &mut [&mut [Placement]],
+    placements: &mut [Placements],
     // `. = <expr>` needs the expression's value, and only layout knows what
     // the symbols in it are worth. Binning's provisional replay passes
     // nothing and leaves the counter where it was; the pass that has real
@@ -117,7 +117,7 @@ pub fn replay_script_section(
                         "internal error: script replay names missing input section {file}:{section_index}"
                     ))
                 })?;
-                rows[section_index].offset = rel;
+                rows.set_offset(section_index, rel);
                 if sh_type == bald_elf_types::SHT_NOBITS && advance != 0 {
                     out.fills.push(bald_layout_script_types::ScriptWrite {
                         out_sec: plan.out_sec,

@@ -4,7 +4,7 @@ use bald_got_types::{GotOffset, GotTable};
 use bald_input_types::{DynamicSymbolId, GlobalId, InputSectionId, InputSymbolId, SectionRelocationId, SymbolValue};
 use bald_iplt_table::IpltTable;
 use bald_layout_merge_types::{LinkOrderTarget, MergeWritePlan, OutputSection, OutputSectionId};
-use bald_layout_placement::{Deletions, Placement, Segment};
+use bald_layout_placement::{Deletions, Placements, Segment};
 use bald_layout_script_types::{EhFrames, MemoryRegionUsage, ScriptWrite};
 use rustc_hash::{FxHashMap, FxHashSet};
 bald_id::define_u32_id! {
@@ -725,8 +725,8 @@ pub struct SectionLayout<'link> {
     pub outsecs: Vec<OutputSection>,
     /// Output sections in address order (indices into `outsecs`).
     pub order: Vec<OutputSectionId>,
-    /// placements[file][shndx]
-    pub placements: Vec<&'link mut [Placement]>,
+    /// placements[file].at(shndx)
+    pub placements: Vec<Placements>,
     /// See `bald_layout_bin_types::Bin::placement_candidates`.
     pub placement_candidates: Vec<Option<&'link [u32]>>,
     /// Discarded COMDAT members of debug sections -> the kept copy's member

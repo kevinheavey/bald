@@ -57,7 +57,7 @@ fn empty_backend_orphans_preserve_removed_address_sizing_and_live_cursors() {
                     &anchors,
                     WalkOptions {
                         plans: &plans,
-                        segments: bald_layout_placement::SegmentRules::gnu(true),
+                        segments: bald_layout_placement_rules::SegmentRules::gnu(true),
                         always_made: &[(b".got", 3)],
                         headerless,
                         ..WalkOptions::default()

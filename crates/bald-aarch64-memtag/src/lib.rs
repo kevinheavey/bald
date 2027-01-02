@@ -3,7 +3,7 @@ pub mod relocations;
 use anyhow::{Result, ensure};
 use bald_input_types::{FileRef, SymbolValue};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_placement::Placement;
+use bald_layout_placement::Placements;
 use bald_layout_script_types::{OutSecs, ScriptWrite};
 use bald_resolve_types::Resolution;
 
@@ -67,7 +67,7 @@ fn membership_symbol(relocation: bald_elf_abi::Rela, symbols: usize) -> Result<u
 pub fn configure(
     files: &[FileRef<'_>],
     resolution: &Resolution<'_>,
-    placements: &[&mut [Placement]],
+    placements: &[Placements],
     outsecs: &mut OutSecs,
 ) -> Result<Option<Box<State>>> {
     let tagged = relocations::Tags::filtered::<true>(files, resolution, true, placements)?;

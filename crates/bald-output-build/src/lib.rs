@@ -9,8 +9,8 @@ use bald_input_cache_types::{SectionCopyRecord, SectionDeletion};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, InputSectionId, ObjectFile, SectionId};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_placement::Deletions;
 use bald_layout_placement::Placement;
+use bald_layout_placement::{Deletions, Placements};
 use bald_output_apply_types::{Job, JobSpan, OutputRange};
 use bald_par::Par;
 use bald_parallel_write::UninitVec;
@@ -61,7 +61,7 @@ const _: [(); std::mem::size_of::<(OutputSectionId, Vec<u8>)>()] = [(); std::mem
 #[derive(Clone, Copy)]
 pub struct JobLayout<'a, 'link> {
     pub outsecs: &'a [OutputSection],
-    pub placements: &'a [&'link mut [Placement]],
+    pub placements: &'a [Placements],
     /// See `bald_layout_types::SectionLayout::placement_candidates`.
     pub candidates: &'a [Option<&'link [u32]>],
     pub icf_folded: &'a bald_folded_sections::FoldedSections,
@@ -163,10 +163,10 @@ pub fn build_jobs_with_coverage<'link, const RECORD: bool>(
         // Recording notes every empty section; otherwise only placement
         // candidates can be jobs, and their headers are all this reads.
         let listed = layout.candidates.get(file_idx).copied().flatten().filter(|_| !record);
-        debug_assert!(bald_layout_placement::candidates_cover(layout.placements[file_idx], listed));
+        debug_assert!(bald_layout_placement::candidates_cover(&layout.placements[file_idx], listed));
         for shndx in bald_layout_placement::Candidates::new(listed, obj.sections.len()) {
             let shdr = &obj.sections[shndx];
-            let p = &layout.placements[file_idx][shndx];
+            let p = &layout.placements[file_idx].at(shndx);
             let Some(output_section) = p.out_sec.output_section() else {
                 continue;
             };
@@ -294,7 +294,7 @@ pub fn build_jobs_with_coverage<'link, const RECORD: bool>(
         let section_index = staged.shndx.index();
         let section = InputSectionId::new(bald_input_types::FileId::from_usize_unchecked(file_index), staged.shndx);
         let output_offset = staged.out_off.resolve(|| {
-            let placement = &layout.placements[file_index][section_index];
+            let placement = &layout.placements[file_index].at(section_index);
             (output_section.offset + placement.offset).get()
         });
         let size = staged
@@ -346,7 +346,7 @@ fn build_sparse_jobs(
             let mut records = Vec::new();
             let mut deletions = Vec::new();
             for (si, section) in object.sections.iter().enumerate() {
-                let placement = &layout.placements[fi][si];
+                let placement = &layout.placements[fi].at(si);
                 let Some(output_id) = placement.out_sec.output_section() else {
                     continue;
                 };
@@ -447,7 +447,7 @@ fn check_job_tables(files: &[FileRef<'_>], layout: JobLayout<'_, '_>) -> Result<
     }
     let mut total_sections = 0usize;
     for (file_index, object) in files.iter().enumerate() {
-        let placements = &*layout.placements[file_index];
+        let placements = &layout.placements[file_index];
         if placements.len() != object.sections.len() {
             return Err(bald_error::internal("internal error: input sections and placements differ in length"));
         }
@@ -494,8 +494,8 @@ fn check_job(
 fn validate_job_inputs(par: &Par, files: &[FileRef<'_>], layout: JobLayout<'_, '_>) -> Result<ValidatedJobInputs> {
     check_job_tables(files, layout)?;
     par.iter(files).enumerate().try_for_each(|(file_index, object)| -> Result<()> {
-        let placements = &*layout.placements[file_index];
-        for (section_index, (section, placement)) in object.sections.iter().zip(placements).enumerate() {
+        let placements = &layout.placements[file_index];
+        for (section_index, (section, placement)) in object.sections.iter().zip(placements.iter()).enumerate() {
             let Some(output_id) = placement.out_sec.output_section() else {
                 continue;
             };
@@ -514,7 +514,7 @@ fn validate_job_inputs(par: &Par, files: &[FileRef<'_>], layout: JobLayout<'_, '
                 continue;
             }
             let section_id = InputSectionId::from_usize_unchecked(file_index, section_index);
-            check_job(object, section_id, placement, output, layout.deletions)?;
+            check_job(object, section_id, &placement, output, layout.deletions)?;
         }
         Ok(())
     })?;

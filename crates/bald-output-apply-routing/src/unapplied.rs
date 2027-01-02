@@ -39,7 +39,7 @@ fn clear<const SPARC: bool, const M68K: bool>(
         return Ok(());
     }
     let relas = obj.relas_for(section.index())?;
-    let placement = layout.placements[file.index()][section.index()];
+    let placement = layout.placements[file.index()].at(section.index());
     let output = &layout.outsecs[placement.out_sec.output_index()];
     let deleted = layout.deletions.section(job.section);
     for site in sites {
@@ -47,7 +47,7 @@ fn clear<const SPARC: bool, const M68K: bool>(
         let offset = deleted.map_or(rela.r_offset, |deleted| deleted.remap(rela.r_offset.into()).get());
         let address = output.addr
             + placement.offset
-            + bald_layout_placement::legacy::offset(obj, section, output, offset, layout.lld)?;
+            + bald_layout_placement_rules::legacy::offset(obj, section, output, offset, layout.lld)?;
         let target = bald_input_types::InputSymbolId::new(file, bald_input_types::SymbolId::from_u32(rela.sym()));
         let recorded = if unapplied.apply_relative {
             !bald_reloc::base_relative_target_cached(obj, resolution, layout.global_flags, target)

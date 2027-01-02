@@ -8,6 +8,7 @@ use anyhow::Result;
 use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_NOTE};
 use bald_layout_bin_types::Bin;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
+use bald_layout_placement::Placements;
 use bald_layout_script_order::{anchors, fed_sections, order_keys};
 use bald_layout_script_state::{PassInputs, ScriptLayoutInputs, ScriptSymbols};
 use bald_resolve_types::{Definition, Resolution};
@@ -181,7 +182,7 @@ pub fn assign(
                     provided_symbols: provided,
                     base: 0,
                     page,
-                    segments: bald_layout_placement::SegmentRules::gnu(false),
+                    segments: bald_layout_placement_rules::SegmentRules::gnu(false),
                     headerless: false,
                     load_headers: false,
                     always_made: &[],
@@ -344,7 +345,7 @@ fn order_by_load_address(
     plan: &mut bald_layout_script_types::ScriptSecPlan,
     files: &[bald_input_types::FileRef<'_>],
     outputs: &[bald_layout_merge_types::OutputSection],
-    placements: &[&mut [bald_layout_placement::Placement]],
+    placements: &[Placements],
 ) -> bool {
     use bald_layout_script_types::ScriptItem;
     let key = |item: &ScriptItem| {

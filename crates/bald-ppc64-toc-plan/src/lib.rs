@@ -152,7 +152,7 @@ fn share_sections(plan: &mut Plan, files: &[FileRef<'_>], layout: &Layout<'_>, f
             for (index, header) in object.sections.iter().enumerate() {
                 if header.sh_flags & SHF_EXECINSTR == 0
                     || object.section_name(header) != name
-                    || layout.sections.placements[file][index].out_sec.output_section().is_none()
+                    || layout.sections.placements[file].target(index).output_section().is_none()
                 {
                     continue;
                 }
@@ -337,14 +337,20 @@ pub fn open(plan: &Plan, bin: &mut Bin<'_>) {
             continue;
         };
         let (file, index) = (input.file().index(), input.section().index());
-        let place = bin.placements[file][index];
+        let place = bin.placements[file].at(index);
         let Some(output) = place.out_sec.output_section() else { continue };
         if !bin.insert_at_input(output, (file, index, 0), group.bytes) {
             bin.outsecs.secs[output].size += group.bytes;
         }
         for table in &mut bin.placements {
-            for other in table.iter_mut().filter(|other| other.out_sec == place.out_sec) {
-                other.offset += if other.offset >= place.offset { group.bytes } else { 0 };
+            for i in 0..table.len() {
+                let other = table.at(i);
+                if other.out_sec != place.out_sec {
+                    continue;
+                }
+                if other.offset >= place.offset {
+                    table.set_offset(i, other.offset + group.bytes);
+                }
             }
         }
     }
@@ -365,7 +371,7 @@ pub fn resolve<'link>(
     for group in &plan.groups {
         let (output, end) = match group.start {
             Start::Input(input) => {
-                let place = layout.sections.placements[input.file().index()][input.section().index()];
+                let place = layout.sections.placements[input.file().index()].at(input.section().index());
                 (place.out_sec.output_section(), place.offset)
             }
             Start::End => {

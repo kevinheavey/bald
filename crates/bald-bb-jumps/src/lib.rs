@@ -130,7 +130,7 @@ pub fn plan<'link>(
                 {
                     return None;
                 }
-                let placement = &view.placements[fi][si];
+                let placement = &view.placements[fi].at(si);
                 let out = placement.out_sec.output_section()?;
                 (view.outsecs[out].flags & SHF_WRITE == 0).then_some((out, placement.offset, id))
             })
@@ -218,7 +218,7 @@ pub fn plan<'link>(
         let place = |id: InputSectionId, rela: Rela| -> Option<Place> {
             let address = target(id, rela)?;
             let (section, value) = definition(id.file().index(), rela.sym() as usize)?;
-            let placement = &view.placements[section.file().index()][section.section().index()];
+            let placement = &view.placements[section.file().index()].at(section.section().index());
             let to = (placement.out_sec.output_section()?, placement.offset, section);
             let block = group.binary_search(&to).ok()?;
             let addend = rela.r_addend.wrapping_add(4);

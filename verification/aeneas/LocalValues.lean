@@ -56,7 +56,7 @@ private theorem kept {p : Placement} (dropped : p.out_sec.val ≠ 0) (frame : p.
     without_place (some (sec,p)) = ok false := by
   have a : p.out_sec ≠ (0#u32 : Std.U32) := fun h => dropped (by rw [h]; rfl)
   have b : p.out_sec ≠ (1#u32 : Std.U32) := fun h => frame (by rw [h]; rfl)
-  simp [without_place,core.option.Option.is_some_and,without_place.closure.Insts.CoreOpsFunctionFnOnceTuplePairSectionIdShared1PlacementBool.call_once,
+  simp [without_place,core.option.Option.is_some_and,without_place.closure.Insts.CoreOpsFunctionFnOnceTuplePairSectionIdPlacementBool.call_once,
     PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget.eq,DROPPED,EH_FRAME_SEC,PlacementTarget.DROPPED,PlacementTarget.EH_FRAME,a,b]
 
 set_option linter.unusedSimpArgs false in

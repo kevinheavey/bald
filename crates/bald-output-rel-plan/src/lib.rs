@@ -355,7 +355,7 @@ fn plan_for<'link, const LLD: bool, const MARKERS: bool>(
         reuse.is_none(),
         |fi, shndx, got2, records, tombstones| {
             let obj = files[fi];
-            let p = &placements[fi][shndx];
+            let p = &placements[fi].at(shndx);
             // The placement table was checked to match the section table.
             let input_section = &obj.sections[shndx];
             // Offsets in a compressed section are into its decompressed
@@ -363,7 +363,7 @@ fn plan_for<'link, const LLD: bool, const MARKERS: bool>(
             let (input_size, _) = obj.section_geometry(shndx);
             let input_id = InputSectionId::from_usize_unchecked(fi, shndx);
             let output = &outsecs[p.out_sec.output_index()];
-            let legacy = bald_layout_placement::legacy::Array::for_section(obj, input_id.section(), output, LLD)?;
+            let legacy = bald_layout_placement_rules::legacy::Array::for_section(obj, input_id.section(), output, LLD)?;
             let mut sizes = bald_elf_partial_align::Sizes::new(obj, compressed);
             for rela in obj.relas_for(shndx)? {
                 let rela = sizes.keep(rela);
@@ -394,7 +394,7 @@ fn plan_for<'link, const LLD: bool, const MARKERS: bool>(
                     && si < obj.first_global
                     && obj
                         .sym_real_section(si)
-                        .is_some_and(|section| placements[fi][section.index()].out_sec == DROPPED);
+                        .is_some_and(|section| placements[fi].target(section.index()) == DROPPED);
                 let discarded_alloc = !LLD && discarded_local && input_section.sh_flags & SHF_ALLOC != 0;
                 if !LLD && discarded_local && !gnu_ignored_in(obj, shndx) {
                     bail!(

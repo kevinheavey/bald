@@ -1,5 +1,6 @@
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_placement::{LldSegments, Paging, Segment, SegmentRules};
+use bald_layout_placement::Segment;
+use bald_layout_placement_rules::{LldSegments, Paging, SegmentRules};
 use bald_layout_script_segments::{SegmentPolicy, layout};
 
 const SHF_WRITE: u64 = 1;

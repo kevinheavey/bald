@@ -29,15 +29,15 @@ private theorem pushed {T : Type} (v : alloc.vec.Vec T) (x : T) (room : v.val.le
 private theorem dropped (ps : Slice Placement) (target : Std.U32) :
     (do
       let i ← lift (UScalar.cast .Usize target)
-      let o ← core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Placement) ps i
-      core.option.Option.is_some_and local_records.closure.Insts.CoreOpsFunctionFnOnceTupleShared2PlacementBool o ()) =
+      let o ← bald_layout_placement.Placements.get ps i
+      core.option.Option.is_some_and local_records.closure.Insts.CoreOpsFunctionFnOnceTuplePlacementBool o ()) =
         ok (drops ps.val target.val) := by
   have cast : (UScalar.cast .Usize target : Std.Usize).val = target.val := by simp
-  have get (i : Std.Usize) : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Placement) ps i = ok ps.val[i.val]? := by
-    simp [core.slice.Slice.get,core.slice.index.Usize.get]
+  have get (i : Std.Usize) : bald_layout_placement.Placements.get ps i = ok ps.val[i.val]? := by
+    rfl
   simp only [lift,bind_ok,get,cast,drops,FrameSource.drops]
   cases ps.val[target.val]? <;> simp only [core.option.Option.is_some_and,
-    local_records.closure.Insts.CoreOpsFunctionFnOnceTupleShared2PlacementBool.call_once,
+    local_records.closure.Insts.CoreOpsFunctionFnOnceTuplePlacementBool.call_once,
     bald_layout_placement.PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget.eq,Option.any]
 
 theorem loop_rows (ps : Slice Placement) (s : Slice Pair) {xs : List Pair} {rs : List Rec} {off : Std.U32}
@@ -53,8 +53,8 @@ theorem loop_rows (ps : Slice Placement) (s : Slice Pair) {xs : List Pair} {rs :
     rfl
   | @more off target stop len xs rest fits diff _ ih =>
     obtain ⟨next,left,_⟩ := LoopRounds.item s i _ _ tail
-    have get (j : Std.Usize) : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Placement) ps j = ok ps.val[j.val]? := by
-      simp [core.slice.Slice.get,core.slice.index.Usize.get]
+    have get (j : Std.Usize) : bald_layout_placement.Placements.get ps j = ok ps.val[j.val]? := by
+      rfl
     have read := dropped ps target
     simp only [lift,bind_ok,get] at read
     simp only [List.length_cons] at room
@@ -227,7 +227,6 @@ theorem parsed (linked : Linked σ) {files : Slice bald_input_types.ObjectFile} 
     ∃ w after proof n, parse_records (σ := σ) HEADER files resolution placements at_ relas p before =
       ok (.Ok (some (records w.records,w.keys,proof)),after) ∧ Clear before after ∧ P w n ∧
         (if HEADER then ∃ t, proof = some t ∧ Held n t else proof = none) := by
-  have full : core.slice.index.Slice.index (core.slice.index.SliceIndexRangeFullSlice bald_layout_placement.Placement) placed () = ok placed := rfl
   cases HEADER with
   | false =>
     obtain ⟨w,o,after,n,run,clear,count,_,holds⟩ := walk (Tuple.Insts.Bald_eh_frame_collectWalkObserverTuple (σ := σ)) () (fun _ _ => True)
@@ -236,7 +235,7 @@ theorem parsed (linked : Linked σ) {files : Slice bald_input_types.ObjectFile} 
     refine ⟨w,found after,none,n,?_,clear,holds,rfl⟩
     unfold parse_records
     simp only [bald_input_types.InputSectionId.impl.section,bald_input_types.InputSectionId.impl.file,bald_input_types.SectionId.index,bald_input_types.FileId.index,bind_ok,reads.file]
-    simp only [reads.places,reads.bytes,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,full,Bool.false_eq_true,ite_false,linked.walk,format,run,
+    simp only [reads.places,reads.bytes,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,Bool.false_eq_true,ite_false,linked.walk,format,run,
       uncurry_apply_pair,answer,Option.map,walked,cut,none_,ite_true]
   | true =>
     obtain ⟨⟨t,fresh,new⟩,takes⟩ := tracks rfl
@@ -247,7 +246,7 @@ theorem parsed (linked : Linked σ) {files : Slice bald_input_types.ObjectFile} 
     refine ⟨w,found after,some o,n,?_,clear,holds,o,rfl,held⟩
     unfold parse_records
     simp only [bald_input_types.InputSectionId.impl.section,bald_input_types.InputSectionId.impl.file,bald_input_types.SectionId.index,bald_input_types.FileId.index,bind_ok,reads.file]
-    simp only [reads.places,reads.bytes,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,full,ite_true,ctx,fresh,linked.walk,format,run,
+    simp only [reads.places,reads.bytes,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,ite_true,ctx,fresh,linked.walk,format,run,
       uncurry_apply_pair,answer,Option.map,walked,cut,none_]
 
 /-- The cached offsets and targets agree with the reference when both walks
@@ -351,7 +350,7 @@ theorem parse_exact (linked : Linked σ) {files : Slice bald_input_types.ObjectF
     unfold parse_section
     simp only [bald_input_types.InputSectionId.impl.section,bald_input_types.SectionId.index,bind_ok]
     simp only [reads.table,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,linked.nothing,core.option.Option.is_some,
-      parse_section.closure.Insts.CoreOpsFunctionFnPairShared4RelocationsMut16FoundResultOptionTupleVecRecVecCieKeyOptionBoxTrackerError.call,run,uncurry_apply_pair]
+      parse_section.closure.Insts.CoreOpsFunctionFnPairShared4RelocationsMut15FoundResultOptionTupleVecRecVecCieKeyOptionBoxTrackerError.call,run,uncurry_apply_pair]
     split
     · split
       · split

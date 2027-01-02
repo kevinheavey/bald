@@ -141,7 +141,7 @@ theorem ready : Ready 2#usize .alone handed context places := by
 
 /-- So this link is finished as the theorem says. The checker runs it: `WholeFinished` in `ShardRegionsCases`. -/
 theorem applies : Ends finished fun r => ∀ merge many plan, r.1 = .Ok (merge,many,plan) → merge.maps.val.length = 3 ∧
-    ∃ osec regions bases first size, Whole handed before.secs.val r.2.2.2.secs.val merge.maps.val osec (shards := 2#usize) regions bases first size :=
+    ∃ osec regions bases first size, Whole handed before.secs.val r.2.2.1.secs.val merge.maps.val osec (shards := 2#usize) regions bases first size :=
   (finish_ends .alone handed context before places look_finds look_finds (fun _ _ => .ret rfl) holds ready).imp fun r h merge many plan is => by
     obtain ⟨_,count,rest⟩ := h merge many plan is
     exact ⟨by rw [count]; simp [context,list_vec],rest⟩

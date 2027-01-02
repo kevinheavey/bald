@@ -5,7 +5,7 @@ use bald_failure::Failure;
 use bald_input_cache_state::CacheRecorder;
 use bald_input_types::FileRef;
 use bald_layout_merge_types::OutputSection;
-use bald_layout_placement::Placement;
+use bald_layout_placement::Placements;
 use bald_parallel_write::image::ImageMut;
 use bald_relink_reuse::Session;
 use std::collections::BTreeMap;
@@ -35,7 +35,7 @@ impl Capture {
         image: &ImageMut<'_>,
         files: &[FileRef<'a>],
         cache: CacheRecorder<'a>,
-        geometry: (&[&mut [Placement]], &[OutputSection], bool),
+        geometry: (&[Placements], &[OutputSection], bool),
         patches: &[Patch],
     ) -> Option<Self> {
         let (placements, outputs, slots) = geometry;
@@ -64,7 +64,7 @@ impl Capture {
                             let input = job.section.index();
                             let header = &object.sections[input];
                             let output = &outputs
-                                [placements[file][input].out_sec.output_section().ok_or(Failure::Unproven)?.index()];
+                                [placements[file].target(input).output_section().ok_or(Failure::Unproven)?.index()];
                             let capacity = if slots
                                 && object.section_name(header).starts_with(b".text")
                                 && bald_layout_bin_names::incremental_pad_eligible(
@@ -93,7 +93,7 @@ impl Capture {
                                         offset: start,
                                         address: output
                                             .addr
-                                            .checked_add(placements[file][input].offset)
+                                            .checked_add(placements[file].at(input).offset)
                                             .ok_or(Failure::DoesNotFit)?,
                                         len: job.size,
                                         capacity,

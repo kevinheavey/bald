@@ -1,6 +1,6 @@
 use anyhow::Result;
 use bald_input_types::{FileRef, GlobalId, InputSymbolId};
-use bald_layout_placement::Placement;
+use bald_layout_placement::Placements;
 use bald_resolve_types::{Definition, Resolution};
 
 #[derive(Clone, Default)]
@@ -17,7 +17,7 @@ impl Tags {
         files: &[FileRef<'_>],
         resolution: &Resolution<'_>,
         enabled: bool,
-        placements: &[&mut [Placement]],
+        placements: &[Placements],
     ) -> Result<Self> {
         let mut tags = Self::default();
         if enabled && files.iter().any(|file| file.name_flags.memtag()) {
@@ -86,7 +86,7 @@ impl Tags {
         files: &[FileRef<'_>],
         resolution: &Resolution<'_>,
         fi: usize,
-        placements: &[&mut [Placement]],
+        placements: &[Placements],
     ) -> Result<()> {
         let symbol_count = files[fi].symbols.len();
         for record in records {
@@ -96,7 +96,7 @@ impl Tags {
                 if LIVE {
                     let object = &files[origin.file.index()];
                     let Some(section) = object.sym_real_section(origin.sym.index()) else { continue };
-                    let placement = &placements[origin.file.index()][section.index()];
+                    let placement = &placements[origin.file.index()].at(section.index());
                     if placement.out_sec.output_section().is_none()
                         || object.sections[section.index()].sh_flags & 2 == 0
                     {

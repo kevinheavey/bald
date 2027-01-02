@@ -40,11 +40,12 @@ pub fn pad<'link>(storage: &'link LinkStorage, bin: &mut Bin<'link>, starts: &[(
         return Ok(());
     }
     for placements in &mut bin.placements {
-        for placement in placements.iter_mut() {
+        for i in 0..placements.len() {
+            let placement = placements.at(i);
             if let Some(output) = placement.out_sec.output_section()
                 && let Some(&pad) = padding.get(&output.index())
             {
-                placement.offset += pad;
+                placements.set_offset(i, placement.offset + pad);
             }
         }
     }

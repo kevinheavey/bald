@@ -1,6 +1,7 @@
 import LayoutBinOrder
 import ParLaws
 import Straight
+import FileIndices
 
 /-! GNU mode sorts `.text` by the group of each input's name. The list that it sorts has every input of the output section once, with
 the offset that the binners gave it, and starts in the order of these offsets. -/
@@ -34,24 +35,6 @@ def Hosts (output : Std.U32) (p : Row) : Bool := decide (2 < p.out_sec.val ∧ o
 /-- The inputs of one file in the output section. -/
 def mine (output : Std.U32) (file : Nat) (rows : List Row) : List (Std.U64 × Id) :=
   ((rows.zipIdx).filter fun e => Hosts output e.1).map fun e => (e.1.offset,⟨small file,small e.2⟩)
-
-/-- `enumerate` numbers what the iterator yields. -/
-theorem numbered {I T : Type} {it : Iterator I T} {i : I} {xs : List T} (h : it.Yields i xs) : ∀ c : Nat, c + xs.length ≤ Std.Usize.max →
-    (core.iter.traits.iterator.IteratorEnumerate it).Yields ⟨i,wide c⟩ ((xs.zipIdx c).map fun e => (wide e.2,e.1)) := by
-  induction h with
-  | @nil s t stop =>
-    intro c _
-    exact .nil (t := ⟨t,wide c⟩) (by simp [core.iter.adapters.enumerate.IteratorEnumerate.next,stop])
-  | @cons s t x xs step _ ih =>
-    intro c room
-    simp only [List.length_cons] at room
-    have cv := wide_val (n := c) (by omega)
-    obtain ⟨z,add,wadd,zv⟩ := Straight.plusSize (wide c) 1#usize (by rw [cv]; scalar_tac)
-    have z_ : z = wide (c+1) := UScalar.eq_of_val_eq (by rw [zv,cv,wide_val (by omega)]; rfl)
-    rw [List.zipIdx_cons,List.map_cons]
-    refine .cons (t := ⟨t,wide (c+1)⟩) ?_ (ih (c+1) (by omega))
-    rw [← z_]
-    simp [core.iter.adapters.enumerate.IteratorEnumerate.next,step,add]
 
 /-- A row leads to its output section. -/
 theorem hosts (output : Std.U32) (p : Row) : ∃ r, bald_layout_placement.PlacementTarget.output_section p.out_sec = ok r ∧
@@ -92,17 +75,19 @@ private theorem ids {a b : Nat} (ha : a < 2^32) (hb : b < 2^32) :
 
 /-- What one worker returns for a file. -/
 theorem file_exact (output : Std.U32) {file : Nat} (few : file < 2^32) (rows : Slice Row) (short : rows.val.length < 2^32) :
-    ∃ v, inputs_of.closure.Insts.CoreOpsFunctionFnTuplePairUsizeShared3Mut4SlicePlacementVecPairU64InputSectionId.call output
+    ∃ v, inputs_of.closure.Insts.CoreOpsFunctionFnTuplePairUsizeShared2PlacementsVecPairU64InputSectionId.call output
       (wide file,rows) = ok v ∧ v.val = mine output file rows.val := by
-  have room : rows.val.length ≤ Std.Usize.max := rows.property
-  have all := numbered (Iterator.Yields.ofSlice rows 0) 0 (by simp)
-  rw [List.drop_zero] at all
-  have kept := all.filter inputs_of.closure.closure.Insts.CoreOpsFunctionFnMutTupleShared8PairUsizeShared6PlacementBool output
-    (fun e => Hosts output e.2) fun ⟨n,p⟩ _ => by
+  let d : Row := ⟨0#u32,0#u64⟩
+  let row := fun i : Std.Usize => rows.val[i.val]?.getD d
+  have kept := (FileIndices.all rows).filter inputs_of.closure.closure.Insts.CoreOpsFunctionFnMutTupleShared6UsizeBool
+    (rows,output) (fun i => Hosts output (row i)) fun i mem => by
+      obtain ⟨get,_⟩ := FileIndices.pick rows d i mem
+      let p := row i
       obtain ⟨r,run,is⟩ := hosts output p
-      change inputs_of.closure.closure.Insts.CoreOpsFunctionFnMutTupleShared8PairUsizeShared6PlacementBool.call_mut output (n,p) = _
-      unfold inputs_of.closure.closure.Insts.CoreOpsFunctionFnMutTupleShared8PairUsizeShared6PlacementBool.call_mut
-      simp only [uncurry,run,bind_ok]
+      change inputs_of.closure.closure.Insts.CoreOpsFunctionFnMutTupleShared6UsizeBool.call_mut (rows,output) i = _
+      unfold inputs_of.closure.closure.Insts.CoreOpsFunctionFnMutTupleShared6UsizeBool.call_mut
+      change Slice.index_usize rows i = ok p at get
+      simp only [uncurry,bald_layout_placement.Placements.target,get,run,bind_ok]
       have same : core.option.PartialEqOption.eq bald_layout_merge_types.OutputSectionId.Insts.CoreCmpPartialEqOutputSectionId r (some output) =
           ok (Hosts output p) := by
         cases r with
@@ -111,26 +96,24 @@ theorem file_exact (output : Std.U32) {file : Nat} (few : file < 2^32) (rows : S
           simp only [core.option.PartialEqOption.eq,bald_layout_merge_types.OutputSectionId.Insts.CoreCmpPartialEqOutputSectionId.eq,ok.injEq]
           rw [Bool.eq_iff_iff,decide_eq_true_eq,← is,Option.some.injEq]
       rw [same,bind_ok]
-  have made := kept.map inputs_of.closure.closure_1.Insts.CoreOpsFunctionFnMutTuplePairUsizeShared6PlacementPairU64InputSectionId
-    (wide file) (fun e => (e.2.offset,(⟨small file,small e.1.val⟩ : Id))) fun e me => by
-      obtain ⟨⟨p,n⟩,mn,rfl⟩ := List.mem_map.mp (List.mem_filter.mp me).1
-      have low : n < rows.val.length := by simpa using (List.mem_zipIdx mn).2.1
-      change inputs_of.closure.closure_1.Insts.CoreOpsFunctionFnMutTuplePairUsizeShared6PlacementPairU64InputSectionId.call_mut (wide file) (wide n,p) = _
-      unfold inputs_of.closure.closure_1.Insts.CoreOpsFunctionFnMutTuplePairUsizeShared6PlacementPairU64InputSectionId.call_mut
-      simp only [uncurry,ids few (show n < 2^32 by omega),bind_ok,wide_val (show n ≤ Std.Usize.max by omega)]
+  have made := kept.map inputs_of.closure.closure_1.Insts.CoreOpsFunctionFnMutTupleUsizePairU64InputSectionId
+    (rows,wide file) (fun i => ((row i).offset,(⟨small file,small i.val⟩ : Id))) fun i mem => by
+      obtain ⟨get,inside⟩ := FileIndices.pick rows d i (List.mem_filter.mp mem).1
+      have repr : wide i.val = i := UScalar.eq_of_val_eq (wide_val (by scalar_tac))
+      have build := ids few (show i.val < 2^32 by omega)
+      rw [repr] at build
+      change inputs_of.closure.closure_1.Insts.CoreOpsFunctionFnMutTupleUsizePairU64InputSectionId.call_mut (rows,wide file) i = _
+      simp only [inputs_of.closure.closure_1.Insts.CoreOpsFunctionFnMutTupleUsizePairU64InputSectionId.call_mut,uncurry,
+            bald_layout_placement.Placements.at,get,build,bind_ok,row]
   obtain ⟨v,run,is⟩ := made.collect (by
     rw [List.length_map]
-    exact (List.length_filter_le _ _).trans (by simp))
+    exact (List.length_filter_le _ _).trans (by simp [FileIndices.indices]))
   refine ⟨v,?_,is.trans ?_⟩
-  · unfold inputs_of.closure.Insts.CoreOpsFunctionFnTuplePairUsizeShared3Mut4SlicePlacementVecPairU64InputSectionId.call
-    simp only [core.slice.Slice.iter,core.iter.traits.iterator.Iterator.enumerate.trait_default,core.iter.traits.iterator.Iterator.enumerate.default,
-      core.iter.traits.iterator.Iterator.filter.default,core.iter.traits.iterator.Iterator.map.default,bind_ok]
+  · unfold inputs_of.closure.Insts.CoreOpsFunctionFnTuplePairUsizeShared2PlacementsVecPairU64InputSectionId.call
+    simp only [bald_layout_placement.Placements.len,core.iter.traits.iterator.Iterator.filter.default,
+      core.iter.traits.iterator.Iterator.map.default,bind_ok]
     exact run
-  unfold mine
-  rw [List.filter_map,List.map_map]
-  refine List.map_congr_left fun e me => ?_
-  have low : e.2 < rows.val.length := by simpa using (List.mem_zipIdx (List.mem_filter.mp me).1).2.1
-  simp only [Function.comp_apply,wide_val (show e.2 ≤ Std.Usize.max by omega)]
+  exact FileIndices.selected rows d (Hosts output) fun n p => (p.offset,(⟨small file,small n⟩ : Id))
 
 #print axioms file_exact
 /-- All inputs of the output section, file by file. -/
@@ -138,7 +121,7 @@ def held (output : Std.U32) (rows : List (Slice Row)) : List (Std.U64 × Id) := 
 
 private theorem files_exact (output : Std.U32) : ∀ (rows : List (Slice Row)) (k : Nat) (ys : List (Std.Usize × Slice Row)),
     (∀ r ∈ rows, r.val.length < 2^32) → k + rows.length < 2^32 → ys.map (·.2) = rows → ys.map (·.1.val) = List.range' k rows.length →
-    ∃ vs, bald_par.each (inputs_of.closure.Insts.CoreOpsFunctionFnTuplePairUsizeShared3Mut4SlicePlacementVecPairU64InputSectionId.call output) ys = ok vs ∧
+    ∃ vs, bald_par.each (inputs_of.closure.Insts.CoreOpsFunctionFnTuplePairUsizeShared2PlacementsVecPairU64InputSectionId.call output) ys = ok vs ∧
       vs.flatMap (·.val) = (rows.zipIdx k).flatMap fun e => mine output e.2 e.1.val
   | [], k, ys, _, _, items, _ => by
     obtain rfl : ys = [] := List.map_eq_nil_iff.mp items
@@ -240,7 +223,7 @@ theorem inputs_end (par : bald_par.Par) {rows : Slice (Slice Row)} (output : Std
     exact this ran
   have gives := ParLaws.gives_map (inst := rayon.iter.enumerate.Enumerate.Insts.RayonIterParallelIteratorPairUsizeClause0_Clause0_Item
       (rayon.slice.Iter.Insts.RayonIterIndexedParallelIteratorSharedT (Slice Row)))
-    inputs_of.closure.Insts.CoreOpsFunctionFnTuplePairUsizeShared3Mut4SlicePlacementVecPairU64InputSectionId output
+    inputs_of.closure.Insts.CoreOpsFunctionFnTuplePairUsizeShared2PlacementsVecPairU64InputSectionId output
     (ParLaws.gives_enumerate (inst := rayon.slice.Iter.Insts.RayonIterIndexedParallelIteratorSharedT (Slice Row))
       (i := ⟨par,rows⟩) (ParLaws.gives_iter par rows) count) ran
   obtain ⟨placed,made,rfl⟩ := ParLaws.collect_ok gives (by rw [many,same]; exact rows.property)

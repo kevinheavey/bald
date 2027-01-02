@@ -1,6 +1,6 @@
 use bald_elf_types::SHF_GROUP;
 use bald_input_types::{FileId, FileRef, InputSectionId, SectionId};
-use bald_layout_placement::{DROPPED, Placement};
+use bald_layout_placement::{DROPPED, Placements};
 use bald_par::Once;
 use rustc_hash::FxHashMap;
 
@@ -13,7 +13,7 @@ impl<'link> Survivors<'link> {
     pub fn find(
         &self,
         files: &[FileRef<'link>],
-        placements: &[&mut [Placement]],
+        placements: &[Placements],
         fi: usize,
         target: SectionId,
     ) -> Option<(u32, u64)> {
@@ -26,7 +26,7 @@ impl<'link> Survivors<'link> {
                 })
             });
             let twin = twins.get(&InputSectionId::new(FileId::from_usize_unchecked(fi), target))?;
-            let p = placements[twin.file().index()][twin.section().index()];
+            let p = placements[twin.file().index()].at(twin.section().index());
             return Some((p.out_sec.output_section()?.get(), p.offset));
         }
         let names = self.names.get_or_init(|| {

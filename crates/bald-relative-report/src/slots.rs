@@ -63,7 +63,7 @@ pub fn report(
             if records.is_empty() {
                 return Ok(());
             }
-            let placement = &layout.sections.placements[fi][si];
+            let placement = &layout.sections.placements[fi].at(si);
             if section.sh_flags & SHF_ALLOC == 0 || placement.out_sec == DROPPED || placement.out_sec == MERGE_SEC {
                 continue;
             }

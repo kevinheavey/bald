@@ -12,9 +12,8 @@ use bald_layout_builtin_segments::insert_data_prefix;
 use bald_layout_control::SeparateCode;
 use bald_layout_dyn::DynShape;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_placement::{
-    BASE_ADDR, Deletions, LldSegments, Paging, SegmentRules, ehdr_size, header_segment, phdr_size,
-};
+use bald_layout_placement::{BASE_ADDR, Deletions, ehdr_size, header_segment, phdr_size};
+use bald_layout_placement_rules::{LldSegments, Paging, SegmentRules};
 use bald_layout_script_bounds::{Bound, target_symbols};
 use bald_layout_script_order::fed_sections;
 use bald_layout_script_pass as script;

@@ -81,11 +81,14 @@ impl<'link> Context<'_, 'link> {
     #[inline]
     fn finish(&self, job: &Job, object: FileRef<'link>, destination: &mut [u8]) -> Result<()> {
         let index = job.section.section().index();
-        let placement = self.layout.placements[job.section.file().index()][index];
+        let placement = self.layout.placements[job.section.file().index()].at(index);
         let output = &self.layout.outsecs[placement.out_sec.output_index()];
-        if let Some(array) =
-            bald_layout_placement::legacy::Array::for_section(object, job.section.section(), output, self.layout.lld)?
-        {
+        if let Some(array) = bald_layout_placement_rules::legacy::Array::for_section(
+            object,
+            job.section.section(),
+            output,
+            self.layout.lld,
+        )? {
             array.reverse(destination);
         }
         Ok(())
@@ -110,10 +113,10 @@ impl<'link> Context<'_, 'link> {
         // Plain copies need no retained transformation, even with a session.
         if object.relocation_count(index) == 0
             && object.relas_scratch(index)?.is_empty()
-            && bald_layout_placement::legacy::Array::for_section(
+            && bald_layout_placement_rules::legacy::Array::for_section(
                 object,
                 job.section.section(),
-                &self.layout.outsecs[self.layout.placements[job.section.file().index()][index].out_sec.output_index()],
+                &self.layout.outsecs[self.layout.placements[job.section.file().index()].target(index).output_index()],
                 self.layout.lld,
             )?
             .is_none()

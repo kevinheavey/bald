@@ -39,7 +39,7 @@ fn empty_body_aliases_keep_the_measured_base_until_the_next_owner_arrives() {
                 headers_size: 0,
                 assign_addresses: false,
                 base: 0x400000,
-                segments: bald_layout_placement::SegmentRules::gnu(true),
+                segments: bald_layout_placement_rules::SegmentRules::gnu(true),
                 headerless: false,
                 ..WalkOptions::default()
             },

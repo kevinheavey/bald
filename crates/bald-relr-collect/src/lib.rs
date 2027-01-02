@@ -6,7 +6,7 @@ use bald_got_key::{GotEntry, GotTarget};
 use bald_got_types::AddressEntry;
 use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, InputSymbolId, SectionRelocationId, SymbolId};
 use bald_layout_merge_types::OutputSection;
-use bald_layout_placement::{Deletions, Placement};
+use bald_layout_placement::{Deletions, Placements};
 use bald_layout_records::relr::EntrySize;
 use bald_layout_types::GlobalSet;
 use bald_reloc::{
@@ -19,9 +19,9 @@ use rayon::prelude::*;
 
 /// The exact layout state needed to discover RELR relocation sites.
 #[derive(Clone, Copy)]
-pub struct RelrLayout<'view, 'link> {
+pub struct RelrLayout<'view> {
     pub outsecs: &'view [OutputSection],
-    pub placements: &'view [&'link mut [Placement]],
+    pub placements: &'view [Placements],
     pub got: &'view bald_got_types::GotTable,
     pub got_addr: u64,
     pub iplt: &'view bald_iplt_table::IpltTable,
@@ -78,7 +78,7 @@ pub fn relr_words_of(
     par: &bald_par::Par,
     files: &[FileRef],
     resolution: &Resolution,
-    layout: RelrLayout<'_, '_>,
+    layout: RelrLayout<'_>,
 ) -> Result<Vec<u64>> {
     let size =
         if layout.entry_size.bytes() == 4 { bald_elf_relr::WordSize::Four } else { bald_elf_relr::WordSize::Eight };
@@ -141,7 +141,7 @@ fn relr_input_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: b
     par: &bald_par::Par,
     files: &[FileRef],
     resolution: &Resolution,
-    layout: RelrLayout<'_, '_>,
+    layout: RelrLayout<'_>,
     tags: &bald_aarch64_memtag::relocations::Tags,
 ) -> Result<Vec<u64>> {
     let address_mask = if layout.unaligned_words { layout.entry_size.bytes() - 1 } else { 1 };
@@ -167,7 +167,7 @@ fn relr_input_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: b
             for run in layout.abs64_sites[fi].chunk_by(|a, b| a.section() == b.section()) {
                 let section = run[0].section();
                 let shndx = section.index();
-                let pl = &layout.placements[fi][shndx];
+                let pl = &layout.placements[fi].at(shndx);
                 if pl.out_sec == bald_layout_placement::EH_FRAME_SEC {
                     continue;
                 }
@@ -176,7 +176,7 @@ fn relr_input_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: b
                 let natural = obj.sections[shndx].sh_addralign;
                 let pack = relr_section::<CAPPED>(osec, natural);
                 let legacy = if matches!(osec.name.as_ref(), b".init_array" | b".fini_array") {
-                    bald_layout_placement::legacy::Array::for_section(obj, section, osec, layout.lld)?
+                    bald_layout_placement_rules::legacy::Array::for_section(obj, section, osec, layout.lld)?
                 } else {
                     None
                 };
@@ -205,7 +205,7 @@ fn relr_site<const TAGGED: bool>(
     fi: usize,
     files: &[FileRef],
     resolution: &Resolution,
-    layout: RelrLayout<'_, '_>,
+    layout: RelrLayout<'_>,
     tags: &bald_aarch64_memtag::relocations::Tags,
     rela: &bald_elf_abi::Rela,
     coordinates: (bool, u64, u64, u64),
@@ -223,7 +223,7 @@ fn relr_sparse_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: 
     fi: usize,
     files: &[FileRef],
     resolution: &Resolution,
-    layout: RelrLayout<'_, '_>,
+    layout: RelrLayout<'_>,
     tags: &bald_aarch64_memtag::relocations::Tags,
     address_mask: u64,
 ) -> Result<Vec<u64>> {
@@ -232,7 +232,7 @@ fn relr_sparse_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: 
     for site in &layout.abs64_sites[fi] {
         let section = site.section();
         let shndx = section.index();
-        let pl = &layout.placements[fi][shndx];
+        let pl = &layout.placements[fi].at(shndx);
         if pl.out_sec == bald_layout_placement::EH_FRAME_SEC {
             continue;
         }
@@ -247,7 +247,7 @@ fn relr_sparse_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: 
             rela.r_offset
         };
         let offset = if matches!(output.name.as_ref(), b".init_array" | b".fini_array") {
-            bald_layout_placement::legacy::offset(obj, section, output, offset, layout.lld)?
+            bald_layout_placement_rules::legacy::offset(obj, section, output, offset, layout.lld)?
         } else {
             offset
         };
@@ -318,7 +318,7 @@ fn relr_addresses(
     par: &bald_par::Par,
     files: &[FileRef],
     resolution: &Resolution,
-    layout: RelrLayout<'_, '_>,
+    layout: RelrLayout<'_>,
 ) -> Result<Vec<u64>> {
     let empty = bald_aarch64_memtag::relocations::Tags::default();
     let tags = layout.memtag.unwrap_or(&empty);

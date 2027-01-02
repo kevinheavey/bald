@@ -13,7 +13,7 @@ use bald_elf_types::{Arch, SHF_INFO_LINK, SHT_REL, SHT_RELA};
 use bald_folded_sections::FoldedSections;
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_placement::{Deletions, Placement};
+use bald_layout_placement::{Deletions, Placement, Placements};
 use bald_layout_types::OutputRelocationPlan;
 
 /// The relocation sections, and which output sections a kept record names
@@ -27,7 +27,7 @@ pub fn plan_sections_with_pool(
     (enabled, lld): (bool, bool),
     arch: Arch,
     files: &[FileRef],
-    placements: &[&mut [Placement]],
+    placements: &[Placements],
     outsecs: &mut Vec<OutputSection>,
     (deletions, folded, eh): (
         &Deletions,
@@ -53,7 +53,7 @@ pub fn plan_sections_with_pool(
         .or(eh.0);
 
     let noload: FxHashSet<_> = plans.iter().filter(|p| p.noload()).map(|p| p.out_sec).collect();
-    let local_target = |placement: &Placement| {
+    let local_target = |placement: Placement| {
         placement
             .out_sec
             .output_section()

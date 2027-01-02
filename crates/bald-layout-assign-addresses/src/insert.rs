@@ -6,7 +6,8 @@ use bald_arithmetic::align_up_pow2 as align_up;
 use bald_layout_assign_state::PreparedScript;
 use bald_layout_builtin_segments::{BuiltinLayout, has_insert_relro, has_relro};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_placement::{LldSegments, Paging, Placement, Segment, SegmentRules, ehdr_size, phdr_size};
+use bald_layout_placement::{Placements, Segment, ehdr_size, phdr_size};
+use bald_layout_placement_rules::{LldSegments, Paging, SegmentRules};
 use bald_layout_script_output::data_writes;
 use bald_layout_script_pass::{InsertSymbols, SymbolReplay};
 use bald_layout_script_state::{ScriptLayoutInputs, ScriptSymbols};
@@ -56,7 +57,7 @@ pub(super) fn assign(
     input: AddressInputs<'_, '_, '_>,
     script: &bald_script_sections::Sections,
     outputs: &mut [OutputSection],
-    placements: &mut [&mut [Placement]],
+    placements: &mut [Placements],
     initial_segments: Vec<Segment>,
     mut data: Vec<ScriptDataSite>,
     mut fills: Vec<ScriptWrite>,

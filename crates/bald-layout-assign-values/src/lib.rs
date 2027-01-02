@@ -12,7 +12,7 @@ use bald_layout_assign_state::{PreparedLayout, PreparedSymbols};
 use bald_layout_assign_symbols::prep::{GlobalPrep, missing_section};
 use bald_layout_assign_symbols::{PrefetchStage, section_sym_value};
 use bald_layout_linker_names::LinkerNames;
-use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement, symbol_section};
+use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement, Placements, symbol_section};
 use bald_layout_symbol_range::{array_lookup_name, gnu_missing_array_owner};
 use bald_layout_types::CopyRelocation;
 use bald_parallel_write::prefetch_read;
@@ -87,18 +87,18 @@ pub struct GlobalResolvePolicy<'a> {
 }
 /// The section of a definition and its place, if the file has a place for it.
 #[inline(always)]
-fn placed_section<'p>(
+fn placed_section(
     object: &FileRef<'_>,
     reference: InputSymbolId,
-    placements: &'p [Placement],
-) -> Option<(SectionId, &'p Placement)> {
+    placements: &Placements,
+) -> Option<(SectionId, Placement)> {
     let index = object.sym_real_section(reference.sym.index())?;
     let placement = placements.get(index.index())?;
     Some((index, placement))
 }
 /// The section of a definition in `.eh_frame`, whose places can change.
 #[inline(always)]
-fn unwind_section(placed: Option<(SectionId, &Placement)>) -> Option<SectionId> {
+fn unwind_section(placed: Option<(SectionId, Placement)>) -> Option<SectionId> {
     let (section, placement) = placed?;
     if placement.out_sec == EH_FRAME_SEC { Some(section) } else { None }
 }
@@ -372,7 +372,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             PrefetchStage::Object | PrefetchStage::Symbol => prefetch_read(symbol),
             PrefetchStage::Placement => {
                 if let Some(placement) =
-                    self.layout.sections.placements[reference.file.index()].get(usize::from(symbol.st_shndx))
+                    self.layout.sections.placements[reference.file.index()].slot(usize::from(symbol.st_shndx))
                 {
                     prefetch_read(placement);
                 }
@@ -386,7 +386,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
         &self,
         global: &Global<'link>,
         reference: InputSymbolId,
-        (object, symbol, placed): (&FileRef<'link>, &Sym, Option<(SectionId, &Placement)>),
+        (object, symbol, placed): (&FileRef<'link>, &Sym, Option<(SectionId, Placement)>),
         value: u64,
         stub: Option<SymbolValue>,
     ) -> Result<Option<GlobalOut<'link>>> {
@@ -829,7 +829,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             Definition::Section(reference) => {
                 let object = &self.files[reference.file.index()];
                 let symbol = &object.symbols[reference.sym.index()];
-                let placed = placed_section(object, reference, placements[reference.file.index()]);
+                let placed = placed_section(object, reference, &placements[reference.file.index()]);
                 self.prep.note_merge_section(symbol, placed);
                 if placed.is_some_and(|(_, placement)| placement.out_sec == DROPPED) {
                     *assigned = SymbolValue::ZERO;

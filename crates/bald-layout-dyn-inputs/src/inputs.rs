@@ -5,7 +5,7 @@ use bald_iplt_table::IpltTable;
 use bald_layout_dyn_scan::{ScanOptions, ScanPre, scan_pre};
 use bald_layout_dyn_select::{ImportFlags, RefFlags};
 use bald_layout_import_flags::{dense_imports, sparse_imports};
-use bald_layout_placement::{Placement, ScanTargets};
+use bald_layout_placement::{Placements, ScanTargets};
 use bald_layout_script_types::OutSecs;
 use bald_layout_types::GlobalSet;
 use bald_resolve_types::{Definition, Resolution};
@@ -39,14 +39,14 @@ pub fn collect(
     dsos: &[bald_dynamic::SharedObject],
     resolution: &Resolution,
     outsecs: &OutSecs,
-    (placements, folds): (&[&mut [Placement]], &[SectionFold]),
+    (placements, folds): (&[Placements], &[SectionFold]),
     scan_options: ScanOptions<'_>,
     pre: Option<ScanPre>,
 ) -> Result<DynamicInputs> {
     let pre = match pre {
         Some(pre) => pre,
         None => {
-            let views: Vec<_> = placements.iter().map(|p| ScanTargets::new(p)).collect();
+            let views: Vec<_> = placements.iter().map(ScanTargets::new).collect();
             let flags: Vec<u64> = outsecs.secs.iter().map(|section| section.flags).collect();
             scan_pre(par, files, dsos, resolution, &views, &flags, scan_options, None)?
         }
@@ -221,7 +221,7 @@ pub fn collect(
             .map(|(file, scan)| {
                 crate::eligibility::retain_local_targets(
                     files[file],
-                    placements[file],
+                    &placements[file],
                     FileId::from_usize_unchecked(file),
                     &folded,
                     &mut scan.absolute_sites,
@@ -300,8 +300,8 @@ pub fn collect(
     got.short_reach = narrow_got;
     if scan_options.arch == bald_elf_types::Arch::M68k && narrow_got {
         bald_reloc_scan_m68k::arrange_got(files, resolution, &mut got, |file, section| {
-            placements[file][section]
-                .out_sec
+            placements[file]
+                .target(section)
                 .output_section()
                 .is_some_and(|output| outsecs.secs[output].flags & bald_elf_types::SHF_ALLOC != 0)
         })?;

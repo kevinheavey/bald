@@ -114,7 +114,7 @@ pub fn prepare(files: &[FileRef], bin: &mut Bin<'_>, arch: Arch) -> Result<Vec<P
                 bald_arithmetic::checked_align_up_pow2(cursor, alignment)
                     .context("partial-link section alignment overflows u64")?
             };
-            bin.placements[file][section].offset = offset;
+            bin.placements[file].set_offset(section, offset);
             cursor = offset
                 .checked_add(object.section_geometry(section).0)
                 .context("partial-link section extent overflows u64")?;
@@ -160,7 +160,7 @@ pub fn unwind_tails(
             let object = input.object();
             let bin = &*bin;
             object.eh_frame_sections().filter_map(move |section| {
-                let placement = bin.placements[input.file().index()][section];
+                let placement = bin.placements[input.file().index()].at(section);
                 let out = placement.out_sec.output_section()?;
                 let id = SectionId::from_usize_unchecked(section);
                 let size = object.section_geometry(section).0 - deletions.total(input.id(id));
@@ -193,7 +193,7 @@ pub fn fill(
     out: &mut bald_output_rel_copy::image::Image,
 ) -> Result<()> {
     for pad in pads {
-        let placement = bin.placements[pad.input.file().index()][pad.input.section().index()];
+        let placement = bin.placements[pad.input.file().index()].at(pad.input.section().index());
         let mut at = offsets[placement.out_sec.output_index()] + placement.offset - pad.bytes;
         let mut left = pad.bytes;
         let instruction: &[u8] = if arch.is_loongarch() {

@@ -2,7 +2,7 @@
 //! reference outlives TLS relaxation.
 use bald_args_diagnostics::Diagnostics;
 use bald_input_types::FileRef;
-use bald_layout_placement::{DROPPED, EH_FRAME_SEC, MERGE_SEC, Placement};
+use bald_layout_placement::{DROPPED, EH_FRAME_SEC, MERGE_SEC, Placements};
 use bald_reloc_scan::ScanResult;
 use bald_resolve_types::{Definition, Resolution};
 use bald_undefined_references::{Locations, lines::LineCache, lld_references};
@@ -16,7 +16,7 @@ pub(crate) fn settle_surviving(
     diagnostics: &Diagnostics,
     files: &[FileRef<'_>],
     resolution: &mut Resolution<'_>,
-    placements: &[&mut [Placement]],
+    placements: &[Placements],
     scans: &[ScanResult],
 ) {
     for name in [&b"__tls_get_addr"[..], b"___tls_get_addr", b"__tls_get_offset"] {

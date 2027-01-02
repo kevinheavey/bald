@@ -2,7 +2,7 @@ use anyhow::Result;
 use bald_elf_types::{SHF_ALLOC, SHF_LINK_ORDER, SHF_MERGE, SHT_PROGBITS};
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_merge_types::OutputSection;
-use bald_layout_placement::{Deletions, Placement};
+use bald_layout_placement::{Deletions, Placements};
 use bald_layout_script_types::ScriptSecPlan;
 use rustc_hash::FxHashMap;
 
@@ -38,7 +38,7 @@ pub fn place(
     wanted: &mut [InputSectionId],
     files: &[FileRef],
     deletions: &Deletions,
-    placements: &mut [&mut [Placement]],
+    placements: &mut [Placements],
     outsecs: &mut [OutputSection],
     plans: &mut [ScriptSecPlan],
     link_order_inputs: &[InputSectionId],
@@ -52,14 +52,14 @@ pub fn place(
     bald_layout_bin_script::order_profile_inputs(files, link_order_inputs, plans, &ranks, |id| {
         let fi = id.file().index();
         let si = id.section().index();
-        placements[fi][si].out_sec.output_section().is_some_and(|out| movable(&files[fi], si, &outsecs[out]))
+        placements[fi].target(si).output_section().is_some_and(|out| movable(&files[fi], si, &outsecs[out]))
     })?;
     let orphans = bald_layout_bin_order::ranked_orphans(wanted, placements, plans.iter().map(|plan| plan.out_sec));
     bald_layout_bin_order::place_first(par, &orphans, files, deletions, placements, outsecs, incremental)?;
     let positions: FxHashMap<_, _> = plans.iter().flat_map(ScriptSecPlan::input_positions).collect();
     // The report must describe the constrained order, not the requested rank.
     wanted.sort_by_key(|id| {
-        let p = &placements[id.file().index()][id.section().index()];
+        let p = &placements[id.file().index()].at(id.section().index());
         (p.out_sec.output_section(), positions.get(id).copied().unwrap_or(p.offset))
     });
     Ok(())

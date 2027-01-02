@@ -53,7 +53,7 @@ pub fn visit<'a, const WIDE: bool>(
     index: usize,
     value: &mut SymbolValue,
     flag: &mut u8,
-) -> (Option<(SectionId, &'a Placement)>, bool) {
+) -> (Option<(SectionId, Placement)>, bool) {
     let (address, placed, dropped) = super::evaluate(layout, file_index, object, index);
     *value = SymbolValue::resolved(address);
     let symbol = &object.symbols[index];

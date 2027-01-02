@@ -5,7 +5,7 @@ use bald_elf_types::{Arch, SHF_ALLOC, SHT_REL, SHT_RELA};
 use bald_input_types::{FileRef, InputSectionId, SectionRelocationId};
 use bald_iplt_table::IpltTable;
 use bald_layout_dynamic_inputs::{Group, Groups, Source};
-use bald_layout_placement::{Deletions, Placement};
+use bald_layout_placement::{Deletions, Placements};
 use bald_layout_script_types::{OutSecs, ScriptItem, ScriptSecPlan};
 use bald_layout_types::{AuthDataSites, DynInfo};
 use bald_resolve_types::Resolution;
@@ -14,12 +14,12 @@ use bald_script_sections::{InputSpecId, Place, Sections};
 use rustc_hash::FxHashMap;
 use std::collections::BTreeMap;
 
-pub struct Context<'a, 'link> {
+pub struct Context<'a> {
     pub arch: Arch,
     pub lld: bool,
     pub pic: bool,
     pub pack_relr: bool,
-    pub placements: &'a [&'link mut [Placement]],
+    pub placements: &'a [Placements],
     pub sites: &'a [Vec<SectionRelocationId>],
     pub auth: Option<&'a AuthDataSites>,
     pub global_flags: &'a [u8],
@@ -39,7 +39,7 @@ pub fn configure<'link>(
     outsecs: &mut OutSecs,
     plans: &mut [ScriptSecPlan],
     info: &mut DynInfo,
-    cx: Context<'_, '_>,
+    cx: Context<'_>,
 ) -> Result<()> {
     let Some(script) = script.filter(|_| !cx.lld) else {
         return Ok(());
@@ -273,7 +273,7 @@ pub fn configure<'link>(
 
 /// Refresh provisional INSERT sizes after the parallel input scans have joined.
 #[cold]
-pub fn refresh(plans: &[ScriptSecPlan], outsecs: &mut OutSecs, placements: &mut [&mut [Placement]]) -> Result<()> {
+pub fn refresh(plans: &[ScriptSecPlan], outsecs: &mut OutSecs, placements: &mut [Placements]) -> Result<()> {
     let made = bald_layout_bin_script::linker_made(&outsecs.secs);
     for plan in
         plans.iter().filter(|plan| plan.items.iter().any(|item| matches!(item, ScriptItem::DynamicRelocations { .. })))

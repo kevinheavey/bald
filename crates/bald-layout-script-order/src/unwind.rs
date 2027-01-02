@@ -2,6 +2,7 @@
 //! orphans: the rebuilt unwind header and `.dynbss` are initially SHT_NULL.
 use bald_elf_types::SHT_NULL;
 use bald_layout_merge_types::OutputSectionId;
+use bald_layout_placement::Placements;
 use bald_layout_script_types::{LinkerMade, ScriptItem, ScriptSecPlan};
 
 pub fn input_types(
@@ -9,7 +10,7 @@ pub fn input_types(
     made: &[LinkerMade],
     frame_type: u32,
     files: &[bald_input_types::FileRef<'_>],
-    placements: &[&mut [bald_layout_placement::Placement]],
+    placements: &[Placements],
 ) -> Vec<(OutputSectionId, u32)> {
     let kind = |name: &[u8]| match name {
         b".eh_frame" => Some(frame_type),

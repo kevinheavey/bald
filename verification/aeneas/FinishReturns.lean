@@ -297,6 +297,7 @@ private theorem map_id (p : Placement) (i : Nat) (few : i < 2^32) (two : p.out_s
     simp only [merge,lift,bind_ok,le,le',ite_true,massert]
   · rw [UScalar.cast_val_eq,wide]; exact Nat.mod_eq_of_lt few
 
+open core.iter.traits.iterator in
 theorem from_assigned_returns {shards offsets : Std.Usize} (c : finish_merge_dedup.closure shards offsets) (inputs : alloc.vec.Vec bald_input_types.InputSectionId)
     (placements : Slice (Slice Placement)) (listed : Listed inputs.val placements.val) (owns : ∀ i < inputs.val.length, Owns c i) :
     Returns (bald_layout_placement.merge.MergeRows.from_assigned (finish_merge_dedup.closure.Insts.CoreOpsFunctionFnMutTupleUsizeFragMap shards offsets) inputs placements c) := by
@@ -323,16 +324,18 @@ theorem from_assigned_returns {shards offsets : Std.Usize} (c : finish_merge_ded
   first
     | simp only [core.iter.traits.iterator.Iterator.map.default,bind_ok,made]
       exact ⟨_,rfl⟩
-    | have checked : bald_layout_placement.merge.MergeRows.from_assigned_loop (finish_merge_dedup.closure.Insts.CoreOpsFunctionFnMutTupleUsizeFragMap shards offsets)
-          ⟨⟨alloc.vec.Vec.deref inputs,0⟩,0#usize⟩ placements = ok true := by
-        have ends : Ends (bald_layout_placement.merge.MergeRows.from_assigned_loop (finish_merge_dedup.closure.Insts.CoreOpsFunctionFnMutTupleUsizeFragMap shards offsets)
-            ⟨⟨alloc.vec.Vec.deref inputs,0⟩,0#usize⟩ placements) fun b => b = true := by
-          unfold bald_layout_placement.merge.MergeRows.from_assigned_loop
-          refine Ends.loops (fun e : core.iter.adapters.enumerate.Enumerate (core.slice.iter.Iter bald_input_types.InputSectionId) => e.iter.slice = alloc.vec.Vec.deref inputs ∧ e.count.val = e.iter.i)
-            (fun e => inputs.val.length - e.iter.i) ?_ ⟨rfl,rfl⟩
-          rintro ⟨it,count⟩ ⟨is,at_⟩
-          dsimp only at is at_
-          unfold bald_layout_placement.merge.MergeRows.from_assigned_loop.body core.iter.adapters.enumerate.IteratorEnumerate.next
+    | let test := bald_layout_placement.merge.MergeRows.from_assigned.closure.Insts.CoreOpsFunctionFnMutTuplePairUsizeShared1InputSectionIdBool
+          (finish_merge_dedup.closure.Insts.CoreOpsFunctionFnMutTupleUsizeFragMap shards offsets)
+      have ends : Ends (Iterator.find.default (IteratorEnumerate (IteratorSliceIter bald_input_types.InputSectionId)) test.negate
+          ⟨⟨alloc.vec.Vec.deref inputs,0⟩,0#usize⟩ placements) fun result => result.1 = none := by
+          unfold Iterator.find.default
+          refine Ends.loops (fun e : core.iter.adapters.enumerate.Enumerate (core.slice.iter.Iter bald_input_types.InputSectionId) × Slice (Slice Placement) =>
+            e.1.iter.slice = alloc.vec.Vec.deref inputs ∧ e.1.count.val = e.1.iter.i ∧ e.2 = placements)
+            (fun e => inputs.val.length - e.1.iter.i) ?_ ⟨rfl,rfl,rfl⟩
+          rintro ⟨⟨it,count⟩,places⟩ ⟨is,at_,rows⟩
+          dsimp only at is at_ rows
+          subst places
+          simp only [uncurry,IteratorEnumerate,core.iter.adapters.enumerate.IteratorEnumerate.next]
           obtain ⟨⟨o,it1⟩,run⟩ := element_returns it
           have run' : (core.iter.traits.iterator.IteratorSliceIter bald_input_types.InputSectionId).next it = ok (o,it1) := run
           obtain ⟨keeps,_,go⟩ := next_element _ run
@@ -356,14 +359,21 @@ theorem from_assigned_returns {shards offsets : Std.Usize} (c : finish_merge_ded
             have get1 : Slice.index_usize placements (UScalar.cast .Usize s.file) = ok file := by simp [Slice.index_usize,small_size,h1]
             have get2 : Slice.index_usize file (UScalar.cast .Usize s.section) = ok p := by simp [Slice.index_usize,small_size,h2]
             have same : (UScalar.cast .Usize m : Std.Usize) = count := UScalar.eq_of_val_eq (by rw [small_size,value,at_])
-            simp only [plus,bind_ok,uncurry,bald_input_types.InputSectionId.impl.file,bald_input_types.InputSectionId.impl.section,bald_input_types.FileId.index,bald_input_types.SectionId.index,get1,get2,named,
+            simp only [plus,bind_ok,bind_tc_ok,uncurry,test,core.ops.function.FnMut.negate,
+              bald_layout_placement.merge.MergeRows.from_assigned.closure.Insts.CoreOpsFunctionFnMutTuplePairUsizeShared1InputSectionIdBool,
+              bald_layout_placement.merge.MergeRows.from_assigned.closure.Insts.CoreOpsFunctionFnMutTuplePairUsizeShared1InputSectionIdBool.call_mut,
+              bald_input_types.InputSectionId.impl.file,bald_input_types.InputSectionId.impl.section,bald_input_types.FileId.index,
+              bald_input_types.SectionId.index,get1,bald_layout_placement.Placements.at,get2,named,
               core.option.Option.is_some_and,bald_layout_placement.merge.MergeRows.from_assigned.closure.closure.Insts.CoreOpsFunctionFnOnceTupleMergeMapIdBool.call_once,bald_layout_merge_types.MergeMapId.index,
-              same,decide_true,ite_true]
+              same,decide_true,ite_true,Bool.not_true,Bool.false_eq_true,ite_false]
             have lt := (List.getElem?_eq_some_iff.mp here).1
-            exact Ends.ret ⟨⟨keeps.trans is,by dsimp only; rw [sum,next_,at_]; rfl⟩,by dsimp only; omega⟩
-        obtain ⟨b,run,rfl⟩ := ends
-        exact run
-      simp only [core.slice.Slice.iter,core.iter.traits.iterator.Iterator.enumerate.trait_default,core.iter.traits.iterator.Iterator.enumerate.default,core.iter.traits.iterator.Iterator.map.default,bind_ok,checked,massert,ite_true,made]
+            exact Ends.ret ⟨⟨keeps.trans is,by dsimp only; rw [sum,next_,at_]; rfl,rfl⟩,by dsimp only; omega⟩
+      obtain ⟨⟨bad,rest⟩,checked,ok_⟩ := ends
+      change bad = none at ok_
+      subst bad
+      dsimp only [test] at checked
+      simp only [core.slice.Slice.iter,Iterator.enumerate.trait_default,Iterator.enumerate.default,Iterator.map.default,
+        Iterator.all.default,bind_ok,checked,uncurry,Option.isNone,massert,ite_true,made]
       exact ⟨_,rfl⟩
 
 #print axioms input_sections_returns

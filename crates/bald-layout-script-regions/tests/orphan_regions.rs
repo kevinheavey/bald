@@ -1,6 +1,6 @@
 use bald_elf_types::{SHF_ALLOC, SHF_WRITE, SHT_PROGBITS};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_placement::{LldSegments, Paging, SegmentRules};
+use bald_layout_placement_rules::{LldSegments, Paging, SegmentRules};
 use bald_layout_script_regions::orphan_in;
 use bald_layout_script_state::{PassInputs, ScriptLayoutInputs};
 use bald_script_expr::{Assign, Expr};

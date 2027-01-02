@@ -4128,7 +4128,6 @@ dependencies = [
 name = "bald-layout-placement"
 version = "29.0.0"
 dependencies = [
- "anyhow",
  "bald-elf-abi",
  "bald-elf-types",
  "bald-failure",

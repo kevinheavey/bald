@@ -4,7 +4,7 @@ use bald_elf_types::SHF_ALLOC;
 use bald_error::invalid_invocation as invalid;
 use bald_layout_bin_script::output_alignment;
 use bald_layout_merge_types::OutputSectionId;
-use bald_layout_placement::Placement;
+use bald_layout_placement::Placements;
 use bald_layout_script_body_index::data::{needs_capture, needs_lma, update_output};
 use bald_layout_script_defaults::provide;
 use bald_layout_script_empty::{EmptySections, dropped::drops_load, removed_dot};
@@ -31,9 +31,9 @@ fn settles(inputs: &PassInputs<'_>) -> bool {
     let sections = inputs.layout.sections;
     !inputs.lld && !sections.default_precedes && (inputs.assign_addresses || sections.insert().is_some())
 }
-pub struct Walker<'pass, 'script, 'out, 'link> {
+pub struct Walker<'pass, 'script, 'out> {
     outsecs: &'out mut [bald_layout_merge_types::OutputSection],
-    placements: &'out mut [&'link mut [Placement]],
+    placements: &'out mut [Placements],
     inputs: &'pass PassInputs<'script>,
     body_assignments: FxHashMap<AssignId, bald_layout_script_body_index::BodyAssignment<'script>>,
     type_choices: RefCell<Option<Box<bald_script_type_choices::Choices>>>,
@@ -62,10 +62,10 @@ pub struct Walker<'pass, 'script, 'out, 'link> {
     empty: EmptySections,
     load_lmas: Option<Box<bald_layout_script_phdr::LldLoadLmas>>,
 }
-impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
+impl<'pass, 'script, 'out> Walker<'pass, 'script, 'out> {
     pub fn new(
         outsecs: &'out mut [bald_layout_merge_types::OutputSection],
-        placements: &'out mut [&'link mut [Placement]],
+        placements: &'out mut [Placements],
         (inputs, arch): (&'pass PassInputs<'script>, bald_elf_types::Arch),
         default_cursor: Option<bald_layout_script_defaults::DefaultCursor>,
     ) -> Result<Self> {

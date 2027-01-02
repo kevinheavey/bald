@@ -2,7 +2,7 @@ use anyhow::Result;
 use bald_args_diagnostics::Diagnostics;
 use bald_elf_types::Arch;
 use bald_input_types::{FileRef, InputSectionId, SectionRelocationId};
-use bald_layout_placement::Placement;
+use bald_layout_placement::Placements;
 use bald_layout_script_types::EhFrames;
 use bald_resolve_types::Resolution;
 use rayon::prelude::*;
@@ -13,7 +13,7 @@ pub fn collect(
     diagnostics: &Diagnostics,
     files: &[FileRef],
     resolution: &Resolution,
-    placements: &[&mut [Placement]],
+    placements: &[Placements],
     policy: bald_eh_frame_policy::Policy,
     (arch, branches, unwind, serial): (Arch, bool, &[InputSectionId], bool),
 ) -> (Result<EhFrames>, Result<Vec<Vec<SectionRelocationId>>>) {

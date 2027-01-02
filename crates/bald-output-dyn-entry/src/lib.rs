@@ -288,7 +288,7 @@ impl Records<'_, '_> {
         let p = placements
             .get(section.index())
             .internal_context("internal error: dynamic symbol references missing placement")?;
-        Ok((self.header_index(p)?, size))
+        Ok((self.header_index(&p)?, size))
     }
 
     /// The index in the section header table for what is placed here.

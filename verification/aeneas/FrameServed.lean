@@ -78,7 +78,7 @@ theorem target_exact {layout : EhLayout (σ := σ)} {obj : bald_input_types.Obje
     split
     · rfl
     simp only [empty,bind_ok,lift,bald_input_types.SymbolId.index,bald_input_types.FileId.index,bald_input_types.SectionId.index,symbol,
-      bald_elf_abi.Sym.sym_type,home,at_,one,bald_layout_placement.MERGE_SEC,merge,other,bald_input_types.InputSectionId.new,remap,core.slice.Slice.is_empty]
+      bald_elf_abi.Sym.sym_type,home,bald_layout_placement.Placements.at,at_,one,bald_layout_placement.MERGE_SEC,merge,other,bald_input_types.InputSectionId.new,remap,core.slice.Slice.is_empty]
     repeat' split
     all_goals first | rfl | simp_all
 

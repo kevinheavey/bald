@@ -9,7 +9,8 @@ use bald_layout_builtin_reuse::unpaged;
 use bald_layout_builtin_segments::BuiltinLayout;
 use bald_layout_control::{LayoutControl, SeparateCode};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_placement::{Placement, Segment, SegmentRules};
+use bald_layout_placement::{Placements, Segment};
+use bald_layout_placement_rules::SegmentRules;
 use bald_layout_script_order::Plan;
 use bald_layout_script_output::data_writes;
 use bald_layout_script_pass as script;
@@ -68,7 +69,7 @@ pub struct AssignedAddresses {
 pub fn assign_addresses(
     inputs: AddressInputs<'_, '_, '_>,
     outsecs: &mut [OutputSection],
-    placements: &mut [&mut [Placement]],
+    placements: &mut [Placements],
     mut segments: Vec<Segment>,
     script_plan: Option<Plan>,
     mut script_data: Vec<ScriptDataSite>,

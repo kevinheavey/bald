@@ -145,7 +145,7 @@ pub fn render(
                     out.extend_from_slice(&object.origin.source(object.name).display_bytes());
                     out.extend_from_slice(b":(");
                     out.extend_from_slice(object.section_name(header));
-                    if layout.placements[row.input.file().index()][section].out_sec
+                    if layout.placements[row.input.file().index()].target(section)
                         == bald_layout_placement::EH_FRAME_SEC
                     {
                         let _ = write!(out, "+0x{:x}", row.offset);
@@ -245,11 +245,11 @@ fn symbols<'a>(
             let offset = owner.offset;
             let value =
                 layout.deletions.map_or(symbol.st_value, |deletions| deletions.remap(id, symbol.st_value.into()).get());
-            let mut value = if layout.placements[file][section.index()].out_sec == bald_layout_placement::MERGE_SEC {
+            let mut value = if layout.placements[file].target(section.index()) == bald_layout_placement::MERGE_SEC {
                 let full = layout.full.expect("merged contribution");
-                let map = &full.sections.merge[layout.placements[file][section.index()].merge_map().index()];
+                let map = &full.sections.merge[layout.placements[file].at(section.index()).merge_map().index()];
                 layout.outsecs[output].addr + map.map_offset(symbol.st_value).unwrap_or(offset)
-            } else if layout.placements[file][section.index()].out_sec == bald_layout_placement::EH_FRAME_SEC {
+            } else if layout.placements[file].target(section.index()) == bald_layout_placement::EH_FRAME_SEC {
                 let full = layout.full.expect("unwind contribution");
                 full.synthetic
                     .eh

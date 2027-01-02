@@ -78,7 +78,7 @@ pub fn bin_sections<'link>(
     inputs: BinInputs<'_, 'link>,
     discarded: &[Option<Vec<bool>>],
 ) -> Result<Bin<'link>> {
-    let core = bin_core(
+    let mut core = bin_core(
         par,
         Some(inputs.diagnostics),
         inputs.storage,
@@ -90,12 +90,19 @@ pub fn bin_sections<'link>(
         None,
         None,
     )?;
-    bin_finish(par, inputs, core)
+    let mut placements = std::mem::take(&mut core.placements);
+    let mut bin = bin_finish(par, inputs, core, &mut placements)?;
+    bin.placements = placements;
+    Ok(bin)
 }
+
+/// Borrow the caller's placement tables so a concurrent scan can finish
+/// even if layout exits early. The caller restores them after joining.
 pub fn bin_finish<'link>(
     par: &bald_par::Par,
     inputs: BinInputs<'_, 'link>,
     core: BinCore<'link>,
+    placements: &mut [bald_layout_placement::Placements],
 ) -> Result<Bin<'link>> {
     let BinInputs {
         storage,
@@ -111,7 +118,7 @@ pub fn bin_finish<'link>(
     } = inputs;
     let BinCore {
         mut outsecs,
-        mut placements,
+        placements: _,
         placement_candidates,
         mut script_plans,
         merge_inputs,
@@ -134,7 +141,7 @@ pub fn bin_finish<'link>(
         && (opts.lld || opts.toc_sort)
         && files.first().is_some_and(|file| file.e_machine == bald_elf_types::EM_PPC64)
     {
-        bald_layout_bin_order::ppc64::sort_toc(par, files, deletions, &mut outsecs.secs, &mut placements, incremental)?;
+        bald_layout_bin_order::ppc64::sort_toc(par, files, deletions, &mut outsecs.secs, placements, incremental)?;
     }
     ordering::sort_init_priority(
         files,
@@ -148,7 +155,7 @@ pub fn bin_finish<'link>(
         &priority_inputs,
         &mut script_plans,
         &mut outsecs,
-        &mut placements,
+        placements,
     )?;
     if !opts.lld
         && !relocatable
@@ -162,7 +169,7 @@ pub fn bin_finish<'link>(
             || core_options.orphan_policy.unique()
             || files.iter().any(|file| file.section_features.has_gnu_mbind()))
     {
-        ordering::gnu_text::sort(par, files, deletions, &mut outsecs, &mut placements, incremental)?;
+        ordering::gnu_text::sort(par, files, deletions, &mut outsecs, placements, incremental)?;
     }
     ordering::apply_section_ordering(
         par,
@@ -171,7 +178,7 @@ pub fn bin_finish<'link>(
         (opts.section_ordering, opts.section_ordering_script),
         deletions,
         &mut outsecs,
-        &mut placements,
+        placements,
         incremental,
     )?;
     let early_shuffle = ordering::shuffle_before_ordering(
@@ -181,7 +188,7 @@ pub fn bin_finish<'link>(
         (opts.lld, relocatable, scripted, incremental),
         opts.section_order,
         deletions,
-        (&mut outsecs, &mut placements, &mut script_plans),
+        (&mut outsecs, placements, &mut script_plans),
     )?;
     let ordering_scripted = opts.script.is_some_and(|script| script.owns_addresses())
         && !(opts.lld && script_plans.is_empty() && opts.script.is_some_and(|script| script.insert().is_some()));
@@ -213,15 +220,15 @@ pub fn bin_finish<'link>(
     let symbol_order_after_graph = opts.lld && !opts.symbol_order.is_empty();
     let combine_prefix =
         symbol_order_after_graph && !scripted && script_plans.is_empty() && !opts.balanced_order.enabled();
-    let prefix = if combine_prefix && !relocatable { code_order.symbols(par, &placements) } else { Vec::new() };
+    let prefix = if combine_prefix && !relocatable { code_order.symbols(par, placements) } else { Vec::new() };
     if !opts.balanced_order.enabled() && !symbol_order_after_graph {
-        code_order.apply_symbols(par, &mut script_plans, &mut outsecs, &mut placements)?;
+        code_order.apply_symbols(par, &mut script_plans, &mut outsecs, placements)?;
     }
     if !opts.balanced_order.orders_code() {
-        code_order.apply_call_graph(par, &mut script_plans, prefix, &mut outsecs, &mut placements)?;
+        code_order.apply_call_graph(par, &mut script_plans, prefix, &mut outsecs, placements)?;
     }
     if symbol_order_after_graph && !opts.balanced_order.enabled() && !combine_prefix {
-        code_order.apply_symbols(par, &mut script_plans, &mut outsecs, &mut placements)?;
+        code_order.apply_symbols(par, &mut script_plans, &mut outsecs, placements)?;
     }
     if !early_shuffle {
         let script_controls_order = if matches!(
@@ -241,7 +248,7 @@ pub fn bin_finish<'link>(
             opts.section_order,
             deletions,
             &mut outsecs,
-            &mut placements,
+            placements,
             incremental,
         )?;
     }
@@ -251,7 +258,7 @@ pub fn bin_finish<'link>(
             bald_balanced_order::Input {
                 files,
                 resolution,
-                placements: &placements,
+                placements,
                 outsecs: &outsecs.secs,
                 options: opts.balanced_order,
                 diagnostics,
@@ -262,7 +269,7 @@ pub fn bin_finish<'link>(
             &mut order,
             files,
             deletions,
-            &mut placements,
+            placements,
             &mut outsecs.secs,
             &mut script_plans,
             &link_order_inputs,
@@ -273,7 +280,7 @@ pub fn bin_finish<'link>(
         }
     }
     if opts.balanced_order.enabled() {
-        code_order.apply_symbols(par, &mut script_plans, &mut outsecs, &mut placements)?;
+        code_order.apply_symbols(par, &mut script_plans, &mut outsecs, placements)?;
     }
     let link_order_targets = ordering::apply_link_order(
         par,
@@ -281,20 +288,20 @@ pub fn bin_finish<'link>(
         deletions,
         (&link_order_inputs, &mut script_plans),
         &mut outsecs.secs,
-        &mut placements,
+        placements,
         (incremental, opts.lld, opts.script.is_none()),
         None,
     )?;
-    bald_arm_purecode::merge(par, files, &placements, &mut outsecs.secs);
+    bald_arm_purecode::merge(par, files, placements, &mut outsecs.secs);
     let arm_exidx_deletions = if !relocatable {
         let policy = (opts.arm_merge_exidx, opts.lld, bald_arm_exidx::follows_script(opts.script));
-        bald_arm_exidx::reserve(par, files, &mut placements, &mut outsecs.secs, &mut script_plans, policy)
+        bald_arm_exidx::reserve(par, files, placements, &mut outsecs.secs, &mut script_plans, policy)
     } else {
-        bald_arm_exidx_relocatable::reserve(files, &mut placements, &mut outsecs.secs);
+        bald_arm_exidx_relocatable::reserve(files, placements, &mut outsecs.secs);
         Default::default()
     };
     if !opts.lld && !scripted && !relocatable {
-        ordering::sort_small_data(files, deletions, &mut outsecs, &mut placements)?;
+        ordering::sort_small_data(files, deletions, &mut outsecs, placements)?;
     }
     let merge;
     let many_merge_frags;
@@ -329,7 +336,7 @@ pub fn bin_finish<'link>(
                     pd,
                     context,
                     &mut outsecs,
-                    &mut placements,
+                    placements,
                 )
             }?,
             PreDedup::Large(pd) => {
@@ -338,7 +345,7 @@ pub fn bin_finish<'link>(
                     pd,
                     context,
                     &mut outsecs,
-                    &mut placements,
+                    placements,
                 )
             }?,
         };
@@ -414,7 +421,7 @@ pub fn bin_finish<'link>(
             bald_layout_common_storage::allocate_ordered(
                 &commons,
                 (&mut outsecs.secs[bss], bss),
-                &mut placements,
+                placements,
                 &mut common_offsets,
                 files,
                 resolution,
@@ -426,7 +433,7 @@ pub fn bin_finish<'link>(
                 par,
                 &commons,
                 (&mut outsecs.secs[bss], bss),
-                &mut placements,
+                placements,
                 &mut common_offsets,
                 opts.lld,
             )?;
@@ -611,12 +618,12 @@ pub fn bin_finish<'link>(
         bald_layout_orphan_diagnostics::report_default(
             diagnostics,
             files,
-            &placements,
+            placements,
             (opts.orphan_handling, opts.relocatable),
             property_note.flatten(),
         )?;
     }
-    let sframe = bald_layout_bin_sframe::merge(par, files, &mut placements, &mut outsecs, opts.sframe_relocation)?;
+    let sframe = bald_layout_bin_sframe::merge(par, files, placements, &mut outsecs, opts.sframe_relocation)?;
     let discarded = |name: &[u8]| {
         opts.script.and_then(|sc| sc.claim_linker_made(name)) == Some(bald_script_sections::Place::Discard)
     };
@@ -700,7 +707,7 @@ pub fn bin_finish<'link>(
     let ordered_orphans = core_options.mode.script_merge();
     let used = match opts.script {
         Some(script) if opts.gc_strings && core_options.mode.merge_sections() && !incremental => {
-            Some(bald_layout_string_gc::used(par, files, resolution, &placements, script)?)
+            Some(bald_layout_string_gc::used(par, files, resolution, placements, script)?)
         }
         _ => None,
     };
@@ -710,7 +717,7 @@ pub fn bin_finish<'link>(
         files,
         &mut outsecs.secs,
         &mut script_plans,
-        &mut placements,
+        placements,
         merge.len(),
         script_merge::Policy {
             script: opts.script.filter(|_| !relocatable && (core_options.mode.merge_sections() || ordered_orphans)),
@@ -727,7 +734,7 @@ pub fn bin_finish<'link>(
     let replayed = bald_layout_bin_script::replay_all(
         &script_plans,
         &mut outsecs.secs,
-        &mut placements,
+        placements,
         &mut common_offsets,
         rebase_commons,
     )?;
@@ -743,7 +750,7 @@ pub fn bin_finish<'link>(
     }
     let mut bin = Bin {
         outsecs,
-        placements,
+        placements: Vec::new(),
         placement_candidates,
         script_plans,
         class_spills: Default::default(),

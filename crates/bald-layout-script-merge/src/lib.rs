@@ -14,7 +14,7 @@ use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_bin_merge_core::LARGE_MERGE_SHARDS;
 use bald_layout_bin_merge_finish::lay_shards;
 use bald_layout_merge_types::{MergeFrag, MergeMapId, MergeWrite, MergeWritePlan, OutputSection, OutputSectionId};
-use bald_layout_placement::Placement;
+use bald_layout_placement::{Placement, Placements};
 use bald_layout_script_types::{ScriptItem, ScriptMergeBlock, ScriptSecPlan};
 use bald_layout_string_gc::Used;
 use rayon::prelude::*;
@@ -98,7 +98,7 @@ pub fn plan<'link>(
     files: &[FileRef<'link>],
     outsecs: &mut [OutputSection],
     plans: &mut Vec<ScriptSecPlan>,
-    placements: &mut [&mut [Placement]],
+    placements: &mut [Placements],
     first_map: usize,
     policy: Policy<'_>,
 ) -> Result<Vec<PendingBlock<'link>>> {
@@ -115,7 +115,7 @@ fn plan_in<'link>(
     files: &[FileRef<'link>],
     outsecs: &mut [OutputSection],
     plans: &mut Vec<ScriptSecPlan>,
-    placements: &mut [&mut [Placement]],
+    placements: &mut [Placements],
     first_map: usize,
     policy: Policy<'_>,
 ) -> Result<Vec<PendingBlock<'link>>> {
@@ -178,9 +178,9 @@ fn plan_in<'link>(
             for &(_, section, _) in &class.members {
                 let placement = placements
                     .get_mut(section.file().index())
-                    .and_then(|file| file.get_mut(section.section().index()))
+                    .filter(|file| file.len() > section.section().index())
                     .internal_context("internal error: merged input section is missing")?;
-                *placement = Placement::merge(MergeMapId::from_usize_unchecked(next_map));
+                placement.set(section.section().index(), Placement::merge(MergeMapId::from_usize_unchecked(next_map)));
                 next_map += 1;
             }
             outsecs[plan.out_sec].inputs.add_merged();
@@ -253,7 +253,7 @@ fn orphan_plans(
     files: &[FileRef<'_>],
     outsecs: &mut [OutputSection],
     plans: &mut Vec<ScriptSecPlan>,
-    placements: &[&mut [Placement]],
+    placements: &[Placements],
     mixed: bool,
 ) {
     let mut candidate: Vec<bool> = outsecs.iter().map(|o| !o.is_nobits()).collect();

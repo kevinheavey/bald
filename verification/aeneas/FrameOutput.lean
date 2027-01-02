@@ -2,6 +2,7 @@ import EhFrame
 import FrameGather
 import FrameSection
 import ParLaws
+import FileIndices
 
 /-! `collect_with_policy` gives the collector of a small link what `parse_section` returns for each input section, in order. -/
 open Aeneas Aeneas.Std Result bald_eh_frame
@@ -351,45 +352,43 @@ theorem of_file {placements : Slice (Slice bald_layout_placement.Placement)} {f 
     ∃ v, input_sections.closure.Insts.CoreOpsFunctionFnTupleUsizeVecInputSectionId.call placements f = ok v ∧
       v.val.map place = (placed.val.zipIdx.filter fun q => q.1.out_sec = bald_layout_placement.EH_FRAME_SEC).map fun q => (f.val,q.2) := by
   have get : Slice.index_usize placements f = ok placed := by simp [Slice.index_usize,at_]
-  obtain ⟨rows,yields,are⟩ := numbered placed placed.val 0#usize rfl
-  have one := yields.filter input_sections.closure.closure.Insts.CoreOpsFunctionFnMutTupleShared6PairUsizeShared5PlacementBool ()
-    (fun r => decide (r.2.out_sec = bald_layout_placement.EH_FRAME_SEC)) (fun r _ => by
-      simp only [input_sections.closure.closure.Insts.CoreOpsFunctionFnMutTupleShared6PairUsizeShared5PlacementBool.call_mut,uncurry,
-        bald_layout_placement.PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget.eq,bind_ok])
-  have low : ∀ r ∈ rows, r.1.val < 2^32 := fun r m => by
-    have : (r.2,r.1.val) ∈ placed.val.zipIdx := by
-      have := List.mem_map_of_mem (f := fun r : Std.Usize × bald_layout_placement.Placement => (r.2,r.1.val)) m
-      rw [are] at this; simpa using this
-    have := List.snd_lt_of_mem_zipIdx this
+  let d : bald_layout_placement.Placement := ⟨0#u32,0#u64⟩
+  let row := fun i : Std.Usize => placed.val[i.val]?.getD d
+  let keep := fun p : bald_layout_placement.Placement => decide (p.out_sec = bald_layout_placement.EH_FRAME_SEC)
+  have one := (FileIndices.all placed).filter input_sections.closure.closure.Insts.CoreOpsFunctionFnMutTupleShared4UsizeBool
+    placed (fun i => keep (row i)) (fun i m => by
+      obtain ⟨read,_⟩ := FileIndices.pick placed d i m
+      simp only [input_sections.closure.closure.Insts.CoreOpsFunctionFnMutTupleShared4UsizeBool.call_mut,
+        bald_layout_placement.Placements.target,read,
+        bald_layout_placement.PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget.eq,bind_ok,keep,row])
+  have low : ∀ i ∈ FileIndices.indices placed, i.val < 2^32 := fun i m => by
+    have := (FileIndices.pick placed d i m).2
     omega
-  have two := one.map input_sections.closure.closure_1.Insts.CoreOpsFunctionFnMutTuplePairUsizeShared5PlacementInputSectionId f
-    (fun r => (⟨UScalar.cast .U32 f,UScalar.cast .U32 r.1⟩ : InputSectionId)) (fun r m => by
+  have two := one.map input_sections.closure.closure_1.Insts.CoreOpsFunctionFnMutTupleUsizeInputSectionId f
+    (fun i => (⟨UScalar.cast .U32 f,UScalar.cast .U32 i⟩ : InputSectionId)) (fun i m => by
       have h1 := small f few
-      have h2 := small r.1 (low r (List.mem_filter.mp m).1)
+      have h2 := small i (low i (List.mem_filter.mp m).1)
       have pure_ {α : Type} (x : α) : lift x = ok x := rfl
       have both := And.intro (And.intro (checked h1) (checked h2)) @pure_
-      simp only [input_sections.closure.closure_1.Insts.CoreOpsFunctionFnMutTuplePairUsizeShared5PlacementInputSectionId.call_mut,uncurry,
+      simp only [input_sections.closure.closure_1.Insts.CoreOpsFunctionFnMutTupleUsizeInputSectionId.call_mut,
         bald_input_types.InputSectionId.from_usize_unchecked,bald_input_types.FileId.from_usize_unchecked,
         bald_input_types.SectionId.from_usize_unchecked,bald_input_types.InputSectionId.new,both,bind_ok])
-  have count : rows.length = placed.val.length := by have := congrArg List.length are; simpa using this
   obtain ⟨v,run,is⟩ := two.collect (by
     rw [List.length_map]
-    exact (List.length_filter_le _ _).trans (by rw [count]; exact placed.property))
+    exact (List.length_filter_le _ _).trans (by simp [FileIndices.indices]))
   refine ⟨v,?_,?_⟩
-  · simp only [input_sections.closure.Insts.CoreOpsFunctionFnTupleUsizeVecInputSectionId.call,get,bind_ok,core.slice.Slice.iter,
-      core.iter.traits.iterator.Iterator.enumerate.trait_default,core.iter.traits.iterator.Iterator.enumerate.default,
-      core.iter.traits.iterator.Iterator.filter.default,
+  · simp only [input_sections.closure.Insts.CoreOpsFunctionFnTupleUsizeVecInputSectionId.call,get,bind_ok,
+      bald_layout_placement.Placements.len,core.iter.traits.iterator.Iterator.filter.default,
       core.iter.traits.iterator.Iterator.map.default]
     exact run
   · rw [is,List.map_map]
-    have : placed.val.zipIdx = rows.map fun r => (r.2,r.1.val) := by rw [are]; rfl
-    rw [this,List.filter_map,List.map_map]
-    refine List.map_congr_left fun r m => ?_
-    have lt := low r (List.mem_filter.mp m).1
+    refine Eq.trans ?_ (FileIndices.selected placed d keep fun n _ => (f.val,n))
+    refine List.map_congr_left fun i m => ?_
+    have lt := low i (List.mem_filter.mp m).1
     simp only [Function.comp,place]
     refine Prod.ext ?_ ?_
     · exact UScalar.cast_val_mod_pow_of_inBounds_eq .U32 f (by scalar_tac)
-    · exact UScalar.cast_val_mod_pow_of_inBounds_eq .U32 r.1 (by scalar_tac)
+    · exact UScalar.cast_val_mod_pow_of_inBounds_eq .U32 i (by scalar_tac)
 
 /-- `input_sections` finds the sections that the layout placed in `.eh_frame`, in the order of the link. -/
 theorem inputs (linked : Linked σ) (par : bald_par.Par) (placements : Slice (Slice bald_layout_placement.Placement)) (few : placements.val.length ≤ 2^32)

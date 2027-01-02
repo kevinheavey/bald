@@ -82,7 +82,7 @@ pub fn copy(
             let (size, align) = object.section_geometry(section_index);
             let size = size - deletions.total(input.id(section));
             // GNU reverses legacy pointer lists it puts in init/fini arrays.
-            let legacy = bald_layout_placement::legacy::Array::for_section(object, section, output_section, lld)?;
+            let legacy = bald_layout_placement_rules::legacy::Array::for_section(object, section, output_section, lld)?;
             if let Some(array) = &legacy {
                 array.reverse(bytes.to_mut());
             }

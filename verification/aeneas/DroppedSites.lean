@@ -12,6 +12,12 @@ namespace DroppedSites
 open bald_input_types (ObjectFile SectionRelocationId)
 variable {σ : Type} [Foreign σ] [ForeignCalls σ]
 
+theorem target_read (ps : Slice bald_layout_placement.Placement) (i : Std.Usize) {y : bald_layout_placement.PlacementTarget}
+    (read : bald_layout_placement.Placements.target ps i = ok y) : ∃ p, Slice.index_usize ps i = ok p ∧ p.out_sec = y := by
+  unfold bald_layout_placement.Placements.target at read
+  cases h : Slice.index_usize ps i <;> simp [h] at read
+  exact ⟨_,rfl,read⟩
+
 /-- The symbol that the relocation at this site names. -/
 def named (o : ObjectFile (σ := σ)) (s : SectionRelocationId) : Result (Option Std.Usize) := do
   let place ← SectionRelocationId.impl.section s
@@ -56,7 +62,7 @@ abbrev rounds {T : Type} (inst : core.ops.function.FnMut T Std.Usize Bool) (o : 
 /-- The end of a round, once the relocations of the section are known. `plus` is the addition of the translation, which is another one without overflow checks. -/
 def last_ {T : Type} (inst : core.ops.function.FnMut T Std.Usize Bool) (v : alloc.vec.Vec SectionRelocationId) (k : T) (w : Std.Usize) (site : SectionRelocationId)
     (next : core.ops.range.Range Std.Usize) (place : Std.Usize) (r : bald_reloc_records.Relocations) (plus : Std.Usize → Result Std.Usize) : Result (ControlFlow (core.ops.range.Range Std.Usize × alloc.vec.Vec SectionRelocationId ×
-      T × Std.Usize × Option bald_reloc_records.Relocations × Std.Usize) (core.result.Result Unit anyhow.Error × alloc.vec.Vec SectionRelocationId × T)) := do
+      T × Std.Usize × Option bald_reloc_records.Relocations × Std.Usize) (core.result.Result Unit anyhow.Error × alloc.vec.Vec SectionRelocationId)) := do
   let ri ← SectionRelocationId.impl.relocation site
   let i7 ← bald_input_types.RelocationId.index ri
   let r1 ← bald_reloc_records.Relocations.at r i7
@@ -79,13 +85,13 @@ structure Right {T : Type} (inst : core.ops.function.FnMut T Std.Usize Bool) (k 
 theorem kept {T : Type} (inst : core.ops.function.FnMut T Std.Usize Bool) (o : ObjectFile (σ := σ)) (sites : alloc.vec.Vec SectionRelocationId) (k : T)
     (own : ∀ n, Every (inst.call_mut k n) fun r => r.2 = k) :
     Every (bald_reloc_recovery.excluded.retain_by_symbol inst o sites k) fun r => r.1 = .Ok () →
-      Right inst k o sites.val r.2.1.val := by
+      Right inst k o sites.val r.2.val := by
   have round : ∀ (left : Nat) (a : Std.Usize) (v : alloc.vec.Vec SectionRelocationId) (place : Std.Usize) (rows : Option bald_reloc_records.Relocations) (w : Std.Usize),
       a.val + left = sites.val.length → v.val.length = sites.val.length → w.val ≤ a.val → v.val.drop a.val = sites.val.drop a.val →
       v.val.take w.val = (sites.val.take a.val).filter (passes inst k o) → (∀ r, rows = some r → ObjectFile.relas_for o place = ok (.Ok r)) →
       (∀ s ∈ sites.val.take a.val, ∃ n b, named o s = ok (some n) ∧ inst.call_mut k n = ok (b,k)) →
       Every (rounds inst o ⟨a,alloc.vec.Vec.len sites⟩ v k place rows w) fun r => r.1 = .Ok () →
-        Right inst k o sites.val r.2.1.val := by
+        Right inst k o sites.val r.2.val := by
     intro left
     induction left with
     | zero =>
@@ -98,7 +104,8 @@ theorem kept {T : Type} (inst : core.ops.function.FnMut T Std.Usize Bool) (o : O
       obtain ⟨z,cut,vz⟩ := Straight.result (alloc.vec.Vec.truncate_spec v w)
       refine Every.known cut (Every.value fun _ => ?_)
       rw [all,List.take_length] at done_ good
-      exact ⟨by simpa [vz] using done_,good⟩
+      refine ⟨?_,good⟩
+      exact Eq.trans vz done_
     | succ left ih =>
       intro a v place rows w here long before rest done_ cache good
       have at_ : a.val < sites.val.length := by omega
@@ -115,8 +122,8 @@ theorem kept {T : Type} (inst : core.ops.function.FnMut T Std.Usize Bool) (o : O
           Every (last_ inst v k w sites.val[a.val] ⟨a',alloc.vec.Vec.len sites⟩ place' r plus)
             (fun c => match c with
               | cont (it,v,k_,place,rows,w) => Every (rounds inst o it v k_ place rows w) fun r => r.1 = .Ok () →
-                  Right inst k o sites.val r.2.1.val
-              | done r => r.1 = .Ok () → Right inst k o sites.val r.2.1.val) := by
+                  Right inst k o sites.val r.2.val
+              | done r => r.1 = .Ok () → Right inst k o sites.val r.2.val) := by
         intro plus sum place place' r si e1 e2 e0 e3
         subst e0
         unfold last_
@@ -195,7 +202,7 @@ structure Leaves (o : ObjectFile (σ := σ)) (Gone : Std.Usize → Prop) (sites 
 /-- `retain_by_symbol` with a test that asks for `Gone`. -/
 theorem leaves {T : Type} {inst : core.ops.function.FnMut T Std.Usize Bool} {o : ObjectFile (σ := σ)} {sites : alloc.vec.Vec SectionRelocationId} {k : T} {Gone : Std.Usize → Prop}
     (asks : ∀ n, Every (inst.call_mut k n) fun r => r.2 = k ∧ (r.1 = false ↔ Gone n)) :
-    Every (bald_reloc_recovery.excluded.retain_by_symbol inst o sites k) fun r => r.1 = .Ok () → Leaves o Gone sites.val r.2.1.val := by
+    Every (bald_reloc_recovery.excluded.retain_by_symbol inst o sites k) fun r => r.1 = .Ok () → Leaves o Gone sites.val r.2.val := by
   refine (kept inst o sites k fun n => (asks n).imp fun _ h => h.1).imp fun r h fine => ?_
   obtain ⟨is,all⟩ := h fine
   have test : ∀ s ∈ sites.val, ∃ n, named o s = ok (some n) ∧ (passes inst k o s = false ↔ Gone n) := by

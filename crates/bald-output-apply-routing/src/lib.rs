@@ -234,7 +234,7 @@ pub fn kept_twin(obj: &ObjectFile<'_>, layout: &RelocationLayout<'_, '_>, job: &
         // shorter elected copy.
         return None;
     }
-    let placement = layout.placements[twin.file().index()][twin.section().index()];
+    let placement = layout.placements[twin.file().index()].at(twin.section().index());
     let output = &layout.outsecs[placement.out_sec.output_section()?];
     Some(output.addr + placement.offset + obj.symbols[sym_idx].st_value)
 }

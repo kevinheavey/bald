@@ -122,7 +122,7 @@ theorem grouped_merged {merge out} (run : grouped_calls = ok (merge,out)) : ∃ 
   obtain ⟨g2,ok3,run⟩ := bind_ok_ run
   obtain ⟨d0,run3,run⟩ := bind_ok_ run
   obtain ⟨d1,ok4,run⟩ := bind_ok_ run
-  obtain ⟨⟨r,x,y,out'⟩,run4,run⟩ := bind_ok_ run
+  obtain ⟨⟨r,x,out',y⟩,run4,run⟩ := bind_ok_ run
   obtain ⟨⟨merge',many,plan⟩,ok5,run⟩ := bind_ok_ run
   cases Result.ok_injective run
   have there_ok {α : Type} {o : Option α} {x : α} (h : there o = ok x) : o = some x := by

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-layout-placement-rules.workspace = true
 bald-output-policy.workspace = true
 bald-par.workspace = true
 bald-output-apply-inspection.workspace = true

@@ -1,4 +1,5 @@
 use anyhow::Result;
+use bald_layout_placement::Placements;
 use bald_par::ParIteratorExt;
 use rayon::prelude::*;
 
@@ -14,7 +15,7 @@ use bald_layout_bin_merge_names::{MergeMetadata, MergeNameId};
 use bald_layout_merge_types::{
     FragMap, LazyFrags, MergeFrag, MergeWritePlan, MergeWritePlanBuilder, OutputSection, OutputSectionId,
 };
-use bald_layout_placement::{Placement, merge::MergeRows};
+use bald_layout_placement::merge::MergeRows;
 use bald_layout_script_types::OutSecs;
 use bald_merge_starts::{FragStarts, StringTable};
 
@@ -317,7 +318,7 @@ fn append_tails(
     small_data: Option<(OutputSectionId, u64, u64)>,
     behind: &[(OutputSectionId, u64, u64)],
     sections: &mut [OutputSection],
-    placements: &mut [&mut [Placement]],
+    placements: &mut [Placements],
 ) {
     if let Some((id, size, alignment)) = small_data {
         bald_layout_section_init::append_tail(sections, placements, id, size, alignment);
@@ -444,7 +445,7 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
     pd: PreDedupN<'link, OFFSETS>,
     context: MergeDedupContext<'_, '_, 'link>,
     outsecs: &mut OutSecs,
-    placements: &mut [&'link mut [Placement]],
+    placements: &mut [Placements],
 ) -> Result<(MergeRows<'link>, bool, MergeWritePlan<'link>)> {
     let MergeDedupContext { storage, naming, files, gc_sections, script, merge_inputs } = context;
     const { assert!(OFFSETS == SHARDS + 1) }

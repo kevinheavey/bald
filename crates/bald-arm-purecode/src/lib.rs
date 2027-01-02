@@ -2,9 +2,9 @@ use bald_args_elf::CetReport;
 use bald_elf_types::{EM_AARCH64, EM_ARM};
 use bald_input_types::FileRef;
 use bald_layout_merge_types::OutputSection;
-use bald_layout_placement::Placement;
+use bald_layout_placement::Placements;
 
-pub fn merge(par: &bald_par::Par, files: &[FileRef], placements: &[&mut [Placement]], output: &mut [OutputSection]) {
+pub fn merge(par: &bald_par::Par, files: &[FileRef], placements: &[Placements], output: &mut [OutputSection]) {
     if !files.iter().find(|file| file.e_machine != 0).is_some_and(|file| matches!(file.e_machine, EM_ARM | EM_AARCH64))
     {
         return;
@@ -62,7 +62,7 @@ pub fn merge(par: &bald_par::Par, files: &[FileRef], placements: &[&mut [Placeme
 /// collected, discarded and folded ones are not in an output section.
 pub fn report(
     diagnostics: &bald_args_diagnostics::Diagnostics,
-    (files, placements, folds): (&[FileRef], &[&mut [Placement]], &[bald_input_types::SectionFold]),
+    (files, placements, folds): (&[FileRef], &[Placements], &[bald_input_types::SectionFold]),
     (output, order): (&[OutputSection], &[bald_layout_merge_types::OutputSectionId]),
     policy: CetReport,
     arch: bald_elf_types::Arch,

@@ -9,7 +9,7 @@
 use anyhow::Result;
 use bald_elf_types::{SHF_ALLOC, SHF_GNU_RETAIN, SHF_MERGE, STT_SECTION, is_c_identifier};
 use bald_input_types::{FileId, FileRef, InputSectionId, InputSymbolId, ObjectFile, SymbolId};
-use bald_layout_placement::{DROPPED, Placement};
+use bald_layout_placement::{DROPPED, Placements};
 use bald_resolve_types::{Definition, Resolution};
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
@@ -32,14 +32,13 @@ pub fn used(
     par: &bald_par::Par,
     files: &[FileRef<'_>],
     resolution: &Resolution<'_>,
-    placements: &[&mut [Placement]],
+    placements: &[Placements],
     script: &bald_script_sections::Sections,
 ) -> Result<Used> {
-    let placements: Vec<&[Placement]> = placements.iter().map(|rows| &**rows).collect();
     let marked: Vec<Vec<_>> = par
         .iter(files)
         .enumerate()
-        .map(|(file, &obj)| mark_file(files, resolution, &placements, FileId::from_usize_unchecked(file), obj))
+        .map(|(file, &obj)| mark_file(files, resolution, placements, FileId::from_usize_unchecked(file), obj))
         .collect::<Result<_>>()?;
     // A script's KEEP names whole sections. (LLD keeps only the first entry.)
     let kept: FxHashSet<InputSectionId> =
@@ -56,7 +55,7 @@ pub fn used(
 fn mark_file(
     files: &[FileRef<'_>],
     resolution: &Resolution<'_>,
-    placements: &[&[Placement]],
+    placements: &[Placements],
     file: FileId,
     obj: &ObjectFile<'_>,
 ) -> Result<Vec<(InputSectionId, u64)>> {

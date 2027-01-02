@@ -287,7 +287,7 @@ theorem merged {merge out} (run : calls = ok (merge,out)) : ∃ t g, Selects dem
   obtain ⟨n1,ok1,run⟩ := bind_ok_ run
   obtain ⟨d0,run2,run⟩ := bind_ok_ run
   obtain ⟨d1,ok2,run⟩ := bind_ok_ run
-  obtain ⟨⟨r,x,y,out'⟩,run3,run⟩ := bind_ok_ run
+  obtain ⟨⟨r,x,out',y⟩,run3,run⟩ := bind_ok_ run
   obtain ⟨⟨merge',many,plan⟩,ok3,run⟩ := bind_ok_ run
   cases Result.ok_injective run
   obtain rfl := right_ok ok1

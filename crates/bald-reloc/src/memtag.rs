@@ -38,7 +38,7 @@ pub fn patch(output: &mut [u8], files: &[FileRef<'_>], resolution: &Resolution<'
             ) {
                 continue;
             }
-            let placed = &layout.sections.placements[fi][site.section().index()];
+            let placed = &layout.sections.placements[fi].at(site.section().index());
             let Some(section) = placed.out_sec.output_section().map(|id| &layout.sections.outsecs[id]) else {
                 continue;
             };
@@ -48,7 +48,7 @@ pub fn patch(output: &mut [u8], files: &[FileRef<'_>], resolution: &Resolution<'
             let id = InputSectionId::new(FileId::from_usize_unchecked(fi), site.section());
             let offset = layout.relocations.deletions.remap(id, relocation.r_offset.into()).get();
             let offset =
-                bald_layout_placement::legacy::offset(file, site.section(), section, offset, layout.target.lld)?;
+                bald_layout_placement_rules::legacy::offset(file, site.section(), section, offset, layout.target.lld)?;
             write(output, section.offset.get() + placed.offset + offset, relocation.r_addend, size)?;
         }
     }

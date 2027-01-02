@@ -12,7 +12,7 @@ use bald_layout_dyn_sections::{DynamicSectionPlan, configure_dynamic_sections};
 use bald_layout_gnu_got_exports::objects;
 use bald_layout_import_flags::finalize::finalize_global_flags;
 use bald_layout_merge_types::OutputSectionId;
-use bald_layout_placement::{Deletions, Placement};
+use bald_layout_placement::{Deletions, Placements};
 use bald_layout_script_types::{EhFrames, OutSecs};
 use bald_layout_types::{DynInfo, DynamicMetadata, GlobalSet, IfuncSections};
 use bald_reloc::BaseRelativeDynamic;
@@ -112,7 +112,7 @@ pub fn build_dynamic_shape(
     mut access: bald_layout_dyn_version_nodes::ResolutionAccess<'_, '_>,
     outsecs: &mut OutSecs,
     script_plans: &mut [bald_layout_script_types::ScriptSecPlan],
-    (placements, folds): (&[&mut [Placement]], &[SectionFold]),
+    (placements, folds): (&[Placements], &[SectionFold]),
     opts: DynamicOptions<'_>,
     relr_size_hint: u64,
     auth_hints: bald_aarch64_auth_relr::Hints,
@@ -513,7 +513,7 @@ pub fn build_dynamic_shape(
             &got,
             access.get(),
             (output.arch, dyn_info.is_none()),
-            |fi, si| placements[fi][si].out_sec.output_section().is_some(),
+            |fi, si| placements[fi].target(si).output_section().is_some(),
         )? {
         None
     } else {

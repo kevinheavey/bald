@@ -9,7 +9,7 @@ use bald_call_graph_types::NamedCallGraphEdge;
 use bald_elf_types::{SHT_CREL, SHT_LLVM_CALL_GRAPH_PROFILE, SHT_REL, SHT_RELA};
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_placement::{Deletions, Placement};
+use bald_layout_placement::{Deletions, Placements};
 use bald_par::Par;
 use bald_resolve_types::Resolution;
 use rayon::prelude::*;
@@ -34,7 +34,7 @@ pub fn place_first(
     wanted: &[InputSectionId],
     files: &[FileRef],
     deletions: &Deletions,
-    placements: &mut [&mut [Placement]],
+    placements: &mut [Placements],
     outsecs: &mut [OutputSection],
     incremental: bool,
 ) -> Result<()> {
@@ -44,7 +44,7 @@ pub fn place_first(
 /// Ordinary placements in file and section order. The caller chooses
 /// which output sections to collect and whether offsets affect their order.
 #[inline]
-pub fn placed_inputs(placements: &[&mut [Placement]]) -> impl Iterator<Item = (OutputSectionId, u64, InputSectionId)> {
+pub fn placed_inputs(placements: &[Placements]) -> impl Iterator<Item = (OutputSectionId, u64, InputSectionId)> {
     placements.iter().enumerate().flat_map(|(file, rows)| {
         rows.iter().enumerate().filter_map(move |(section, row)| {
             Some((row.out_sec.output_section()?, row.offset, InputSectionId::from_usize_unchecked(file, section)))
@@ -54,12 +54,12 @@ pub fn placed_inputs(placements: &[&mut [Placement]]) -> impl Iterator<Item = (O
 
 /// The inputs of an output section with their offsets, in ascending order.
 #[inline(always)]
-pub fn inputs_of(par: &Par, placements: &[&mut [Placement]], output: OutputSectionId) -> Vec<(u64, InputSectionId)> {
+pub fn inputs_of(par: &Par, placements: &[Placements], output: OutputSectionId) -> Vec<(u64, InputSectionId)> {
     let placed = (par.iter(placements).enumerate())
         .map(|(fi, placed)| {
-            (placed.iter().enumerate())
-                .filter(|(_, place)| place.out_sec.output_section() == Some(output))
-                .map(|(si, place)| (place.offset, InputSectionId::from_usize_unchecked(fi, si)))
+            (0..placed.len())
+                .filter(|&si| placed.target(si).output_section() == Some(output))
+                .map(|si| (placed.at(si).offset, InputSectionId::from_usize_unchecked(fi, si)))
                 .collect()
         })
         .collect();
@@ -72,7 +72,7 @@ pub fn inputs_of(par: &Par, placements: &[&mut [Placement]], output: OutputSecti
 /// for inputs that still need ordinary placement.
 pub fn ranked_orphans(
     wanted: &[InputSectionId],
-    placements: &[&mut [Placement]],
+    placements: &[Placements],
     planned: impl Iterator<Item = OutputSectionId>,
 ) -> Vec<InputSectionId> {
     let planned: FxHashSet<_> = planned.collect();
@@ -80,7 +80,8 @@ pub fn ranked_orphans(
         .iter()
         .copied()
         .filter(|id| {
-            placements[id.file().index()][id.section().index()]
+            placements[id.file().index()]
+                .at(id.section().index())
                 .out_sec
                 .output_section()
                 .is_some_and(|output| !planned.contains(&output))
@@ -95,7 +96,7 @@ pub fn place_last(
     wanted: &[InputSectionId],
     files: &[FileRef],
     deletions: &Deletions,
-    placements: &mut [&mut [Placement]],
+    placements: &mut [Placements],
     outsecs: &mut [OutputSection],
     incremental: bool,
 ) -> Result<()> {
@@ -108,7 +109,7 @@ pub fn place_arrays(
     wanted: &[InputSectionId],
     files: &[FileRef],
     deletions: &Deletions,
-    placements: &mut [&mut [Placement]],
+    placements: &mut [Placements],
     outsecs: &mut [OutputSection],
     incremental: bool,
 ) -> Result<()> {
@@ -124,7 +125,7 @@ fn place(
     order: PlacementOrder,
     files: &[FileRef],
     deletions: &Deletions,
-    (placements, outsecs): (&mut [&mut [Placement]], &mut [OutputSection]),
+    (placements, outsecs): (&mut [Placements], &mut [OutputSection]),
     incremental: bool,
 ) -> Result<()> {
     let first = !matches!(order, PlacementOrder::Last);
@@ -136,7 +137,7 @@ fn place(
     let mut named = FxHashSet::with_capacity_and_hasher(wanted.len(), Default::default());
     // An input listed twice takes its last place.
     for &section in wanted.iter().rev() {
-        let p = &placements[section.file().index()][section.section().index()];
+        let p = &placements[section.file().index()].at(section.section().index());
         let Some(output_section) = p.out_sec.output_section() else {
             continue;
         };
@@ -257,10 +258,10 @@ pub trait Rows {
     fn set_offset(&mut self, input: InputSectionId, offset: u64);
 }
 
-impl Rows for [&mut [Placement]] {
+impl Rows for [Placements] {
     #[inline(always)]
     fn set_offset(&mut self, input: InputSectionId, offset: u64) {
-        self[input.file().index()][input.section().index()].offset = offset;
+        self[input.file().index()].set_offset(input.section().index(), offset);
     }
 }
 
@@ -298,7 +299,7 @@ pub fn lay_out_reordered(
     par: &bald_par::Par,
     files: &[FileRef],
     deletions: &Deletions,
-    placements: &mut [&mut [Placement]],
+    placements: &mut [Placements],
     output: &mut OutputSection,
     inputs: &[(u64, InputSectionId)],
     incremental: bool,
@@ -318,7 +319,7 @@ pub fn lay_out_reordered(
 pub fn lay_out(
     files: &[FileRef],
     deletions: &Deletions,
-    placements: &mut [&mut [Placement]],
+    placements: &mut [Placements],
     output: &mut OutputSection,
     inputs: &[InputSectionId],
 ) -> Result<()> {
@@ -365,7 +366,7 @@ pub fn collect_call_graph(
     profile_sort: bool,
     (text_edges, warn_missing): (&[NamedCallGraphEdge], Option<&[bald_dynamic::SharedObject]>),
     folded: &FxHashMap<InputSectionId, InputSectionId>,
-    placements: &[&mut [Placement]],
+    placements: &[Placements],
 ) -> Result<Vec<CallGraphEdge>> {
     let output = |sec: InputSectionId| {
         placements

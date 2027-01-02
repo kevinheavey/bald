@@ -65,7 +65,7 @@ private theorem local_ (m : Std.Usize) (small : m.val < 6) :
   simp only [low,section_ m small,bind_ok]
   rcases this with h | h | h | h | h | h <;>
     simp [h,core.option.Option.is_none_or,eligibility.retain_local_targets.closure_1.closure.Insts.CoreOpsFunctionFnOnceTupleSectionIdBool.call_once,bald_input_types.SectionId.index,Slice.index_usize,places,
-      gone,here,none_,core.cmp.PartialEq.ne.trait_default,core.cmp.PartialEq.ne.default,bald_layout_placement.PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget,
+      bald_layout_placement.Placements.target,gone,here,none_,core.cmp.PartialEq.ne.trait_default,core.cmp.PartialEq.ne.default,bald_layout_placement.PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget,
       bald_layout_placement.PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget.eq,bald_input_types.InputSectionId.new,bald_folded_sections.FoldedSections.contains,folded] <;> rfl
 
 private theorem near (s : SectionRelocationId) (m : s ∈ sites.val) : UScalar.cast .Usize s.section ≠ core.num.Usize.MAX := by
@@ -79,7 +79,7 @@ private theorem near (s : SectionRelocationId) (m : s ∈ sites.val) : UScalar.c
 
 /-- What a step leaves of the example, if its test says `keeps`. -/
 private theorem left_ {T : Type} {inst : core.ops.function.FnMut T Std.Usize Bool} {k : T} {keeps : Nat → Bool} (call : ∀ m : Std.Usize, m.val < 6 → inst.call_mut k m = ok (keeps m.val,k)) :
-    (∃ l, bald_reloc_recovery.excluded.retain_by_symbol inst file sites k = ok (.Ok (),l,k)) ∧
+    (∃ l, bald_reloc_recovery.excluded.retain_by_symbol inst file sites k = ok (.Ok (),l)) ∧
       sites.val.filter (passes inst k file) = [(site 0#u32,1),(site 1#u32,2),(site 2#u32,3),(site 3#u32,4),(site 4#u32,5)].filterMap fun p => if keeps p.2 then some p.1 else none := by
   refine ⟨kept_returns inst file sites k (five _ fun _ m _ five_ e => ⟨_,_,e,call _ (by simp; omega)⟩) near,?_⟩
   have one (i m : Std.U32) (n : Std.U64) (h : n.val / 2 ^ 32 = m.val) (at_ : rows.val[i.val]? = some (row n)) (small : m.val < 6) : passes inst k file (site i) = keeps m.val := by
@@ -110,7 +110,6 @@ theorem locals_hold : ∃ l, eligibility.retain_local_targets file places 0#u32 
     unfold eligibility.retain_local_targets
     simp only [a,b,c1,bind_ok,Bool.false_eq_true,ite_false,ite_true]
     rw [ite_eq_right c2,run]
-    simp only [bind_ok,uncurry]
   · rw [(kept _ file sites _ (fun n => (lost_ places folded 0#u32 file n).imp fun _ h => h.1) _ run rfl).is,is]
     rfl
 
@@ -156,7 +155,7 @@ private theorem excluded_ (m : Std.Usize) (small : m.val < 6) :
     rcases which with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩
     · simp [bald_reloc_recovery.excluded.retain.closure.closure.Insts.CoreOpsFunctionFnOnceTuplePairFileIdUsizeBool.call_once,bald_input_types.FileId.index,Slice.index_usize,f0,real,
         bald_reloc_recovery.excluded.retain.closure.closure.closure.Insts.CoreOpsFunctionFnOnceTupleSectionIdBool.call_once,bald_input_types.SectionId.index,s3,p3,flag,header,gone,none_,lift,
-        core.option.Option.is_some_and,bald_layout_placement.PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget.eq,yes]
+        bald_layout_placement.Placements.target,core.option.Option.is_some_and,bald_layout_placement.PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget.eq,yes]
     · simp [bald_reloc_recovery.excluded.retain.closure.closure.Insts.CoreOpsFunctionFnOnceTuplePairFileIdUsizeBool.call_once,bald_input_types.FileId.index,Slice.index_usize,f0,real,
         bald_reloc_recovery.excluded.retain.closure.closure.closure.Insts.CoreOpsFunctionFnOnceTupleSectionIdBool.call_once,bald_input_types.SectionId.index,s2,flag,header,lift,
         core.option.Option.is_some_and,no]

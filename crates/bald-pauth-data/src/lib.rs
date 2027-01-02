@@ -8,7 +8,8 @@ use bald_input_types::{
 };
 use bald_iplt_table::IpltTable;
 use bald_layout_merge_types::{FragMap, OutputSection};
-use bald_layout_placement::{Deletions, MERGE_SEC, Placement, legacy};
+use bald_layout_placement::{Deletions, MERGE_SEC, Placements};
+use bald_layout_placement_rules::legacy;
 use bald_layout_types::{AuthDataSites, DynsymMap, GlobalSet};
 use bald_reloc_scan::GF_INTERPOSABLE;
 use bald_resolve_types::{Definition, Resolution};
@@ -88,7 +89,7 @@ pub struct View<'a, 'link> {
     pub lld: bool,
     pub binding: Binding<'a, 'link>,
     pub outsecs: &'a [OutputSection],
-    pub placements: &'a [&'link mut [Placement]],
+    pub placements: &'a [Placements],
     pub values: &'a [&'link [SymbolValue]],
     pub merge: &'a [FragMap<'link>],
     pub deletions: &'a Deletions,
@@ -188,7 +189,7 @@ impl View<'_, '_> {
         let rela = relas.at(site.relocation().index());
         let target = InputSymbolId::new(file, SymbolId::from_u32(rela.sym()));
         let mut kind = self.binding.classify(target);
-        let placement = &self.placements[file.index()][section];
+        let placement = &self.placements[file.index()].at(section);
         let output = &self.outsecs[placement.out_sec.output_index()];
         let offset = self.deletions.remap(InputSectionId::new(file, site.section()), rela.r_offset.into()).get();
         let offset = legacy::offset(obj, site.section(), output, offset, self.lld)?;
@@ -240,9 +241,9 @@ impl View<'_, '_> {
                 let symbol = &obj.symbols[target.sym.index()];
                 if let Some(section) = obj.sym_real_section(target.sym.index())
                     && symbol.sym_type() == STT_SECTION
-                    && self.placements[file.index()][section.index()].out_sec == MERGE_SEC
+                    && self.placements[file.index()].target(section.index()) == MERGE_SEC
                 {
-                    let p = &self.placements[file.index()][section.index()];
+                    let p = &self.placements[file.index()].at(section.index());
                     self.merge[p.merge_map().index()]
                         .map_addr(self.outsecs, symbol.st_value.wrapping_add_signed(rela.r_addend))?
                 } else {
@@ -281,13 +282,13 @@ pub fn ifunc_resolver(
     files: &[FileRef],
     origin: InputSymbolId,
     outsecs: &[OutputSection],
-    placements: &[&mut [Placement]],
+    placements: &[Placements],
     deletions: &Deletions,
 ) -> Result<u64> {
     let source = &files[origin.file.index()];
     let symbol = &source.symbols[origin.sym.index()];
     if let Some(section) = source.sym_real_section(origin.sym.index()) {
-        let placement = &placements[origin.file.index()][section.index()];
+        let placement = &placements[origin.file.index()].at(section.index());
         let output = placement.out_sec.output_section().ok_or_else(|| {
             bald_error::implementation::missing("authenticated IFUNC resolver has no live output placement")
         })?;
@@ -310,7 +311,7 @@ pub fn count(
     binding: Binding<'_, '_>,
     sites: &AuthDataSites,
     outsecs: &[OutputSection],
-    placements: &[&mut [Placement]],
+    placements: &[Placements],
 ) -> Result<Counts> {
     let mut counts = Counts::default();
     for (file, entries) in sites {
@@ -325,7 +326,7 @@ pub fn count(
             }
             counts.total += 1;
             counts.relative += u64::from(kind == Kind::Relative);
-            let output = &outsecs[placements[file.index()][site.section().index()].out_sec.output_index()];
+            let output = &outsecs[placements[file.index()].target(site.section().index()).output_index()];
             if counts.first_textrel.is_none() && output.flags & bald_elf_types::SHF_WRITE == 0 {
                 counts.first_textrel = Some((file.index(), site));
             }

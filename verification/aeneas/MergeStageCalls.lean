@@ -51,7 +51,7 @@ theorem merged_of_route {s : Sections} {m : Match} {t : Target} {d : Demand} {id
     {placements : Slice (Slice Placement)} {most : Nat} (plain : Finds T (bald_layout_script_types.OutSecs.get_sec (σ := υ))) (default_ : Finds T (bald_layout_script_types.OutSecs.get_default_sec (σ := υ)))
     (still : ∀ osec sections, Ends (take_small_data context.files context.naming osec sections) fun r => r = (none,sections))
     (handed : Handed T SHARDS pd out most) (ready : Ready SHARDS par3 pd context placements)
-    {merge many plan x y} (run3 : finish_merge_dedup SHARDS par3 pd context out placements = ok (.Ok (merge,many,plan),x,y,out'))
+    {merge many plan x y} (run3 : finish_merge_dedup SHARDS par3 pd context out placements = ok (.Ok (merge,many,plan),x,out',y))
     -- The finished layout
     (collected : Collected s context.merge_inputs.val placements.val) (copied : s.merges = merge.maps.val.map deliveredMap) (accepted : AcceptedInputs context.merge_inputs.val m t flags)
     (laid : ∀ (osec : List OutputSectionId) (regions : Nat → Array Region SHARDS) (bases : Nat → Array Std.U64 SHARDS) (first size : Nat → Nat), Whole pd out.secs.val out'.secs.val merge.maps.val osec regions bases first size →
@@ -99,7 +99,7 @@ theorem merged_of_calls {s : Sections} {m : Match} {t : Target} {d : Demand} {id
     (still : ∀ osec sections, Ends (take_small_data context.files context.naming osec sections) fun r => r = (none,sections))
     (table : T out) (space : out.secs.val.length + inp.merge_inputs.val.length + 1 < 2^32) (fine : Aligned out.secs.val) (small : ∀ x ∈ out.secs.val, x.size.val ≤ most) (bound : most < 2^62)
     (inputs_ : context.merge_inputs.val.length = inp.merge_inputs.val.length) (ready : Routes SHARDS pd context.merge_inputs.val.length → Ready SHARDS par3 pd context placements)
-    {merge many plan x y} (run3 : finish_merge_dedup SHARDS par3 pd context out placements = ok (.Ok (merge,many,plan),x,y,out'))
+    {merge many plan x y} (run3 : finish_merge_dedup SHARDS par3 pd context out placements = ok (.Ok (merge,many,plan),x,out',y))
     -- The finished layout
     (collected : Collected s context.merge_inputs.val placements.val) (copied : s.merges = merge.maps.val.map deliveredMap) (accepted : AcceptedInputs context.merge_inputs.val m t flags)
     (laid : ∀ (osec : List OutputSectionId) (regions : Nat → Array Region SHARDS) (bases : Nat → Array Std.U64 SHARDS) (first size : Nat → Nat), Whole pd out.secs.val out'.secs.val merge.maps.val osec regions bases first size →
@@ -183,7 +183,7 @@ theorem merged_of_grouped_calls {s : Sections} {m : Match} {t : Target} {d : Dem
     (still : ∀ osec sections, Ends (take_small_data context.files context.naming osec sections) fun r => r = (none,sections))
     (table : T out) (space : out.secs.val.length + inp.merge_inputs.val.length + 1 < 2^32) (fine : Aligned out.secs.val) (small : ∀ x ∈ out.secs.val, x.size.val ≤ most) (bound : most < 2^62)
     (inputs_ : context.merge_inputs.val.length = inp.merge_inputs.val.length) (ready : Routes SHARDS pd context.merge_inputs.val.length → Ready SHARDS par3 pd context placements)
-    {merge many plan x y} (run3 : finish_merge_dedup SHARDS par3 pd context out placements = ok (.Ok (merge,many,plan),x,y,out'))
+    {merge many plan x y} (run3 : finish_merge_dedup SHARDS par3 pd context out placements = ok (.Ok (merge,many,plan),x,out',y))
     -- The finished layout
     (collected : Collected s context.merge_inputs.val placements.val) (copied : s.merges = merge.maps.val.map deliveredMap) (accepted : AcceptedInputs context.merge_inputs.val m t flags)
     (laid : ∀ (osec : List OutputSectionId) (regions : Nat → Array Region SHARDS) (bases : Nat → Array Std.U64 SHARDS) (first size : Nat → Nat), Whole pd out.secs.val out'.secs.val merge.maps.val osec regions bases first size →

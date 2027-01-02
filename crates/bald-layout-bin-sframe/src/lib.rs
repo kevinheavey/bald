@@ -5,11 +5,10 @@
 use anyhow::Result;
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_merge_types::OutputSectionId;
-use bald_layout_placement::{DROPPED, Placement};
+use bald_layout_placement::{DROPPED, Placement, Placements};
 use bald_layout_script_types::OutSecs;
 use bald_layout_types::MetadataSection;
 use rayon::prelude::*;
-use std::ops::DerefMut;
 
 /// The merged `.sframe`, or `None` when there is none to merge: no inputs,
 /// a target without SFrame (`relocation` is `None`, as for `-r` and
@@ -17,7 +16,7 @@ use std::ops::DerefMut;
 pub fn merge(
     par: &bald_par::Par,
     files: &[FileRef],
-    placements: &mut [&mut [Placement]],
+    placements: &mut [Placements],
     outsecs: &mut OutSecs,
     relocation: Option<u32>,
 ) -> Result<Option<MetadataSection<bald_sframe::Plan>>> {
@@ -54,9 +53,9 @@ pub fn merge(
 // Only look up the header for sections mapped to this output. Empty
 // .sframe sections (including those emitted by GNU as 2.45) have no table.
 #[inline(always)]
-fn tables<'a>(
+fn tables(
     file: usize,
-    placements: impl Iterator<Item = (usize, &'a Placement)>,
+    placements: impl Iterator<Item = (usize, Placement)>,
     output: OutputSectionId,
     size: impl Fn(usize) -> u64,
 ) -> impl Iterator<Item = InputSectionId> {
@@ -67,8 +66,10 @@ fn tables<'a>(
 }
 
 #[inline(always)]
-fn retire<Row: DerefMut<Target = [Placement]>>(placements: &mut [Row], inputs: &[InputSectionId]) {
+fn retire(placements: &mut [Placements], inputs: &[InputSectionId]) {
     for input in inputs {
-        placements[input.file().index()].deref_mut()[input.section().index()].out_sec = DROPPED;
+        let row = &mut placements[input.file().index()];
+        let index = input.section().index();
+        row.set(index, Placement { out_sec: DROPPED, ..row.at(index) });
     }
 }

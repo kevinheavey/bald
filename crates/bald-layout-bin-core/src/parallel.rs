@@ -3,7 +3,7 @@ use anyhow::Result;
 use bald_elf_types::SHF_MERGE;
 use bald_input_storage::{LinkStorage, par_collect_ok};
 use bald_input_types::{FileId, FileRef, InputSectionId};
-use bald_layout_bin_chunks::{PackedClass, SecClass};
+use bald_layout_bin_chunks::SecClass;
 use bald_layout_bin_classify::{FileBin, Packing, PreClass, classify_file, pack_file};
 use bald_layout_bin_merge_dedup::{PreDedup, record_and_dedup};
 use bald_layout_bin_merge_scan::{scan_merge_sections_dispatch, scan_merge_sections_dispatch_pipelined};
@@ -14,7 +14,7 @@ use bald_layout_bin_serial::runs::{Last, Recent, Run, gnu_section, lld_section, 
 use bald_layout_bin_types::BinCore;
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_partial_sections::classes::Repeated;
-use bald_layout_placement::{Deletions, Placement};
+use bald_layout_placement::{Deletions, Placements};
 use bald_layout_script_types::OutSecs;
 use rayon::prelude::*;
 
@@ -146,7 +146,7 @@ pub(super) fn bin<'link>(
             }
             for &shndx in fb.special_secs {
                 let shndx = shndx.index();
-                match fb.classes[shndx].get() {
+                match fb.classes.get(shndx) {
                     SecClass::EhFrame => {
                         eh_frame_inputs.push(InputSectionId::from_usize_unchecked(fi, shndx));
                     }
@@ -248,7 +248,7 @@ pub(super) fn bin<'link>(
                     let visited = fb.active_secs.map_or(fb.classes.len(), |a| a.iter().len());
                     let mut out = Vec::with_capacity(visited);
                     let mut visit = |shndx: usize| {
-                        let SecClass::Normal { chunk, .. } = fb.classes[shndx].get() else {
+                        let SecClass::Normal { chunk, .. } = fb.classes.get(shndx) else {
                             return;
                         };
                         let (out_sec, _) = places[chunk.index()];
@@ -314,23 +314,21 @@ pub(super) fn bin<'link>(
             )?
         }
     };
-    // Each file's class table becomes its placements in place (12 bytes each;
+    // Each file's class table becomes its placements in place (8 bytes each;
     // untouched entries are zero, `DROPPED`).
-    let placements: Vec<&'link mut [Placement]> = par
+    let placements: Vec<Placements> = par
         .iter_mut(&mut file_bins)
         .enumerate()
         .map(|(fi, fb)| {
             let places = &chunk_places[fi];
             let merges = fb.merge_secs.assigned().expect("the serial fold assigned this file");
             let classes = std::mem::take(&mut fb.classes);
-            let rewrite = |slot: &mut PackedClass| place_class(slot, places, |id| merges.map(id));
+            let len = classes.len();
+            let place = |slot: &mut bald_layout_bin_chunks::PackedClass| place_class(slot, places, |id| merges.map(id));
             match fb.active_secs {
-                Some(active) => active.iter().for_each(|(shndx, _)| {
-                    rewrite(&mut classes[shndx]);
-                }),
-                None => (0..classes.len()).for_each(|i| rewrite(&mut classes[i])),
+                Some(active) => classes.place(active.iter().map(|(i, _)| i), place),
+                None => classes.place(0..len, place),
             }
-            bytemuck::cast_slice_mut(classes)
         })
         .collect();
     let placement_candidates = (file_bins.iter())

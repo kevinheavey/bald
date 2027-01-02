@@ -177,7 +177,7 @@ where
 pub fn section_sym_value(
     obj: &ObjectFile,
     origin: InputSymbolId,
-    placed: Option<(SectionId, &Placement)>,
+    placed: Option<(SectionId, Placement)>,
     outsecs: &[OutputSection],
     merge: &[FragMap],
     deletions: &Deletions,

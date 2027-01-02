@@ -5,7 +5,7 @@ pub mod unwind;
 use bald_elf_abi::Phdr;
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_PROGBITS};
 use bald_layout_merge_types::{LoadPermissions, OutputSection, OutputSectionId, segment_perm};
-use bald_layout_placement::{Placement, Segment};
+use bald_layout_placement::{Placements, Segment};
 use bald_layout_script_state::Replayed;
 use bald_layout_script_types::MemoryRegionUsage;
 use bald_script_expr::eval::SymbolSection;
@@ -89,7 +89,7 @@ pub fn relocatable_order(sc: &Sections, outsecs: &[OutputSection], order: &mut [
 }
 
 /// Which output sections received input sections.
-pub fn fed_sections(outsecs: &[OutputSection], placements: &[&mut [Placement]]) -> Vec<bool> {
+pub fn fed_sections(outsecs: &[OutputSection], placements: &[Placements]) -> Vec<bool> {
     // A merged block's inputs name fragment maps, not the section.
     let mut fed: Vec<bool> = outsecs.iter().map(|o| o.inputs.merged()).collect();
     for file in placements {

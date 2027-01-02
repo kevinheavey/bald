@@ -3,6 +3,7 @@
 //! veneers and branch redirects once a concrete layout is routed.
 use bald_layout_bin_types::Bin;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
+use bald_layout_placement::Placements;
 use bald_layout_records::Veneer;
 use bald_par::ParIteratorExt;
 use bald_reloc_scan_ppc64_calls::thunk_slots;
@@ -154,15 +155,17 @@ impl Islands {
             return;
         }
         par.iter_mut(&mut bin.placements).for_each(|placements| {
-            for placement in placements.iter_mut() {
+            for i in 0..placements.len() {
+                let placement = placements.at(i);
                 let Some(output) = placement.out_sec.output_section() else { continue };
                 let Some((thunks, prefix, pads)) = moves.get(move_of[output.index()] as usize) else { continue };
                 let offset = placement.offset;
+                let mut after = offset;
                 if let Some(section) = thunks {
                     let groups = section.positions.partition_point(|&p| p <= offset);
-                    placement.offset += prefix[groups];
+                    after += prefix[groups];
                 }
-                placement.offset += pads.map_or(0, |pads| pads.shift(offset, true));
+                placements.set_offset(i, after + pads.map_or(0, |pads| pads.shift(offset, true)));
             }
         });
     }
@@ -179,13 +182,13 @@ impl Islands {
     pub fn pad_addresses(
         &self,
         outsecs: &[OutputSection],
-        placements: &[&mut [bald_layout_placement::Placement]],
+        placements: &[Placements],
     ) -> Vec<(OutputSectionId, u64, u64, u64)> {
         let mut addresses = Vec::with_capacity(self.pads.count());
         for section in self.pads.sections() {
             let output = section.output;
             let base = outsecs[output].addr;
-            let placed = |(file, index, delta): InputOffset| base + placements[file][index].offset + delta;
+            let placed = |(file, index, delta): InputOffset| base + placements[file].at(index).offset + delta;
             for (group, before, bytes) in section.groups() {
                 let start = match group.anchor {
                     None => base + group.position + self.thunk_shift(output, group.position) + before,
@@ -214,7 +217,7 @@ impl Islands {
     pub fn group_addr(
         &self,
         outsecs: &[OutputSection],
-        placements: &[&mut [bald_layout_placement::Placement]],
+        placements: &[Placements],
         island: IslandRef,
     ) -> anyhow::Result<u64> {
         let section = self
@@ -229,7 +232,7 @@ impl Islands {
             // Input placement already includes shifts surviving script replay.
             // Islands at an input's start precede it and any landing pads
             // there, so undo their bytes; those at its end follow in turn.
-            let placed = outsecs[section.output].addr + placements[file][index].offset;
+            let placed = outsecs[section.output].addr + placements[file].at(index).offset;
             let start = if delta == 0 {
                 let pads = self.pads.section(section.output).map_or(0, |pads| pads.before_input((file, index)));
                 placed - pads - section.anchored_bytes(anchor, self.stride, |group| group >= island.group)
@@ -425,7 +428,7 @@ type GroupRoutes = (Vec<(u64, u64)>, Vec<Veneer>);
 pub fn finalize(
     par: &bald_par::Par,
     outsecs: &[OutputSection],
-    placements: &[&mut [bald_layout_placement::Placement]],
+    placements: &[Placements],
     veneers: &mut Vec<Veneer>,
     veneer_route: &mut CallRoutes,
     islands: &Islands,
@@ -477,7 +480,7 @@ pub fn finalize(
 fn group_routes(
     par: &bald_par::Par,
     outsecs: &[OutputSection],
-    placements: &[&mut [bald_layout_placement::Placement]],
+    placements: &[Placements],
     islands: &Islands,
     group: &RoutedGroup,
     range: i64,

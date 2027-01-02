@@ -14,7 +14,7 @@ use bald_elf_arm::{EXIDX_CANTUNWIND, SHT_ARM_EXIDX};
 use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR};
 use bald_input_types::FileRef;
 use bald_layout_merge_types::OutputSection;
-use bald_layout_placement::Placement;
+use bald_layout_placement::Placements;
 use rustc_hash::FxHashMap;
 
 /// An entry the link adds: after `.ARM.exidx` input `after` (file, section
@@ -43,7 +43,7 @@ fn ends_cantunwind(obj: &FileRef, index: usize) -> bool {
 }
 
 /// The entries a relocatable link adds, in no particular order.
-pub fn gaps(files: &[FileRef], placements: &[&mut [Placement]], outsecs: &[OutputSection]) -> Vec<Gap> {
+pub fn gaps(files: &[FileRef], placements: &[Placements], outsecs: &[OutputSection]) -> Vec<Gap> {
     if !arm(files) {
         return Vec::new();
     }
@@ -95,14 +95,14 @@ pub fn gaps(files: &[FileRef], placements: &[&mut [Placement]], outsecs: &[Outpu
 }
 
 /// The end of `gap`'s preceding input, where its entry goes.
-pub fn offset(files: &[FileRef], placements: &[&mut [Placement]], gap: &Gap) -> u64 {
+pub fn offset(files: &[FileRef], placements: &[Placements], gap: &Gap) -> u64 {
     let (file, index) = gap.after;
-    placements[file][index].offset + files[file].sections[index].sh_size / 8 * 8
+    placements[file].at(index).offset + files[file].sections[index].sh_size / 8 * 8
 }
 
 /// Make room for the entries [`gaps`] finds: each table grows, and its
 /// inputs after an added entry move up.
-pub fn reserve(files: &[FileRef], placements: &mut [&mut [Placement]], outsecs: &mut [OutputSection]) {
+pub fn reserve(files: &[FileRef], placements: &mut [Placements], outsecs: &mut [OutputSection]) {
     let gaps = gaps(files, placements, outsecs);
     if gaps.is_empty() {
         return;
@@ -118,9 +118,9 @@ pub fn reserve(files: &[FileRef], placements: &mut [&mut [Placement]], outsecs: 
     for placements in placements.iter_mut() {
         // Index so the concurrent target scan never overlaps a mutable borrow of a row.
         for i in 0..placements.len() {
-            if let Some(points) = placements[i].out_sec.output_section().and_then(|o| points.get(&o.index())) {
-                let offset = placements[i].offset;
-                placements[i].offset = offset + points.partition_point(|&point| point <= offset) as u64 * 8;
+            if let Some(points) = placements.target(i).output_section().and_then(|o| points.get(&o.index())) {
+                let offset = placements.at(i).offset;
+                placements.set_offset(i, offset + points.partition_point(|&point| point <= offset) as u64 * 8);
             }
         }
     }

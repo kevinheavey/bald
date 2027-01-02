@@ -2,13 +2,13 @@
 use anyhow::Result;
 use bald_elf_types::SHF_EXCLUDE;
 use bald_input_types::{FileId, FileRef, ObjectFile, SectionRelocationId};
-use bald_layout_placement::{DROPPED, Placement};
+use bald_layout_placement::{DROPPED, Placements};
 use bald_resolve_types::{Definition, DynamicSource, Resolution};
 
 #[cold]
 pub fn retain(
     files: &[FileRef<'_>],
-    placements: &[&mut [Placement]],
+    placements: &[Placements],
     file: FileId,
     resolution: &Resolution<'_>,
     lld: bool,
@@ -36,7 +36,7 @@ pub fn retain(
         !target.is_some_and(|(file, symbol)| {
             files[file.index()].sym_real_section(symbol).is_some_and(|section| {
                 files[file.index()].sections[section.index()].sh_flags & SHF_EXCLUDE != 0
-                    && placements[file.index()][section.index()].out_sec == DROPPED
+                    && placements[file.index()].target(section.index()) == DROPPED
             })
         })
     })

@@ -172,8 +172,8 @@ theorem fetches (table : Table s.relas rs) (few : rs.length < 2^31) (i : Std.Usi
   change Source.Insts.Bald_eh_frame_collectWalkInputCieKey.prefetch s i = _
   simp only [Source.Insts.Bald_eh_frame_collectWalkInputCieKey.prefetch,first,second,bind_ok]
   cases a <;> cases b <;> first
-    | (simp only [bald_parallel_write.prefetch_read,bind_ok,lift,usize_get]; done)
-    | (simp only [bald_parallel_write.prefetch_read,bind_ok,lift,usize_get]; split <;> rfl)
+    | (simp only [bald_parallel_write.prefetch_read,bind_ok,lift,bald_layout_placement.Placements.slot]; done)
+    | (simp only [bald_parallel_write.prefetch_read,bind_ok,lift,bald_layout_placement.Placements.slot]; split <;> rfl)
 
 /-- Whether the link drops the section of a symbol. -/
 theorem owns {n : Std.U32} (at_ : In s.obj n.val (home n.val)) :
@@ -182,10 +182,10 @@ theorem owns {n : Std.U32} (at_ : In s.obj n.val (home n.val)) :
     rw [UScalar.cast_val_eq]; exact Nat.mod_eq_of_lt (by scalar_tac)
   obtain ⟨k,run,index⟩ := section_exact (i := UScalar.cast .Usize n) (by rw [cast]; exact at_)
   change Source.Insts.Bald_eh_frame_runsLiveTargets.own s n = _
-  simp only [Source.Insts.Bald_eh_frame_runsLiveTargets.own,lift,run,bind_ok,core.option.Try.branch,bald_input_types.SectionId.index,usize_get,
+  simp only [Source.Insts.Bald_eh_frame_runsLiveTargets.own,lift,run,bind_ok,core.option.Try.branch,bald_input_types.SectionId.index,bald_layout_placement.Placements.get,
     index,drops]
   cases s.file_placements.val[home n.val]? <;>
-    simp only [core.option.Option.is_some_and,TargetsSource.own.closure.Insts.CoreOpsFunctionFnOnceTupleShared3PlacementBool.call_once,
+    simp only [core.option.Option.is_some_and,TargetsSource.own.closure.Insts.CoreOpsFunctionFnOnceTuplePlacementBool.call_once,
       bald_layout_placement.PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget.eq,bind_ok,Option.any]
 
 

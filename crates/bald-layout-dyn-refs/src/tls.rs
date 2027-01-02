@@ -3,7 +3,7 @@ use anyhow::{Result, bail};
 use bald_dynamic::{DsoRefKind, SharedObject};
 use bald_elf_types::{SHF_TLS, STT_NOTYPE, STT_TLS};
 use bald_input_types::FileRef;
-use bald_layout_placement::{DROPPED, Placement};
+use bald_layout_placement::{DROPPED, Placements};
 use bald_resolve_types::{Definition, Resolution};
 
 /// Also report whether a surviving definition may need a visibility check.
@@ -11,7 +11,7 @@ pub fn check(
     files: &[FileRef],
     libraries: &[&SharedObject],
     resolution: &Resolution,
-    placements: &[&mut [Placement]],
+    placements: &[Placements],
 ) -> Result<bool> {
     let mut hidden = false;
     let filters = (resolution.globals.len() <= 1024 && libraries.iter().map(|d| d.refs.len()).sum::<usize>() >= 1024)
@@ -34,7 +34,7 @@ pub fn check(
                     let file = &files[id.file.index()];
                     let symbol = &file.symbols[id.sym.index()];
                     let section = file.sym_real_section(id.sym.index());
-                    if section.is_some_and(|section| placements[id.file.index()][section.index()].out_sec == DROPPED) {
+                    if section.is_some_and(|section| placements[id.file.index()].target(section.index()) == DROPPED) {
                         continue;
                     }
                     let tls = symbol.sym_type() == STT_TLS

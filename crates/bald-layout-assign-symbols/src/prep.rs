@@ -68,7 +68,7 @@ impl GlobalPrep {
     }
 
     #[inline]
-    pub fn note_merge_section(&self, symbol: &Sym, placed: Option<(SectionId, &bald_layout_placement::Placement)>) {
+    pub fn note_merge_section(&self, symbol: &Sym, placed: Option<(SectionId, bald_layout_placement::Placement)>) {
         if symbol.sym_type() == bald_elf_types::STT_SECTION
             && placed.is_some_and(|(_, p)| p.out_sec == bald_layout_placement::MERGE_SEC)
         {

@@ -1,5 +1,5 @@
 use bald_layout_merge_types::OutputSectionId;
-use bald_layout_placement::SegmentRules;
+use bald_layout_placement_rules::SegmentRules;
 use bald_layout_script_state::{PassInputs, ScriptLayoutInputs};
 use bald_layout_script_types::{OutSecs, ScriptSecPlan};
 

@@ -11,13 +11,13 @@
 mod plain;
 mod record;
 use anyhow::{Result, bail};
+use bald_layout_placement::Placements;
 use bald_par::Par;
 use rayon::prelude::*;
 
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, STB_LOCAL, STT_FUNC, STT_SECTION};
 use bald_input_types::{FileRef, SectionId};
 use bald_layout_merge_types::OutputSection;
-use bald_layout_placement::Placement;
 use bald_resolve_types::{Definition, Resolution};
 
 const ENDBR64: [u8; 4] = [0xf3, 0x0f, 0x1e, 0xfa];
@@ -33,7 +33,7 @@ pub struct EndbrLayout<'a, 'link> {
     files: &'a [FileRef<'link>],
     resolution: &'a Resolution<'link>,
     outsecs: &'a [OutputSection],
-    placements: &'a [&'link mut [Placement]],
+    placements: &'a [Placements],
     /// Globals whose address leaves the image: exported symbols.
     keep_globals: &'a [bald_input_types::GlobalId],
     /// Addresses reached indirectly: entry, loader hooks and veneer targets.

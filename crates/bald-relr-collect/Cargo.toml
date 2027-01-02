@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-layout-placement-rules.workspace = true
 bald-iplt-table.workspace = true
 anyhow.workspace = true
 bald-aarch64-memtag.workspace = true

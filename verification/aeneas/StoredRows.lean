@@ -32,7 +32,7 @@ private theorem borrowed {α : Type} {v : Slice α} {i : Std.Usize} {x : α} (at
 
 /-- **The write of `Rows`** gives the input its offset. No other row changes, and the row keeps its output section. -/
 theorem set_exact (rows : Table) (i : Id) (x : Std.U64) (known : row rows i ≠ none) :
-    ∃ new, SliceSlicePlacement.Insts.Bald_layout_bin_orderRows.set_offset rows i x = ok new ∧
+    ∃ new, SlicePlacements.Insts.Bald_layout_bin_orderRows.set_offset rows i x = ok new ∧
       row new i = (row rows i).map ({ · with offset := x }) ∧ ∀ j, j ≠ i → row new j = row rows j := by
   obtain ⟨p,here⟩ := Option.ne_none_iff_exists'.mp known
   obtain ⟨r,outer,inner⟩ := Option.bind_eq_some_iff.mp here
@@ -44,7 +44,7 @@ theorem set_exact (rows : Table) (i : Id) (x : Std.U64) (known : row rows i ≠ 
   have rowed : fresh.val = r.val.set (sect i) { p with offset := x } := by simp only [fresh,Slice.set_val_eq]; rw [s]
   have table : (rows.set (UScalar.cast .Usize (show Std.U32 from i.file)) fresh).val = rows.val.set (file i) fresh := by simp only [Slice.set_val_eq]; rw [f]
   refine ⟨rows.set (UScalar.cast .Usize (show Std.U32 from i.file)) fresh,?_,?_,fun j ne => ?_⟩
-  · unfold SliceSlicePlacement.Insts.Bald_layout_bin_orderRows.set_offset bald_input_types.InputSectionId.impl.file bald_input_types.InputSectionId.impl.section
+  · unfold SlicePlacements.Insts.Bald_layout_bin_orderRows.set_offset bald_layout_placement.Placements.set_offset bald_input_types.InputSectionId.impl.file bald_input_types.InputSectionId.impl.section
       bald_input_types.FileId.index bald_input_types.SectionId.index
     simp only [bind_ok]
     rw [borrowed (by rw [show (UScalar.cast .Usize i.file : Std.Usize).val = file i from f]; exact outer)]
@@ -65,7 +65,7 @@ theorem set_exact (rows : Table) (i : Id) (x : Std.U64) (known : row rows i ≠ 
 private theorem has_row {rows : Table} {i : Id} (known : offset rows i ≠ none) : row rows i ≠ none := fun no => known (by unfold offset; rw [no]; rfl)
 
 /-- It is what `store_exact` asks of the write. -/
-theorem writes_exact : Writes SliceSlicePlacement.Insts.Bald_layout_bin_orderRows offset := by
+theorem writes_exact : Writes SlicePlacements.Insts.Bald_layout_bin_orderRows offset := by
   intro rows i x known
   obtain ⟨new,run,put,keep⟩ := set_exact rows i x (has_row known)
   refine ⟨new,run,?_,fun j ne => by unfold offset; rw [keep j ne]⟩
@@ -77,7 +77,7 @@ variable {I : Type} {next : core.iter.traits.iterator.Iterator I (Id × Std.U64)
 /-- **`store` gives each input of the iterator its offset in the real table**, and changes no other row. -/
 theorem rows_exact {it : I} {pairs : List (Id × Std.U64)} (reads : IteratorStream.Reads next.next it pairs) (rows : Table)
     (once : (pairs.map Prod.fst).Nodup) (known : ∀ e ∈ pairs, offset rows e.1 ≠ none) :
-    ∃ new, store SliceSlicePlacement.Insts.Bald_layout_bin_orderRows next rows it = ok new ∧
+    ∃ new, store SlicePlacements.Insts.Bald_layout_bin_orderRows next rows it = ok new ∧
       (∀ e ∈ pairs, offset new e.1 = some e.2) ∧ ∀ x, x ∉ pairs.map Prod.fst → offset new x = offset rows x :=
   StoredOffsets.store_exact writes_exact reads rows once known
 

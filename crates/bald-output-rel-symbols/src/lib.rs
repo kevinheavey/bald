@@ -14,7 +14,7 @@ use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, GlobalId, InputSectionId, SectionId};
 use bald_layout_bin_types::Bin;
 use bald_layout_merge_types::OutputSectionId;
-use bald_layout_placement::{DROPPED, Deletions, MERGE_SEC, Placement};
+use bald_layout_placement::{DROPPED, Deletions, MERGE_SEC, Placement, Placements};
 use bald_layout_script_state::ScriptSymbols;
 use bald_output_rel_metadata::symbol_bounds::{add_u64, push_name, symbol_index};
 use bald_output_rel_metadata::{SymbolOptions, SymbolSection as SecIdx};
@@ -120,7 +120,7 @@ pub fn groups<'link>(
 ) -> Result<Vec<Groups>> {
     let placements = &bin.placements;
     let shared = if force_allocation { Vec::new() } else { shared_outputs(storage, files, bin)? };
-    let scan = |(object, placements): (&FileRef<'link>, &&mut [Placement])| {
+    let scan = |(object, placements): (&FileRef<'link>, &Placements)| {
         let mut groups = Groups::default();
         for (section_index, header) in object.sections.iter().enumerate() {
             if header.sh_type != SHT_GROUP {
@@ -159,7 +159,7 @@ pub fn groups<'link>(
 }
 
 /// The output section that holds an input section, also if its strings merged.
-fn output_of(bin: &Bin<'_>, placement: &Placement) -> Option<OutputSectionId> {
+fn output_of(bin: &Bin<'_>, placement: Placement) -> Option<OutputSectionId> {
     match placement.out_sec {
         MERGE_SEC => Some(bin.merge[placement.merge_map().index()].outsec),
         section => section.output_section(),
@@ -251,7 +251,7 @@ fn file_locals<'link, const LLD: bool>(
     let (obj, Groups { surviving, dead_signatures, .. }) = (files[fi], &groups[fi]);
     let mut symbols = Symbols::default();
     let mut referenced = (options.discard_locals || options.discard_temps || options.retain.is_some())
-        .then(|| bald_output_rel_metadata::referenced_locals(obj, placements[fi]))
+        .then(|| bald_output_rel_metadata::referenced_locals(obj, &placements[fi]))
         .transpose()?;
     if let Some(bits) = referenced.as_mut() {
         for group in surviving {
@@ -291,7 +291,7 @@ fn file_locals<'link, const LLD: bool>(
         }
         if LLD && !options.keep_merge_temps && bald_output_rel_metadata::merge_temporary(obj, i) {
             if referenced.is_none() {
-                referenced = Some(bald_output_rel_metadata::referenced_locals(obj, placements[fi])?);
+                referenced = Some(bald_output_rel_metadata::referenced_locals(obj, &placements[fi])?);
             }
             if bald_output_rel_metadata::unreferenced(referenced.as_deref(), i) {
                 continue;

@@ -57,7 +57,7 @@ def RowWrite : Option (List (List (Nat × Nat))) :=
   let row (out : Std.U32) (offset : Std.U64) : bald_layout_placement.Placement := ⟨out,offset⟩
   let file (rows : List bald_layout_placement.Placement) (few : rows.length ≤ 2 := by decide) := Slice.from rows (by scalar_tac)
   let table := Slice.from [file [row 9#u32 0#u64,row 8#u32 4#u64],file [row 7#u32 0#u64,row 9#u32 2#u64]] (by simp; scalar_tac)
-  match (SliceSlicePlacement.Insts.Bald_layout_bin_orderRows.set_offset table ⟨1#u32,1#u32⟩ 16#u64).match with
+  match (SlicePlacements.Insts.Bald_layout_bin_orderRows.set_offset table ⟨1#u32,1#u32⟩ 16#u64).match with
   | .ok rows => some (rows.val.map fun r => r.val.map fun p => let out : Std.U32 := p.out_sec; (out.val,p.offset.val))
   | _ => none
 

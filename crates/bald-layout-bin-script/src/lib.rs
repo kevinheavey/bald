@@ -5,7 +5,7 @@ use bald_gnu_section_policy::{name_flags, partial_shell};
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_bin_names::{empty_output_type, linker_made_type};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_placement::Placement;
+use bald_layout_placement::Placements;
 use bald_layout_script_flags::{addressed_outputs, script_only_flags};
 use bald_layout_script_input_order::{is_total, sort_gnu_contributions, sort_pattern_contributions, tree_order};
 use bald_layout_script_replay::replay_script_section;
@@ -68,7 +68,7 @@ impl ContribRank {
 pub fn replay_all(
     plans: &[ScriptSecPlan],
     outsecs: &mut [OutputSection],
-    placements: &mut [&mut [Placement]],
+    placements: &mut [Placements],
     common_offsets: &mut [(bald_input_types::GlobalId, u64)],
     rebase_commons: bool,
 ) -> Result<ReplayOut> {

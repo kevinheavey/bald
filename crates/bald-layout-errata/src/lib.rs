@@ -24,7 +24,7 @@ use bald_elf_types::{SHF_EXECINSTR, SHT_PROGBITS};
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_bin_types::Bin;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_placement::Placement;
+use bald_layout_placement::Placements;
 use bald_layout_types::Layout;
 use bald_resolve_types::Resolution;
 use rayon::prelude::*;
@@ -37,7 +37,7 @@ pub struct ErrataLayout<'view, 'link> {
     got_addr: u64,
     incremental: bool,
     outsecs: &'view [OutputSection],
-    placements: &'view [&'link mut [Placement]],
+    placements: &'view [Placements],
     /// Symbol values and thunk routes, for the Cortex-A8 scan's targets.
     values: &'view [&'link [bald_input_types::SymbolValue]],
     symbol_flags: &'view [&'link [u8]],
@@ -177,7 +177,7 @@ impl Patches {
                             file,
                             layout.resolution,
                             layout.flags,
-                            layout.placements[file],
+                            &layout.placements[file],
                             |section| layout.folded(file, section),
                         )?
                         .into_iter()
@@ -227,7 +227,7 @@ impl Patches {
     ) -> Result<()> {
         let mut sites: Vec<(OutputSectionId, u64, Site)> = Vec::with_capacity(self.sites.len());
         for &site in &self.sites {
-            let placement = layout.placements[site.input.file().index()][site.input.section().index()];
+            let placement = layout.placements[site.input.file().index()].at(site.input.section().index());
             let output = placement
                 .out_sec
                 .output_section()
@@ -296,7 +296,7 @@ impl Patches {
             let (file, section) = (anchor.file().index(), anchor.section().index());
             let anchor_size = files[file].section_geometry(section).0;
             let group_start = pool_capacity(files, layout, file, section).unwrap_or(anchor_size);
-            let binned_end = binned.placements[file][section].offset + group_start;
+            let binned_end = binned.placements[file].at(section).offset + group_start;
             let size = size(here.len(), binned_end);
             // Only an input after the group needs padding, where no script
             // body aligns it again. It is no code, so any page offset does.
@@ -325,8 +325,8 @@ impl Patches {
                 let (file, section) = (input.file().index(), input.section().index());
                 let group_start =
                     pool_capacity(files, layout, file, section).unwrap_or(files[file].section_geometry(section).0);
-                let binned_start = binned.placements[file][section].offset;
-                (osec.addr + layout.placements[file][section].offset, group_start, binned_start)
+                let binned_start = binned.placements[file].at(section).offset;
+                (osec.addr + layout.placements[file].at(section).offset, group_start, binned_start)
             };
             let mut next = 0;
             while next < here.len() {
@@ -384,7 +384,7 @@ impl Patches {
             .filter(|group| !group.reserved)
             .map(|group| {
                 let (file, section) = (group.anchor.file().index(), group.anchor.section().index());
-                let placement = bin.placements[file][section];
+                let placement = bin.placements[file].at(section);
                 debug_assert_eq!(placement.out_sec.output_section(), Some(group.output));
                 // A group before its anchor moves the anchor itself. Its
                 // script room is made by `apply_leads`, once landing pads
@@ -418,7 +418,8 @@ impl Patches {
             shifts.push(shifts.last().unwrap() + bytes);
         }
         par.iter_mut(&mut bin.placements).for_each(|placements| {
-            for placement in placements.iter_mut() {
+            for i in 0..placements.len() {
+                let placement = placements.at(i);
                 let Some(output) = placement.out_sec.output_section() else {
                     continue;
                 };
@@ -426,7 +427,8 @@ impl Patches {
                     continue;
                 };
                 let (_, positions, shifts) = &sections[at];
-                placement.offset += shifts[positions.partition_point(|&p| p <= placement.offset)];
+                placements
+                    .set_offset(i, placement.offset + shifts[positions.partition_point(|&p| p <= placement.offset)]);
             }
         });
     }
@@ -443,12 +445,12 @@ impl Patches {
     }
 
     /// Starts of patch groups after applying them, before thunk islands move them.
-    pub fn stub_starts(&self, _files: &[FileRef], placements: &[&mut [Placement]]) -> Vec<(OutputSectionId, u64)> {
+    pub fn stub_starts(&self, _files: &[FileRef], placements: &[Placements]) -> Vec<(OutputSectionId, u64)> {
         self.groups
             .iter()
             .map(|group| {
                 let (file, section) = (group.anchor.file().index(), group.anchor.section().index());
-                let end = group.start_at(placements[file][section].offset);
+                let end = group.start_at(placements[file].at(section).offset);
                 (group.output, WORD.wrapping_align_up(end))
             })
             .collect()
@@ -461,15 +463,11 @@ impl Patches {
     /// Each end comes with where its group starts, the anchor's end, and
     /// whether the group instead precedes its anchor: a thunk island or a
     /// landing pad at that anchor's start goes before such stubs.
-    pub fn stub_ends(
-        &self,
-        _files: &[FileRef],
-        placements: &[&mut [Placement]],
-    ) -> Vec<(OutputSectionId, u64, u64, bool)> {
+    pub fn stub_ends(&self, _files: &[FileRef], placements: &[Placements]) -> Vec<(OutputSectionId, u64, u64, bool)> {
         (self.groups.iter())
             .map(|group| {
                 let (file, section) = (group.anchor.file().index(), group.anchor.section().index());
-                let start = group.start_at(placements[file][section].offset);
+                let start = group.start_at(placements[file].at(section).offset);
                 (group.output, start, start + group.bytes, group.before)
             })
             .collect()
@@ -482,7 +480,7 @@ impl Patches {
         for group in &self.groups {
             let (file, section) = (group.anchor.file().index(), group.anchor.section().index());
             let osec = &layout.outsecs[group.output];
-            let start = osec.addr + group.start_at(layout.placements[file][section].offset);
+            let start = osec.addr + group.start_at(layout.placements[file].at(section).offset);
             let mut stub = WORD.wrapping_align_up(start);
             if stub + group.sites.len() as u64 * self.stub_size > start + group.bytes {
                 return Err(bald_error::internal(format!(
@@ -490,7 +488,7 @@ impl Patches {
                 )));
             }
             for site in &group.sites {
-                let placement = layout.placements[site.input.file().index()][site.input.section().index()];
+                let placement = layout.placements[site.input.file().index()].at(site.input.section().index());
                 let address = osec.addr + placement.offset + u64::from(site.offset);
                 if matches!(site.kind, PatchKind::PpcGot(_)) {
                     anyhow::ensure!(
@@ -707,7 +705,7 @@ fn scan_file_a8(file: usize, obj: FileRef, layout: ErrataLayout<'_, '_>) -> Resu
     let ranges = code_ranges_by(obj, &code, thumb_mapping_symbol)?;
     for parts in ranges.chunk_by(|a, b| a.0 == b.0) {
         let section = parts[0].0;
-        let placement = layout.placements[file][section];
+        let placement = layout.placements[file].at(section);
         let Some(output) = placement.out_sec.output_section() else {
             continue;
         };
@@ -923,7 +921,7 @@ fn pool_capacity(files: &[FileRef], layout: ErrataLayout<'_, '_>, file: usize, s
     }
     let object = files[file];
     let header = &object.sections[section];
-    let output = layout.placements[file][section].out_sec.output_section()?;
+    let output = layout.placements[file].target(section).output_section()?;
     (object.section_name(header).starts_with(b".text")
         && bald_layout_bin_names::incremental_pad_eligible(
             header.sh_type,

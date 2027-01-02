@@ -1,7 +1,7 @@
 //! Script-readable object definitions, including frontend GC-discard policy.
 use bald_elf_types::{EM_ARM, SHN_ABS, STT_FUNC};
 use bald_input_types::{FileRef, InputSectionId};
-use bald_layout_placement::Placement;
+use bald_layout_placement::Placements;
 use bald_layout_script_state::ObjSym;
 use bald_resolve_types::{Definition, Resolution};
 use bald_script_sections::Sections;
@@ -12,7 +12,7 @@ pub fn object_symbols(
     sc: Option<&Sections>,
     resolution: &Resolution,
     files: &[FileRef],
-    placements: &[&mut [Placement]],
+    placements: &[Placements],
     merge: &[bald_layout_merge_types::FragMap<'_>],
     blocks: &[bald_layout_script_types::ScriptMergeBlock],
 ) -> FxHashMap<Vec<u8>, ObjSym> {

@@ -7,7 +7,7 @@ use bald_input_types::{GlobalId, InputSectionId};
 use bald_layout_bin_classify::PreClass;
 use bald_layout_bin_merge_dedup::{PreDedup, Prescanned};
 use bald_layout_merge_types::{FragMap, LinkOrderTarget, MergeWritePlan, OutputSectionId};
-use bald_layout_placement::Placement;
+use bald_layout_placement::Placements;
 use bald_layout_script_types::{
     OutSecs, ScriptDataSite, ScriptDot, ScriptItem, ScriptMergeBlock, ScriptSecPlan, ScriptWrite,
 };
@@ -46,8 +46,8 @@ impl From<Vec<ScriptDot>> for ScriptAux {
 /// Everything phase 1 decides.
 pub struct Bin<'link> {
     pub outsecs: OutSecs,
-    /// placements[file][shndx]
-    pub placements: Vec<&'link mut [Placement]>,
+    /// placements[file].at(shndx)
+    pub placements: Vec<Placements>,
     /// Per file, the only sections a placement can give an output section
     /// (classification's active words, `shndx << 8 | class`), or `None` when
     /// any can: later passes visit these instead of every section.
@@ -108,7 +108,7 @@ pub struct HostedInputs {
     pub contents: u64,
 }
 
-fn merge_slots_match(inputs: impl Iterator<Item = InputSectionId>, placements: &[&mut [Placement]]) -> bool {
+fn merge_slots_match(inputs: impl Iterator<Item = InputSectionId>, placements: &[Placements]) -> bool {
     inputs.enumerate().all(|(index, section)| {
         placements
             .get(section.file().index())
@@ -148,10 +148,8 @@ impl<'link> Bin<'link> {
     pub fn duplicate(&self, par: &bald_par::Par, storage: &'link bald_input_storage::LinkStorage) -> Self {
         use rayon::prelude::*;
         debug_assert!(self.merge_placements_match());
-        let (placements, merge) = par.join(
-            |par| par.iter(&self.placements).map(|table| storage.with_arena(|arena| arena.copy_slice(table))).collect(),
-            |par| self.merge.duplicate(par, storage),
-        );
+        let (placements, merge) =
+            par.join(|par| par.iter(&self.placements).cloned().collect(), |par| self.merge.duplicate(par, storage));
         Self {
             outsecs: self.outsecs.clone(),
             placements,
@@ -213,15 +211,15 @@ impl<'link> Bin<'link> {
         let placements = &mut self.placements;
         par.iter_mut(placements).zip(&core.placements).all(|(mine, theirs)| {
             mine.len() == theirs.len()
-                && mine.iter_mut().zip(theirs.iter()).all(|(mine, theirs)| {
+                && theirs.iter().enumerate().all(|(i, theirs)| {
                     let Some(output) = theirs.out_sec.output_section() else {
                         return true;
                     };
-                    if mine.out_sec != theirs.out_sec {
+                    if mine.target(i) != theirs.out_sec {
                         return false;
                     }
                     if code[output.index()] {
-                        mine.offset = theirs.offset;
+                        mine.set_offset(i, theirs.offset);
                     }
                     true
                 })
@@ -230,7 +228,7 @@ impl<'link> Bin<'link> {
 
     /// The script body that lays `output` out, for about `insertions` calls
     /// that make room in it.
-    pub fn script_room(&mut self, output: OutputSectionId, insertions: usize) -> Option<ScriptRoom<'_, 'link>> {
+    pub fn script_room(&mut self, output: OutputSectionId, insertions: usize) -> Option<ScriptRoom<'_>> {
         let plan = self.script_plans.iter_mut().find(|plan| plan.out_sec == output)?;
         Some(ScriptRoom::new(plan, &self.placements, insertions))
     }
@@ -310,7 +308,7 @@ const _: () = core::assert!(std::mem::size_of::<PreLayout<'static>>() <= 16);
 /// appends sections.
 pub struct BinCore<'link> {
     pub outsecs: OutSecs,
-    pub placements: Vec<&'link mut [Placement]>,
+    pub placements: Vec<Placements>,
     /// See `Bin::placement_candidates`.
     pub placement_candidates: Vec<Option<&'link [u32]>>,
     /// The body of each script output section, ready to replay against the
@@ -333,10 +331,10 @@ pub struct BinCore<'link> {
 
 #[test]
 fn merge_columns_require_placement_order() {
-    use bald_layout_placement::MERGE_SEC;
+    use bald_layout_placement::{MERGE_SEC, Placement};
     let inputs = [InputSectionId::from_u32(0, 0), InputSectionId::from_u32(0, 1)];
-    let mut row = [0, 1].map(|offset| Placement { out_sec: MERGE_SEC, offset });
-    let placements = [&mut row[..]];
+    let row = [0, 1].map(|offset| Placement { out_sec: MERGE_SEC, offset });
+    let placements = [Placements::from_values(&row)];
     assert!(merge_slots_match(inputs.into_iter(), &placements));
     assert!(!merge_slots_match(inputs.into_iter().rev(), &placements));
 }

@@ -1,6 +1,6 @@
 use bald_address_domains::Lma;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_placement::{LldSegments, Paging, SegmentRules};
+use bald_layout_placement_rules::{LldSegments, Paging, SegmentRules};
 use bald_layout_script_segments::{SegmentPolicy, layout};
 
 fn output(name: &[u8], addr: u64, flags: u64) -> OutputSection {

@@ -1,3 +1,4 @@
+use bald_layout_placement::Placements;
 use bald_layout_types::SymtabPlan;
 use bald_par::Par;
 use rayon::prelude::*;
@@ -105,7 +106,7 @@ pub fn folds<'link>(
     files: &[bald_input_types::FileRef<'link>],
     resolution: &bald_resolve_types::Resolution<'link>,
     symtab: &SymtabPlan<'link>,
-    placements: &[&mut [bald_layout_placement::Placement]],
+    placements: &[Placements],
     outsecs: &[bald_layout_merge_types::OutputSection],
     folded: &bald_folded_sections::FoldedSections,
 ) -> (Vec<(u64, u64)>, Vec<u32>, Vec<bald_elf_replace_folds::Named>) {
@@ -118,7 +119,7 @@ pub fn folds<'link>(
         let folded = (0..object.sections.len()).filter(move |&section| is_folded(file, section));
         folded.filter_map(move |section| {
             // A folded section has its representative's placement.
-            let placement = placements[file][section];
+            let placement = placements[file].at(section);
             let output = placement.out_sec.output_section().and_then(|id| outsecs.get(id.index()))?;
             Some(((output.offset + placement.offset).get(), object.section_geometry(section).0))
         })
@@ -155,7 +156,7 @@ pub fn folds<'link>(
         let globals = object.first_global..object.symbols.len();
         for index in globals.filter(|&index| defined_in_fold(file, index) && wins(index)) {
             let symbol = &object.symbols[index];
-            let placement = placements[file][usize::from(symbol.st_shndx)];
+            let placement = placements[file].at(usize::from(symbol.st_shndx));
             let Some(output) = placement.out_sec.output_section().and_then(|id| outsecs.get(id.index())) else {
                 continue;
             };

@@ -10,7 +10,7 @@ use bald_elf_map::{MapLayout, render_map_parts};
 use bald_input_types::{FileRef, GlobalId};
 use bald_layout_dyn_common::needed::{NeededLibraries, closure};
 use bald_layout_merge_types::OutputSection;
-use bald_layout_placement::{Placement, Segment};
+use bald_layout_placement::{Placements, Segment};
 use bald_layout_script_types::MemoryRegionUsage;
 use bald_layout_types::{DynInfo, LinkWarning, SymtabPlan};
 use bald_output_io::OutputTransaction;
@@ -679,7 +679,7 @@ fn check_non_exported(
 fn check_cross_references<'link>(
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
-    placements: &[&'link mut [Placement]],
+    placements: &[Placements],
     outsecs: &[OutputSection],
     rules: &[(bool, Vec<Vec<u8>>)],
     base: u64,

@@ -1,6 +1,6 @@
 //! Imports named only from kept non-allocated sections under `--gc-sections`.
 use bald_input_types::{FileRef, GlobalId};
-use bald_layout_placement::Placement;
+use bald_layout_placement::Placements;
 use bald_resolve_types::Resolution;
 use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 
@@ -13,7 +13,7 @@ pub(crate) fn referenced(
     par: &bald_par::Par,
     files: &[FileRef<'_>],
     resolution: &Resolution<'_>,
-    placements: &[&mut [Placement]],
+    placements: &[Placements],
     candidates: &[GlobalId],
     debug: bool,
 ) -> Vec<GlobalId> {

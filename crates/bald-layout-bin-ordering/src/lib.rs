@@ -12,7 +12,7 @@ use bald_layout_bin_order::{
 use bald_layout_bin_script::splitmix64;
 use bald_layout_bin_section_order as section_order;
 use bald_layout_merge_types::{LinkOrderTarget, OutputSection, OutputSectionId};
-use bald_layout_placement::{Deletions, Placement};
+use bald_layout_placement::{Deletions, Placements};
 use bald_layout_script_types::{OutSecs, ScriptItem, ScriptOrderGroup, ScriptSecPlan};
 use bald_resolve_types::Resolution;
 use bald_script_sort_kind::SortKind;
@@ -25,7 +25,7 @@ pub fn sort_init_priority(
     priority_inputs: &[InputSectionId],
     script_plans: &mut [ScriptSecPlan],
     outsecs: &mut OutSecs,
-    placements: &mut [&mut [Placement]],
+    placements: &mut [Placements],
 ) -> Result<()> {
     if relocatable || scripted {
         return Ok(());
@@ -48,7 +48,7 @@ pub fn sort_init_priority(
         &mut per_target,
         &targets,
         priority_inputs,
-        |input| placements[input.file().index()][input.section().index()].out_sec.output_section(),
+        |input| placements[input.file().index()].target(input.section().index()).output_section(),
         |input, output| init_priority(input_name(files, input), &outsecs.secs[output].name, lld),
     );
     for (&output_section, contribs) in targets.iter().zip(&mut per_target) {
@@ -146,7 +146,7 @@ pub fn sort_small_data(
     files: &[FileRef],
     deletions: &Deletions,
     outputs: &mut OutSecs,
-    placements: &mut [&mut [Placement]],
+    placements: &mut [Placements],
 ) -> Result<()> {
     if !files.first().is_some_and(|file| {
         matches!(
@@ -192,7 +192,7 @@ pub fn apply_section_ordering(
     (lines, fragment): (&[Vec<u8>], Option<&bald_script_sections::Sections>),
     deletions: &Deletions,
     outsecs: &mut OutSecs,
-    placements: &mut [&mut [Placement]],
+    placements: &mut [Placements],
     incremental: bool,
 ) -> Result<()> {
     if !relocatable && let Some(fragment) = fragment {
@@ -248,7 +248,7 @@ pub struct CodeOrder<'a, 'link> {
 }
 
 impl CodeOrder<'_, '_> {
-    pub fn symbols(&self, par: &bald_par::Par, placements: &[&mut [Placement]]) -> Vec<InputSectionId> {
+    pub fn symbols(&self, par: &bald_par::Par, placements: &[Placements]) -> Vec<InputSectionId> {
         bald_symbol_order::collect(
             par,
             self.diagnostics,
@@ -271,7 +271,7 @@ impl CodeOrder<'_, '_> {
         par: &bald_par::Par,
         plans: &mut [ScriptSecPlan],
         outsecs: &mut OutSecs,
-        placements: &mut [&mut [Placement]],
+        placements: &mut [Placements],
     ) -> Result<()> {
         if !self.symbol_order.is_empty()
             && let Some(plans) = self.plans(plans)
@@ -300,7 +300,7 @@ impl CodeOrder<'_, '_> {
         plans: &mut [ScriptSecPlan],
         mut prefix: Vec<InputSectionId>,
         outsecs: &mut OutSecs,
-        placements: &mut [&mut [Placement]],
+        placements: &mut [Placements],
     ) -> Result<()> {
         let Some(plans) = self.plans(plans) else { return Ok(()) };
         let Self { files, resolution, deletions, incremental, text_edges, profile_sort, .. } = *self;
@@ -396,7 +396,7 @@ pub fn apply_section_order(
     section_order: &bald_args_elf::SectionOrder,
     deletions: &Deletions,
     outsecs: &mut OutSecs,
-    placements: &mut [&mut [Placement]],
+    placements: &mut [Placements],
     incremental: bool,
 ) -> Result<()> {
     let sort =
@@ -503,7 +503,7 @@ pub fn apply_link_order(
     deletions: &Deletions,
     (link_order_inputs, plans): (&[InputSectionId], &mut [ScriptSecPlan]),
     outsecs: &mut [OutputSection],
-    placements: &mut [&mut [Placement]],
+    placements: &mut [Placements],
     (incremental, lld, defer_mixed): (bool, bool, bool),
     addresses: Option<&[Place]>,
 ) -> Result<Vec<LinkOrderTarget>> {
@@ -511,7 +511,7 @@ pub fn apply_link_order(
     if !link_order_inputs.is_empty() {
         let outputs: Vec<Option<OutputSectionId>> = par
             .iter(link_order_inputs)
-            .map(|section| placements[section.file().index()][section.section().index()].out_sec.output_section())
+            .map(|section| placements[section.file().index()].target(section.section().index()).output_section())
             .collect();
         // A partial link has one of these outputs for each section described.
         let mut slot = vec![u32::MAX; outsecs.len()];
@@ -545,8 +545,8 @@ pub fn apply_link_order(
         for (i, out) in outs.iter().enumerate() {
             slot[out.index()] = i as u32;
         }
-        let slots = |file: &[Placement], count: &mut dyn FnMut(usize)| {
-            for p in file {
+        let slots = |file: &Placements, count: &mut dyn FnMut(usize)| {
+            for p in file.iter() {
                 if let Some(output_section) = p.out_sec.output_section()
                     && let Some(&i) = slot.get(output_section.index())
                     && i != u32::MAX
@@ -711,7 +711,7 @@ pub fn apply_link_order(
                 let start = offsets.partition_point(|(section, _)| section.file().index() < file);
                 let end = start + offsets[start..].partition_point(|(section, _)| section.file().index() == file);
                 for &(section, offset) in &offsets[start..end] {
-                    rows[section.section().index()].offset = offset;
+                    rows.set_offset(section.section().index(), offset);
                 }
             });
             outsecs[out_idx].size = size;
@@ -752,7 +752,7 @@ fn place_ranked(
     plans: &mut [ScriptSecPlan],
     files: &[FileRef],
     deletions: &Deletions,
-    placements: &mut [&mut [Placement]],
+    placements: &mut [Placements],
     outsecs: &mut [bald_layout_merge_types::OutputSection],
     incremental: bool,
 ) -> Result<()> {
@@ -865,7 +865,7 @@ pub fn shuffle_before_ordering(
     (lld, relocatable, scripted, incremental): (bool, bool, bool, bool),
     order: &bald_args_elf::SectionOrder,
     deletions: &Deletions,
-    (outsecs, placements, plans): (&mut OutSecs, &mut [&mut [Placement]], &mut [ScriptSecPlan]),
+    (outsecs, placements, plans): (&mut OutSecs, &mut [Placements], &mut [ScriptSecPlan]),
 ) -> Result<bool> {
     let early = lld
         && matches!(

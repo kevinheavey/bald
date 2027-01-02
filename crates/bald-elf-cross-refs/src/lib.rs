@@ -3,7 +3,7 @@ mod early;
 use anyhow::{Result, bail};
 use bald_input_types::{FileRef, GlobalId, InputSymbolId, SymbolId};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_placement::Placement;
+use bald_layout_placement::Placements;
 use bald_resolve_types::{CrossRefOwners, CrossRefTarget, Definition, Resolution, SCRIPT_ABSOLUTE};
 use rustc_hash::FxHashMap;
 
@@ -21,7 +21,7 @@ pub enum TargetSection<'a> {
 
 impl TargetSection<'_> {
     #[inline(always)]
-    fn placed(files: &[FileRef<'_>], placements: &[&mut [Placement]], symbol: InputSymbolId) -> Option<Self> {
+    fn placed(files: &[FileRef<'_>], placements: &[Placements], symbol: InputSymbolId) -> Option<Self> {
         let file = symbol.file.index();
         let section = files[file].sym_real_section(symbol.sym.index())?;
         Some(Self::Output(placements[file].get(section.index())?.out_sec.output_section()?))
@@ -42,7 +42,7 @@ fn mapped_global(globals: &[GlobalId], first: usize, symbol: SymbolId) -> Option
 pub fn check_after<'link>(
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
-    placements: &[&'link mut [Placement]],
+    placements: &[Placements],
     outsecs: &[OutputSection],
     base: u64,
     groups: &[(bool, Vec<Vec<u8>>)],
@@ -137,7 +137,7 @@ pub fn check_after<'link>(
 pub fn target_section<'a>(
     files: &[FileRef<'_>],
     resolution: &'a Resolution<'_>,
-    placements: &[&mut [Placement]],
+    placements: &[Placements],
     outsecs: &[OutputSection],
     base: u64,
     bounds: BoundPolicy,
@@ -180,7 +180,7 @@ pub fn target_section<'a>(
 
 pub struct OwnerInputs<'a, 'link> {
     pub files: &'a [FileRef<'link>],
-    pub placements: &'a [&'link mut [Placement]],
+    pub placements: &'a [Placements],
     pub script: Option<&'a bald_script_sections::Sections>,
     pub page: u64,
     pub header_size: u64,

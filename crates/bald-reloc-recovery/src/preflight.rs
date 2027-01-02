@@ -29,7 +29,7 @@ pub fn discarded<'link>(
                 continue;
             }
             let id = InputSectionId::from_usize_unchecked(file, section);
-            let Some(output) = layout.sections.placements[file][section].out_sec.output_section() else {
+            let Some(output) = layout.sections.placements[file].target(section).output_section() else {
                 continue;
             };
             let output = &layout.sections.outsecs[output.index()];

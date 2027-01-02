@@ -1,6 +1,6 @@
 //! Room for bytes the linker inserts in a script output section.
 use bald_input_types::InputSectionId;
-use bald_layout_placement::Placement;
+use bald_layout_placement::Placements;
 use bald_layout_script_types::{ScriptItem, ScriptSecPlan};
 use rustc_hash::FxHashMap;
 
@@ -11,9 +11,9 @@ const INDEXED: usize = 16;
 /// Makes room in the script body that lays an output section out: replayed
 /// at its final address, the body places its inputs afresh. Positions are
 /// island-free placement offsets.
-pub struct ScriptRoom<'a, 'link> {
+pub struct ScriptRoom<'a> {
     plan: &'a mut ScriptSecPlan,
-    placements: &'a [&'link mut [Placement]],
+    placements: &'a [Placements],
     index: Option<Index>,
     /// Bytes to go right before an item, in the order asked for.
     leads: Vec<(usize, u64)>,
@@ -28,8 +28,8 @@ struct Index {
     inputs: Vec<(usize, u64, u64)>,
 }
 
-fn offset(placements: &[&mut [Placement]], section: InputSectionId) -> u64 {
-    placements[section.file().index()][section.section().index()].offset
+fn offset(placements: &[Placements], section: InputSectionId) -> u64 {
+    placements[section.file().index()].at(section.section().index()).offset
 }
 
 /// The body's inputs, each with its item.
@@ -42,7 +42,7 @@ fn inputs(plan: &ScriptSecPlan) -> impl DoubleEndedIterator<Item = (usize, Input
 }
 
 impl Index {
-    fn new(plan: &ScriptSecPlan, placements: &[&mut [Placement]]) -> Self {
+    fn new(plan: &ScriptSecPlan, placements: &[Placements]) -> Self {
         let mut items = FxHashMap::with_capacity_and_hasher(plan.items.len(), Default::default());
         let mut bounds = Vec::with_capacity(plan.items.len());
         let mut highest = 0;
@@ -61,12 +61,8 @@ impl Index {
     }
 }
 
-impl<'a, 'link> ScriptRoom<'a, 'link> {
-    pub(crate) fn new(
-        plan: &'a mut ScriptSecPlan,
-        placements: &'a [&'link mut [Placement]],
-        insertions: usize,
-    ) -> Self {
+impl<'a> ScriptRoom<'a> {
+    pub(crate) fn new(plan: &'a mut ScriptSecPlan, placements: &'a [Placements], insertions: usize) -> Self {
         let index = (insertions >= INDEXED).then(|| Index::new(plan, placements));
         Self { plan, placements, index, leads: Vec::new() }
     }
@@ -141,7 +137,7 @@ impl<'a, 'link> ScriptRoom<'a, 'link> {
     }
 }
 
-impl Drop for ScriptRoom<'_, '_> {
+impl Drop for ScriptRoom<'_> {
     fn drop(&mut self) {
         if self.leads.is_empty() {
             return;
@@ -223,6 +219,7 @@ mod tests {
         for round in 0..2000 {
             // Repeated inputs, equal offsets and offsets that go back.
             let sections = next(8);
+            use bald_layout_placement::Placement;
             let mut row: Vec<Placement> = (0..8)
                 .map(|_| Placement { out_sec: OutputSectionId::from_u32(0).into(), offset: next(6) * 8 })
                 .collect();
@@ -249,7 +246,7 @@ mod tests {
                 .collect();
             let mut expected = items.clone();
             let found: Vec<bool> = calls.iter().map(|&call| one_by_one(&mut expected, &offsets, call)).collect();
-            let placements = [&mut row[..]];
+            let placements = [Placements::from_values(&row)];
             for insertions in [1, INDEXED] {
                 let mut plan = plan(items.clone());
                 let mut room = ScriptRoom::new(&mut plan, &placements, insertions);

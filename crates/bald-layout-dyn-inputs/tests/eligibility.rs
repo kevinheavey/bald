@@ -5,7 +5,7 @@ use bald_input_storage::LinkStorage;
 use bald_input_types::{FileId, InputSectionId, SectionFold, SectionRelocationId};
 use bald_layout_dyn_inputs::eligibility::retain_local_targets;
 use bald_layout_merge_types::OutputSectionId;
-use bald_layout_placement::{DROPPED, Placement};
+use bald_layout_placement::{DROPPED, Placement, Placements};
 
 fn u16_at(bytes: &mut [u8], offset: usize, value: u16) {
     Le::put_at::<u16>(bytes, offset, value);
@@ -81,9 +81,10 @@ fn only_discarded_real_local_targets_leave_the_dynamic_site_list() {
     let storage = LinkStorage::new();
     let bytes = object();
     let object = bald_test_support_par::par(|par| parse_object(par, &storage, "sites.o", &bytes)).unwrap();
-    let mut placements = vec![Placement { out_sec: DROPPED, offset: 0 }; object.sections.len()];
-    placements[1].out_sec = OutputSectionId::from_u32(0).into();
-    placements[3].out_sec = OutputSectionId::from_u32(1).into();
+    let mut placements =
+        Placements::from_values(&vec![Placement { out_sec: DROPPED, offset: 0 }; object.sections.len()]);
+    placements.set(1, Placement { out_sec: OutputSectionId::from_u32(0).into(), offset: 0 });
+    placements.set(3, Placement { out_sec: OutputSectionId::from_u32(1).into(), offset: 0 });
     let original: Vec<_> = (0..8).map(|index| SectionRelocationId::from_usize_unchecked(3, index)).collect();
     let file = FileId::from_u32(0);
     let folded = FoldedSections::default();
@@ -99,11 +100,11 @@ fn only_discarded_real_local_targets_leave_the_dynamic_site_list() {
     retain_local_targets(object, &placements, file, &aliases, &mut sites).unwrap();
     assert_eq!(sites, original);
     // A retained definition, even in an SHF_EXCLUDE input, remains eligible.
-    placements[2].out_sec = OutputSectionId::from_u32(2).into();
+    placements.set(2, Placement { out_sec: OutputSectionId::from_u32(2).into(), offset: 0 });
     let mut sites = original.clone();
     retain_local_targets(object, &placements, file, &folded, &mut sites).unwrap();
     assert_eq!(sites, original);
-    retain_local_targets(object, &[], file, &folded, &mut Vec::new()).unwrap();
+    retain_local_targets(object, &Placements::default(), file, &folded, &mut Vec::new()).unwrap();
 }
 
 #[test]
@@ -115,7 +116,7 @@ fn globals_remain_eligible_even_when_their_defining_section_is_dropped() {
         bytes[SYMBOLS + symbol * 24 + 4] = 0x10;
     }
     let object = bald_test_support_par::par(|par| parse_object(par, &storage, "globals.o", &bytes)).unwrap();
-    let placements = vec![Placement { out_sec: DROPPED, offset: 0 }; object.sections.len()];
+    let placements = Placements::from_values(&vec![Placement { out_sec: DROPPED, offset: 0 }; object.sections.len()]);
     let original: Vec<_> = (0..8).map(|index| SectionRelocationId::from_usize_unchecked(3, index)).collect();
     let mut sites = original.clone();
     retain_local_targets(object, &placements, FileId::from_u32(0), &FoldedSections::default(), &mut sites).unwrap();
@@ -129,11 +130,14 @@ fn retained_and_folded_locals_keep_long_site_lists_in_their_original_order() {
     let object = bald_test_support_par::par(|par| parse_object(par, &storage, "many.o", &bytes)).unwrap();
     let original: Vec<_> = (0..64).map(|index| SectionRelocationId::from_usize_unchecked(3, index % 8)).collect();
     let mut placements =
-        vec![Placement { out_sec: OutputSectionId::from_u32(0).into(), offset: 0 }; object.sections.len()];
+        Placements::from_values(&vec![
+            Placement { out_sec: OutputSectionId::from_u32(0).into(), offset: 0 };
+            object.sections.len()
+        ]);
     let mut sites = original.clone();
     retain_local_targets(object, &placements, FileId::from_u32(0), &FoldedSections::default(), &mut sites).unwrap();
     assert_eq!(sites, original);
-    placements[2].out_sec = DROPPED;
+    placements.set(2, Placement { out_sec: DROPPED, offset: 0 });
     let aliases = FoldedSections::new(
         &[SectionFold::new(InputSectionId::from_u32(0, 2), InputSectionId::from_u32(0, 1))],
         [object.sections.len()],
@@ -156,7 +160,11 @@ fn unused_out_of_range_extended_local_targets_do_not_create_new_failures() {
     // an unreferenced local while retaining an entirely global site list.
     let mut extended = object.shndx_ext.to_vec();
     extended[5] = u32::MAX - 1;
-    let placements = vec![Placement { out_sec: OutputSectionId::from_u32(0).into(), offset: 0 }; object.sections.len()];
+    let placements =
+        Placements::from_values(&vec![
+            Placement { out_sec: OutputSectionId::from_u32(0).into(), offset: 0 };
+            object.sections.len()
+        ]);
     let original: Vec<_> = (0..64).map(|index| SectionRelocationId::from_usize_unchecked(3, 5 + index % 3)).collect();
     for table in [extended.as_slice(), &[]] {
         object.shndx_ext = table;
@@ -179,7 +187,11 @@ fn deferred_table_errors_still_use_the_existing_path() {
     bytes[RELAS + 1] = 128;
     let object = bald_test_support_par::par(|par| parse_object(par, &storage, "deferred.o", &bytes)).unwrap();
     assert!(!object.lazy_relas.is_empty());
-    let placements = vec![Placement { out_sec: OutputSectionId::from_u32(0).into(), offset: 0 }; object.sections.len()];
+    let placements =
+        Placements::from_values(&vec![
+            Placement { out_sec: OutputSectionId::from_u32(0).into(), offset: 0 };
+            object.sections.len()
+        ]);
     let mut sites = vec![SectionRelocationId::from_usize_unchecked(3, 0); 64];
     assert!(
         retain_local_targets(object, &placements, FileId::from_u32(0), &FoldedSections::default(), &mut sites).is_err()

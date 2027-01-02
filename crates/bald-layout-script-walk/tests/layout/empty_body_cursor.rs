@@ -37,7 +37,7 @@ fn empty_backend_orphans_preserve_an_addressed_bodys_assignment_cursor() {
             &order,
             &anchors,
             WalkOptions {
-                segments: bald_layout_placement::SegmentRules::gnu(true),
+                segments: bald_layout_placement_rules::SegmentRules::gnu(true),
                 headerless: false,
                 always_made: &[(b".got", 3)],
                 ..WalkOptions::default()

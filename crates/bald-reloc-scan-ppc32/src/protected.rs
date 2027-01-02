@@ -4,6 +4,7 @@ use bald_binary_read::endian::{Be, ByteOrder};
 use bald_dynamic::SharedObject;
 use bald_elf_ppc32::{R_PPC_ADDR16_HA, R_PPC_ADDR16_LO};
 use bald_elf_types::STT_OBJECT;
+use bald_layout_placement::Placements;
 use bald_parallel_write::image::ImageMut;
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::{GF_DYNAMIC, GF_RELAXABLE};
@@ -53,7 +54,7 @@ pub fn sites(
     file: usize,
     resolution: &Resolution<'_>,
     flags: &[u8],
-    placements: &[bald_layout_placement::Placement],
+    placements: &Placements,
     folded: impl Fn(usize) -> bool,
 ) -> anyhow::Result<Vec<(usize, usize, u32)>> {
     let mut sites = Vec::new();

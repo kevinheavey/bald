@@ -229,7 +229,7 @@ theorem classifies {c : Context} {r : bald_elf_abi.Rela} {home : Nat} (names : N
       classify.closure_1.Insts.CoreOpsFunctionFnOnceTupleSectionIdPairInputSectionIdU64.call_once,bald_input_types.InputSectionId.new,
       bald_input_types.InputSectionId.impl.section,bald_input_types.InputSectionId.impl.file,bald_input_types.SectionId.index,
       type_,width,bald_layout_placement.PlacementTarget.output_section]
-    simp only [bind_ok,bind_tc_ok,uncurry_apply_pair,places,place,file,header,pure_,bald_layout_merge_types.OutputSectionId.from_u32,
+    simp only [bind_ok,bind_tc_ok,uncurry_apply_pair,bald_layout_placement.Placements.at,places,place,file,header,pure_,bald_layout_merge_types.OutputSectionId.from_u32,
       bald_layout_merge_types.OutputSectionId.index,bald_elf_abi.Sym.sym_type,tlsRun,orderRun]
     by_cases kept : p.out_sec > bald_layout_placement.PlacementTarget.MERGE
     · simp only [kept,ite_true,bind_ok]

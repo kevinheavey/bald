@@ -1,7 +1,7 @@
 //! Classify symbols which a symbol ordering file cannot place.
 use bald_dynamic::SharedObject;
 use bald_input_types::FileRef;
-use bald_layout_placement::Placement;
+use bald_layout_placement::Placements;
 use bald_resolve_types::{Definition, Resolution};
 use rustc_hash::FxHashMap;
 
@@ -44,7 +44,7 @@ impl<'link> Referrers<'link> {
 
 pub fn warn<'link>(
     diagnostics: &bald_args_diagnostics::Diagnostics,
-    (files, dsos, placements): (&[FileRef<'link>], &[SharedObject<'_>], &[&mut [Placement]]),
+    (files, dsos, placements): (&[FileRef<'link>], &[SharedObject<'_>], &[Placements]),
     referrers: &mut Referrers<'link>,
     resolution: &Resolution<'_>,
     (name, found, lld): (&[u8], bool, bool),
@@ -61,7 +61,7 @@ pub fn warn<'link>(
         Some(Definition::Section(id)) => {
             let file = files[id.file.index()];
             if let Some(section) = file.sym_real_section(id.sym.index()) {
-                if placements[id.file.index()][section.index()].out_sec.output_section().is_none() {
+                if placements[id.file.index()].target(section.index()).output_section().is_none() {
                     diagnostics.warn(format_args!("{}: unable to order discarded symbol: {text}", file.name));
                 }
             } else {

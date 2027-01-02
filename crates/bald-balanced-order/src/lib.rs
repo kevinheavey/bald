@@ -6,14 +6,14 @@ use bald_balanced_partition::sections::Sections;
 use bald_elf_types::{SHF_EXECINSTR, STT_SECTION};
 use bald_input_types::{FileRef, InputSectionId, InputSymbolId};
 use bald_layout_merge_types::OutputSection;
-use bald_layout_placement::Placement;
+use bald_layout_placement::Placements;
 use bald_par::Par;
 use bald_resolve_types::{Definition, Resolution};
 
 pub struct Input<'a, 'link> {
     pub files: &'a [FileRef<'link>],
     pub resolution: &'a Resolution<'link>,
-    pub placements: &'a [&'link mut [Placement]],
+    pub placements: &'a [Placements],
     pub outsecs: &'a [OutputSection],
     pub options: &'a BalancedOrder,
     pub diagnostics: &'a bald_args_diagnostics::Diagnostics,
@@ -40,7 +40,7 @@ pub fn order(par: &Par, input: Input<'_, '_>) -> Result<Vec<InputSectionId>> {
             };
             let id = InputSectionId::from_usize_unchecked(fi, section.index());
             let header = &file.sections[section.index()];
-            let Some(out) = input.placements[fi][section.index()].out_sec.output_section() else {
+            let Some(out) = input.placements[fi].target(section.index()).output_section() else {
                 continue;
             };
             if !placement::movable(file, section.index(), &input.outsecs[out]) {

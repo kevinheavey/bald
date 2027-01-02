@@ -5,6 +5,7 @@ pub mod lld;
 use bald_address_domains::FileOffset;
 use bald_address_domains::Lma;
 use bald_layout_merge_types::OutputSection;
+use bald_layout_placement::Placements;
 
 #[inline]
 pub fn empty_section(name: &[u8], flags: u64, sh_type: u32) -> OutputSection {
@@ -73,7 +74,7 @@ fn same_payload_class(a: u32, b: u32, lld: bool) -> bool {
 /// Place ordinary contributions after a newly reserved merged prefix.
 pub fn append_tail(
     outputs: &mut [OutputSection],
-    placements: &mut [&mut [bald_layout_placement::Placement]],
+    placements: &mut [Placements],
     id: bald_layout_merge_types::OutputSectionId,
     size: u64,
     alignment: u64,
@@ -82,9 +83,9 @@ pub fn append_tail(
     for file in placements.iter_mut() {
         // Index so the concurrent target scan never overlaps a mutable borrow of a row.
         for i in 0..file.len() {
-            if file[i].out_sec.output_section() == Some(id) {
-                let offset = file[i].offset + start;
-                file[i].offset = offset;
+            if file.target(i).output_section() == Some(id) {
+                let offset = file.at(i).offset + start;
+                file.set_offset(i, offset);
             }
         }
     }

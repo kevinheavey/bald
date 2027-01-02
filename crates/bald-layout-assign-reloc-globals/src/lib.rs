@@ -6,7 +6,7 @@ use rayon::prelude::*;
 use bald_elf_types::SHF_ALLOC;
 use bald_input_storage::par_collect_ok;
 use bald_input_types::{FileRef, GlobalId, InputSectionId, SymbolId};
-use bald_layout_placement::{DROPPED, EH_FRAME_SEC, Placement};
+use bald_layout_placement::{DROPPED, EH_FRAME_SEC, Placements};
 use bald_resolve_types::{Definition, Resolution};
 
 /// Only these records consult relocation liveness during GC-only filtering.
@@ -41,7 +41,7 @@ pub fn gc_relocation_candidates(
 pub fn relocation_globals(
     par: &bald_par::Par,
     files: &[FileRef],
-    placements: &[&mut [Placement]],
+    placements: &[Placements],
     resolution: &Resolution,
     eh: &bald_layout_script_types::EhFrames,
     candidates: Option<Vec<bool>>,

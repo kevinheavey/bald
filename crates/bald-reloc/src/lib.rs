@@ -13,7 +13,7 @@ use bald_input_types::{
     SymbolValue,
 };
 use bald_layout_merge_types::{FragMap, OutputSection};
-use bald_layout_placement::{Deletions, Placement};
+use bald_layout_placement::{Deletions, Placements};
 use bald_layout_types::{CopyRelocation, DynamicMetadata, DynsymMap, GlobalSet, PltSlotId};
 use bald_reloc_scan::{
     GF_BASE_REL, GF_DYNAMIC, GF_IFUNC, GF_INTERPOSABLE, GF_NOTEXT_WORD, GF_RELAXABLE, GF_UNDEFINED_WEAK, target_of,
@@ -782,7 +782,7 @@ pub fn got_target_value(target: GotTarget, resolution: &Resolution, values: &[&[
 /// address is not the symbol's plus the addend.
 pub fn merged_got_value(
     files: &[FileRef<'_>],
-    placements: &[&mut [Placement]],
+    placements: &[Placements],
     (merge, outsecs): (&[FragMap<'_>], &[OutputSection]),
     (target, addend): (GotTarget, i64),
 ) -> Result<Option<u64>> {
@@ -790,7 +790,7 @@ pub fn merged_got_value(
     let object = files[file.index()];
     let input = &object.symbols[symbol.index()];
     let Some(section) = object.sym_real_section(symbol.index()).filter(|_| addend != 0) else { return Ok(None) };
-    let placement = &placements[file.index()][section.index()];
+    let placement = &placements[file.index()].at(section.index());
     if input.sym_type() != bald_elf_types::STT_SECTION || placement.out_sec != bald_layout_placement::MERGE_SEC {
         return Ok(None);
     }
